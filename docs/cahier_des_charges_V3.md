@@ -1,6 +1,7 @@
 # Cahier des charges : outil de capture et d'annotation Windows (nom de travail : « PromptShot »)
 
-Version : 3.0, 28/10/2026. Remplace les versions 1.0 et 2.0.
+Version : 3.1, 28/10/2026. Remplace les versions 1.0, 2.0 et 3.0.
+Dépôt : https://github.com/I0I0III0I/promptshot (privé). Ce fichier fait foi.
 Source du périmètre : checklist cochée par I0I0III0I (68 features retenues sur 122, tirée de cleanshot.com/features), plus trois ajouts décidés le 28/10/2026 : fichier de projet éditable, OCR en anglais uniquement, historique de 30 jours.
 Propriétaire : I0I0III0I (arbitrages métier). Réalisation : agents de code.
 Décisions techniques inchangées : Tauri 2 (Rust + WebView2), React + TypeScript, Konva pour le canevas, 100 % local. Repli Electron seulement si l'étape 0 échoue.
@@ -80,10 +81,23 @@ Chaque version se termine par une validation de I0I0III0I. Pas de fonction hors 
 - Fichier `.pshot` : versionné (champ `version`), contient image d'origine + liste d'annotations (type, position, taille, style) + paramètres d'arrière-plan éventuels ; doit rester lisible par les versions futures.
 - Raccourcis modifiables ; vérifier les conflits avec Raycast et PowerToys (`Win+Maj+S` est pris par Windows ; défaut proposé : `Ctrl+Maj+S`).
 
-## 5. Interface
-- Écrans de référence à produire dans Claude Design avant le code : overlay, éditeur + barre d'outils, Background tool, réglages, captures flottantes, historique.
-- Style : celui des captures CleanShot que I0I0III0I fournira (arrondis, ombres douces, flou d'arrière-plan type Mica, animations 150-250 ms).
-- Design exporté en tokens (couleurs, rayons, espacements, ombres) dans un fichier unique, plus une page « catalogue » de composants.
+## 5. Interface et design system (DÉJÀ PRODUIT)
+Le design system est terminé dans Claude Design et versionné dans le dépôt. Il n'y a rien à redessiner : l'agent l'utilise tel quel.
+
+| Chemin | Rôle |
+|---|---|
+| `design/promptshot-ui/` | **Source de vérité visuelle.** Kit prêt à intégrer : `src/styles/promptshot.css` (tokens, thèmes sombre/clair, 70 icônes, composants, animations, `prefers-reduced-motion`), `src/components/` (composants React typés), `src/flow/appFlow.ts` (navigation, reducer pur), `tests/appFlow.test.ts` (13 cas), `tokens/tokens.json` (W3C), `examples/Showcase.tsx`. Son `README.md` décrit l'intégration. |
+| `design/export-claude-design/` | 4 pages HTML de référence : Design System (5 pages), Écran par feature (11), Parcours (20), Prototype cliquable. À consulter pour le rendu attendu de chaque écran. |
+| `design/source/` | Sources extraites du prototype. Référence uniquement. |
+
+Règles de design (issues du système) :
+- Thème sombre par défaut (`.ps`), thème clair (`.ps.ps-light`) ; accent lime en sombre, bleu en clair.
+- Police Geist et Geist Mono, installées en local via `@fontsource-variable` (aucun appel à Google Fonts). Avec fontsource, remplacer `'Geist'` par `'Geist Variable'` et `'Geist Mono'` par `'Geist Mono Variable'` dans `--ps-font` et `--ps-mono`.
+- Animations courantes ≤ 240 ms ; effet gooey et ressort réservés aux moments clés (overlay, barre d'outils).
+- Aucun style codé en dur : tout passe par les variables `--ps-*`. Pas de nouvelle couleur ni de nouveau composant sans validation de I0I0III0I.
+- Composants de fenêtre Windows 11 (pas de feux tricolores Mac).
+- Fenêtres Tauri : `decorations: false`, `transparent: true`, `shadow: true`. Overlay et Quick Access : `alwaysOnTop`, `skipTaskbar`. Capture épinglée verrouillée : `setIgnoreCursorEvents(true)`. Effet Mica optionnel via le plugin `window-vibrancy`.
+- Si une valeur manque, ou si un écran du design contredit ce cahier des charges, l'agent le signale au lieu d'improviser.
 
 ## 6. Points restant ouverts
 | Question | Proposition |
@@ -102,5 +116,7 @@ Chaque version se termine par une validation de I0I0III0I. Pas de fonction hors 
 7. Aucun appel réseau détecté.
 8. Installation et désinstallation propres.
 
-## 8. Pièces à fournir avant le démarrage
-5 à 10 captures de style, les écrans Claude Design (export HTML/CSS), le nom définitif de l'application.
+## 8. État de départ
+- Fournis : cahier des charges, checklist cochée, design system complet (kit + 4 exports), dépôt GitHub privé.
+- Reste à fournir par I0I0III0I : nom définitif de l'application (« PromptShot » est provisoire) et éventuellement des captures dans `references/`. Ne jamais y mettre de données réelles de 360 Capital.
+- Prochain chantier : **étape 0** (prototype jetable de capture sur 1 puis 2 écrans, à 100 % et 150 %).
