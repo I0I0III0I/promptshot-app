@@ -101,7 +101,7 @@ class Mires:
             Image.fromarray(pattern(m["x"], m["y"], m["w"], m["h"])).save(ppm)
             img = tk.PhotoImage(file=str(ppm)); self.imgs.append(img)
             tk.Label(w, image=img, bd=0, highlightthickness=0).place(x=0, y=0)
-            w.geometry(f"{m['w']}x{m['h']}{m['x']:+d}{m['y']:+d}")
+            w.geometry(f"{m['w']}x{m['h']}+{m['x']}+{m['y']}")  # « +-1920 » = x négatif depuis la gauche
             w.attributes("-topmost", True)
             self.wins.append(w)
         self.pump(0.8)
