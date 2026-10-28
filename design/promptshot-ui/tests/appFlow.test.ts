@@ -1,0 +1,16 @@
+import { appFlow, initialFlow, type FlowEvent, type FlowState } from '../src/flow/appFlow';
+const run = (evs: FlowEvent[], s: FlowState = initialFlow) => evs.reduce(appFlow, s);
+const eq = (a: unknown, b: unknown, m: string) => { if (a !== b) { console.error('FAIL', m, a, b); process.exitCode = 1; } else console.log('ok', m); };
+eq(run([{type:'HOTKEY_ALL_IN_ONE'},{type:'CONFIRM'}]).scene,'selectArea','aio→zone');
+eq(run([{type:'HOTKEY_ALL_IN_ONE'},{type:'CONFIRM'},{type:'CONFIRM'}]).scene,'quickAccess','zone→QA');
+eq(run([{type:'START',mode:'screen'}]).scene,'quickAccess','plein écran immédiat');
+const t = run([{type:'START',mode:'screen',withTimer:true}]); eq(t.scene,'timer','minuteur');
+eq(run([{type:'TICK'},{type:'TICK'}],t).countdown,1,'tick');
+eq(run([{type:'TICK'},{type:'TICK'},{type:'TICK'}],t).scene,'quickAccess','fin minuteur');
+eq(run([{type:'START',mode:'ocr'},{type:'CONFIRM'}]).scene,'ocrResult','ocr');
+eq(run([{type:'OPEN',scene:'editor'}]).scene,'idle','éditeur sans capture refusé');
+const qa = run([{type:'START',mode:'window'},{type:'CONFIRM'}]); eq(qa.lastSource,'window','source fenêtre');
+const closed = appFlow(qa,{type:'CLOSE_OVERLAY'}); eq(closed.closedCapture,'window','fermé restaurable');
+eq(appFlow(closed,{type:'RESTORE_OVERLAY'}).scene,'quickAccess','restaurer');
+eq(run([{type:'OPEN',scene:'background'},{type:'CANCEL'}],qa).scene,'editor','annuler fond');
+eq(run([{type:'START',mode:'area'},{type:'HOTKEY_ALL_IN_ONE'}]).scene,'selectArea','raccourci ignoré en capture');

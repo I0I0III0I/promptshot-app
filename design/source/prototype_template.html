@@ -1,0 +1,1308 @@
+<!DOCTYPE html>
+<html lang="fr"><head>
+<meta charset="utf-8">
+<title>PromptShot — Prototype</title>
+<script src="695d635d-34d2-434a-a236-4a530286b60b"></script>
+<style>/* =====================================================================
+   PromptShot — Design System v1.0 (28/10/2026)
+   Fichier unique : tokens + composants. Source de vérité pour le code
+   (Tauri + React). Thème sombre par défaut : .ps   Thème clair : .ps.ps-light
+   ===================================================================== */
+
+/* ---------- 1. TOKENS PRIMITIFS ---------- */
+:root{
+  /* Neutres (encre) — noir profond -> blanc */
+  --ps-black:#050506; --ps-ink-950:#08080A; --ps-ink-900:#0C0C0F; --ps-ink-850:#111114;
+  --ps-ink-800:#16161A; --ps-ink-700:#1D1D22; --ps-ink-600:#26262C; --ps-ink-500:#34343B;
+  --ps-ink-400:#55555E; --ps-ink-300:#85858F; --ps-ink-200:#A9A9B2; --ps-ink-100:#DCDCE0;
+  --ps-ink-50:#F2F2F4; --ps-white:#FAFAFA;
+
+  /* Accent unique UI : Lime "Signal" (sélection, focus, outil actif) */
+  --ps-accent:#C8FF4D; --ps-accent-hover:#D6FF73; --ps-accent-press:#B2E83A; --ps-accent-ink:#3F6400;
+  /* Accent du thème clair : Bleu Signal (le lime manque de contraste sur blanc). Blanc dessus = 5.2:1 */
+  --ps-accent-light:#2F5BFF; --ps-accent-light-hover:#2449E0; --ps-accent-light-press:#1D3CC2;
+
+  /* Spectrum : réservé aux annotations et aux arrière-plans de capture */
+  --ps-red:#FF4B3E; --ps-orange:#FF8A3D; --ps-yellow:#FFD43B; --ps-lime:#C8FF4D;
+  --ps-cyan:#3DDCFF; --ps-blue:#3D7BFF; --ps-violet:#8B6CFF; --ps-pink:#FF5EA8;
+
+  /* Typographie : 2 familles max */
+  --ps-font:'Geist','Segoe UI Variable Text',system-ui,sans-serif;
+  --ps-mono:'Geist Mono','Cascadia Mono',ui-monospace,monospace;
+  --ps-fs-cap:11px; --ps-fs-sm:12px; --ps-fs-body:13px; --ps-fs-h3:15px; --ps-fs-h2:20px; --ps-fs-h1:28px; --ps-fs-display:44px;
+
+  /* Espacement — base 4 */
+  --ps-s-1:4px; --ps-s-2:8px; --ps-s-3:12px; --ps-s-4:16px; --ps-s-5:20px; --ps-s-6:24px; --ps-s-8:32px; --ps-s-10:40px; --ps-s-16:64px;
+
+  /* Rayons — sobres, jamais > 14px hors pastilles */
+  --ps-r-xs:4px; --ps-r-sm:6px; --ps-r-md:10px; --ps-r-lg:14px; --ps-r-full:999px;
+
+  /* Hauteurs de contrôle */
+  --ps-h-xs:24px; --ps-h-sm:28px; --ps-h-md:32px; --ps-bar:44px; --ps-titlebar:40px;
+
+  /* Motion — tâches courantes <= 240ms */
+  --ps-d-1:80ms; --ps-d-2:140ms; --ps-d-3:200ms; --ps-d-4:240ms; --ps-d-loop:1400ms;
+  --ps-ease-out:cubic-bezier(.2,.8,.2,1); --ps-ease-spring:cubic-bezier(.34,1.36,.64,1); --ps-ease-inout:cubic-bezier(.65,0,.35,1);
+}
+
+/* ---------- 2. TOKENS SÉMANTIQUES ---------- */
+.ps{
+  --bg:var(--ps-ink-950); --s1:var(--ps-ink-850); --s2:var(--ps-ink-800); --s3:var(--ps-ink-700); --s4:var(--ps-ink-600);
+  --line:rgba(255,255,255,.07); --line-2:rgba(255,255,255,.12);
+  --tx:var(--ps-white); --tx-2:var(--ps-ink-200); --tx-3:var(--ps-ink-300); --tx-dis:var(--ps-ink-400);
+  --pri-bg:var(--ps-white); --pri-tx:var(--ps-black); --pri-hover:#FFFFFF; --pri-press:var(--ps-ink-100);
+  --focus:var(--ps-accent); --sel:var(--ps-accent); --sel-tx:var(--ps-black); --sel-soft:rgba(200,255,77,.14);
+  --danger:var(--ps-red); --warn:var(--ps-yellow); --ok:var(--ps-accent);
+  --scrim:rgba(5,5,6,.56);
+  --sh-1:0 1px 2px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.04);
+  --sh-2:0 10px 28px -8px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.07);
+  --sh-3:0 28px 72px -16px rgba(0,0,0,.8), 0 0 0 1px rgba(255,255,255,.08);
+  --grad-app:radial-gradient(900px 480px at 8% -6%, rgba(200,255,77,.07), transparent 64%),
+             radial-gradient(800px 600px at 100% 110%, rgba(255,255,255,.05), transparent 60%),
+             linear-gradient(180deg,#0E0E12 0%,#050506 100%);
+  --grad-desk:radial-gradient(1100px 700px at 18% 12%, #1E2412 0%, transparent 60%),
+              radial-gradient(900px 700px at 92% 88%, #1A1A22 0%, transparent 62%),
+              linear-gradient(135deg,#0B0B0E 0%,#121216 50%,#070708 100%);
+  --glass-bg:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.02) 60%), rgba(18,18,22,.58);
+  --glass-line:rgba(255,255,255,.10);
+  font-family:var(--ps-font); font-size:var(--ps-fs-body); line-height:1.45; color:var(--tx);
+  -webkit-font-smoothing:antialiased; font-feature-settings:"tnum" 0;
+}
+.ps.ps-light{
+  --bg:#EDEDEF; --s1:#FFFFFF; --s2:#F5F5F7; --s3:#ECECEF; --s4:#E2E2E6;
+  --line:rgba(12,12,15,.08); --line-2:rgba(12,12,15,.14);
+  --tx:var(--ps-ink-900); --tx-2:#44444C; --tx-3:#6B6B74; --tx-dis:#A9A9B2;
+  --pri-bg:var(--ps-ink-900); --pri-tx:var(--ps-white); --pri-hover:#000000; --pri-press:var(--ps-ink-700);
+  --focus:var(--ps-accent-light); --sel:var(--ps-accent-light); --sel-tx:#FFFFFF; --sel-soft:rgba(47,91,255,.12);
+  --ok:var(--ps-accent-light);
+  /* Sémantiques foncées pour fond blanc (texte >= 4.5:1) */
+  --warn:#9A6700; --danger:#D42A1F;
+  --scrim:rgba(12,12,15,.32);
+  --sh-1:0 1px 2px rgba(12,12,15,.08), 0 0 0 1px rgba(12,12,15,.06);
+  --sh-2:0 10px 28px -10px rgba(12,12,15,.22), 0 0 0 1px rgba(12,12,15,.08);
+  --sh-3:0 28px 72px -18px rgba(12,12,15,.30), 0 0 0 1px rgba(12,12,15,.08);
+  --grad-app:radial-gradient(900px 480px at 8% -6%, rgba(47,91,255,.10), transparent 64%), linear-gradient(180deg,#F7F7F8 0%,#E6E6E9 100%);
+  --glass-bg:linear-gradient(180deg,rgba(255,255,255,.85),rgba(255,255,255,.55)), rgba(245,245,247,.6);
+  --glass-line:rgba(12,12,15,.08);
+}
+.ps *, .ps *::before, .ps *::after{box-sizing:border-box}
+:where(.ps) button{font:inherit;color:inherit} /* :where = spécificité 0 : ne doit jamais écraser la couleur des variantes */
+
+/* ---------- 3. TYPOGRAPHIE ---------- */
+.t-display{font-size:var(--ps-fs-display);line-height:1.04;font-weight:600;letter-spacing:-.035em;margin:0}
+.t-h1{font-size:var(--ps-fs-h1);line-height:1.12;font-weight:600;letter-spacing:-.025em;margin:0}
+.t-h2{font-size:var(--ps-fs-h2);line-height:1.2;font-weight:600;letter-spacing:-.015em;margin:0}
+.t-h3{font-size:var(--ps-fs-h3);line-height:1.3;font-weight:600;letter-spacing:-.005em;margin:0}
+.t-body{font-size:var(--ps-fs-body);line-height:1.45;margin:0}
+.t-sm{font-size:var(--ps-fs-sm);line-height:1.4;margin:0}
+.t-cap{font-size:var(--ps-fs-cap);line-height:1.3;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--tx-3);margin:0}
+.t-mono{font-family:var(--ps-mono);font-size:var(--ps-fs-sm);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.t-2{color:var(--tx-2)} .t-3{color:var(--tx-3)}
+.t-trunc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+
+/* ---------- 4. ICÔNES (masque SVG, trait 1.6, grille 24, currentColor) ---------- */
+.i{display:inline-block;flex:none;width:16px;height:16px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+.i-20{width:20px;height:20px} .i-14{width:14px;height:14px} .i-24{width:24px;height:24px}
+.i-area{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4M12 10v4M10 12h4'/></svg>")}
+.i-window{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='5' width='18' height='14' rx='2'/><path d='M3 9h18'/></svg>")}
+.i-screen{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='4' width='18' height='13' rx='2'/><path d='M8 21h8M12 17v4'/></svg>")}
+.i-timer{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='13.5' r='7.5'/><path d='M12 10v3.5l2.5 1.5M10 2.5h4'/></svg>")}
+.i-scroll{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><rect x='6' y='3' width='12' height='18' rx='2'/><path d='M12 7v9M9.5 13.5 12 16l2.5-2.5'/></svg>")}
+.i-ocr{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 10h8M8 14h5'/></svg>")}
+.i-qr{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><rect x='4' y='4' width='6' height='6' rx='1'/><rect x='14' y='4' width='6' height='6' rx='1'/><rect x='4' y='14' width='6' height='6' rx='1'/><path d='M14 14h2M18 14h2M14 17h3M20 17v3M14 20h3'/></svg>")}
+.i-pin{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M9 3h6M10 3l-1 7-3 3v1h12v-1l-3-3-1-7M12 14v7'/></svg>")}
+.i-history{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4h4M12 8v4l3 2'/></svg>")}
+.i-settings{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 7h10M18 7h2M4 17h4M12 17h8'/><circle cx='16' cy='7' r='2'/><circle cx='10' cy='17' r='2'/></svg>")}
+.i-copy{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><rect x='8' y='8' width='12' height='12' rx='2'/><path d='M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2'/></svg>")}
+.i-save{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M12 4v11M7 10l5 5 5-5M5 20h14'/></svg>")}
+.i-annotate{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16zM13.5 6.5l4 4'/></svg>")}
+.i-close{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M6 6l12 12M18 6 6 18'/></svg>")}
+.i-crop{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14'/></svg>")}
+.i-pixelate{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><rect x='4' y='4' width='16' height='16' rx='2'/><path d='M4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16'/></svg>")}
+.i-arrow{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M5 19 19 5M9 5h10v10'/></svg>")}
+.i-curve{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 19C6 9 12 6 19 6M14 3l5 3-3 5'/></svg>")}
+.i-blur{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z'/><path d='M9 15a3 3 0 0 0 3 3' stroke-dasharray='1 2.4'/></svg>")}
+.i-spotlight{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='4' width='18' height='16' rx='2'/><circle cx='12' cy='12' r='4'/></svg>")}
+.i-counter{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='8.5'/><path d='M10.5 9.5 12.5 8v8'/></svg>")}
+.i-pencil{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M3.5 16.5c2.5-5 4.5-5 5.5-2s3 3 4.5-1.5 3.5-5 7-3'/></svg>")}
+.i-highlighter{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M14.5 4.5l5 5-7.5 7.5H8v-4zM8 17l-3 3M4 20h16'/></svg>")}
+.i-rectfill{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black' stroke='black' stroke-width='1.6' stroke-linejoin='round'><rect x='4' y='6' width='16' height='12' rx='2'/></svg>")}
+.i-rect{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'><rect x='4' y='6' width='16' height='12' rx='2'/></svg>")}
+.i-line{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'><path d='M5 19 19 5'/></svg>")}
+.i-ellipse{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6'><ellipse cx='12' cy='12' rx='8.5' ry='6.5'/></svg>")}
+.i-text{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M5 7V5h14v2M12 5v14M9 19h6'/></svg>")}
+.i-eyedropper{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M14 7l3-3a2.1 2.1 0 0 1 3 3l-3 3M12.5 5.5l6 6M15 9l-9 9H4v-2l9-9'/></svg>")}
+.i-undo{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11'/></svg>")}
+.i-redo{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13'/></svg>")}
+.i-rotate{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4'/></svg>")}
+.i-flip{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3v18M9 7 3 17h6zM15 7l6 10h-6z'/></svg>")}
+.i-grip{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><circle cx='9' cy='6' r='1.4'/><circle cx='15' cy='6' r='1.4'/><circle cx='9' cy='12' r='1.4'/><circle cx='15' cy='12' r='1.4'/><circle cx='9' cy='18' r='1.4'/><circle cx='15' cy='18' r='1.4'/></svg>")}
+.i-background{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'><rect x='3' y='3' width='18' height='18' rx='3'/><rect x='7.5' y='7.5' width='9' height='9' rx='1'/></svg>")}
+.i-lock{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><rect x='5' y='11' width='14' height='10' rx='2'/><path d='M8 11V7a4 4 0 0 1 8 0v4'/></svg>")}
+.i-opacity{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6'><circle cx='12' cy='12' r='8.5'/><path d='M12 3.5a8.5 8.5 0 0 1 0 17z' fill='black'/></svg>")}
+.i-trash{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3'/></svg>")}
+.i-filter{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 5h16l-6 7.5V19l-4 1.5v-8z'/></svg>")}
+.i-search{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'><circle cx='11' cy='11' r='6.5'/><path d='M20 20l-4.4-4.4'/></svg>")}
+.i-chevron{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M7 10l5 5 5-5'/></svg>")}
+.i-check{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M5 12.5l4.5 4.5L19 7'/></svg>")}
+.i-plus{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'><path d='M12 5v14M5 12h14'/></svg>")}
+.i-minus{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'><path d='M5 12h14'/></svg>")}
+.i-max{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'><rect x='6' y='6' width='12' height='12' rx='2'/></svg>")}
+.i-more{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'><circle cx='5.5' cy='12' r='1.5'/><circle cx='12' cy='12' r='1.5'/><circle cx='18.5' cy='12' r='1.5'/></svg>")}
+.i-folder{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'><path d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/></svg>")}
+.i-image{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='4' width='18' height='16' rx='2'/><circle cx='9' cy='10' r='1.8'/><path d='M21 16l-5-5-9 9'/></svg>")}
+.i-info{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'><circle cx='12' cy='12' r='8.5'/><path d='M12 11v5M12 8h.01'/></svg>")}
+.i-restore{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4M12 15V4M8 8l4-4 4 4'/></svg>")}
+.i-monitors{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='5' width='11' height='8' rx='1.5'/><rect x='11' y='10' width='11' height='8' rx='1.5'/><path d='M6 17h3M15 21h3'/></svg>")}
+.i-ratio{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='6' width='18' height='12' rx='2'/><path d='M7 13v-3h3M17 11v3h-3'/></svg>")}
+.i-padding{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'><rect x='3' y='3' width='18' height='18' rx='2'/><rect x='8' y='8' width='8' height='8' rx='1' stroke-dasharray='2 2'/></svg>")}
+.i-align{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'><path d='M4 4v16M8 8h12M8 16h7'/></svg>")}
+.i-wand{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 20 15 9M14 4v2.5M19.5 9H17M18.5 5.5 17 7M10 4.5l.8.8'/></svg>")}
+.i-sun{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'><circle cx='12' cy='12' r='4'/><path d='M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4'/></svg>")}
+.i-moon{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'><path d='M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z'/></svg>")}
+.i-keyboard{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'><rect x='2.5' y='6' width='19' height='12' rx='2'/><path d='M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8'/></svg>")}
+.i-loupe{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'><circle cx='11' cy='11' r='6.5'/><path d='M20 20l-4.4-4.4M11 8.5v5M8.5 11h5'/></svg>")}
+.i-freeze{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5'/></svg>")}
+.i-crosshair{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'><circle cx='12' cy='12' r='7.5'/><path d='M12 2v5M12 17v5M2 12h5M17 12h5'/></svg>")}
+.i-layers{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3l9 5-9 5-9-5zM3 13l9 5 9-5'/></svg>")}
+.i-share{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3v12M7 8l5-5 5 5M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5'/></svg>")}
+.i-file{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'><path d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5'/></svg>")}
+.i-apps{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'><rect x='4' y='4' width='7' height='7' rx='1.5'/><rect x='13' y='4' width='7' height='7' rx='1.5'/><rect x='4' y='13' width='7' height='7' rx='1.5'/><rect x='13' y='13' width='7' height='7' rx='1.5'/></svg>")}
+.i-resize{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'/></svg>")}
+.i-star{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'><path d='M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z'/></svg>")}
+.i-warn{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3.5 21 19.5H3zM12 10v4M12 16.8h.01'/></svg>")}
+.i-cursor{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'><path d='M5 3.5l13 7-5.6 1.6L9.8 18z'/></svg>")}
+.i-hand{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 10.5V4.5a1.5 1.5 0 0 1 3 0v6M14 10.5V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-.5a5.5 5.5 0 0 1-4.3-2l-2.6-3.6a1.5 1.5 0 0 1 2.3-1.9L8 14'/></svg>")}
+
+/* ---------- 5. COMPOSANTS ---------- */
+/* 5.1 Boutons — 4 variantes seulement : primary / secondary / ghost / danger (+ icon) */
+.ps-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:var(--ps-h-md);padding:0 12px;border-radius:var(--ps-r-sm);border:1px solid transparent;
+  font-size:var(--ps-fs-body);font-weight:500;line-height:1;white-space:nowrap;cursor:pointer;user-select:none;
+  transition:background-color var(--ps-d-2) var(--ps-ease-out),border-color var(--ps-d-2) var(--ps-ease-out),color var(--ps-d-2) var(--ps-ease-out),transform var(--ps-d-1) var(--ps-ease-out)}
+.ps-btn:active{transform:scale(.97)}
+.ps-btn:focus-visible,.ps-iconbtn:focus-visible,.ps-input:focus-visible,.ps-seg button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ps-btn--primary{background:var(--pri-bg);color:var(--pri-tx)} .ps-btn--primary:hover{background:var(--pri-hover)} .ps-btn--primary:active{background:var(--pri-press)}
+.ps-btn--secondary{background:var(--s3);color:var(--tx);border-color:var(--line)} .ps-btn--secondary:hover{background:var(--s4)}
+.ps-btn--ghost{background:transparent;color:var(--tx-2)} .ps-btn--ghost:hover{background:var(--s3);color:var(--tx)}
+.ps-btn--danger{background:transparent;color:var(--danger);border-color:rgba(255,75,62,.35)} .ps-btn--danger:hover{background:rgba(255,75,62,.12)}
+.ps-btn--sm{height:var(--ps-h-sm);padding:0 10px;font-size:var(--ps-fs-sm)}
+.ps-btn[disabled],.ps-iconbtn[disabled]{opacity:.38;pointer-events:none}
+.ps-btn.is-hover{background:var(--pri-hover)} .ps-btn--secondary.is-hover{background:var(--s4)} .ps-btn--ghost.is-hover{background:var(--s3);color:var(--tx)} .ps-btn--danger.is-hover{background:rgba(255,75,62,.12)}
+.ps-btn.is-press{transform:scale(.97)} .ps-btn--primary.is-press{background:var(--pri-press)}
+.ps-btn.is-focus,.ps-iconbtn.is-focus{outline:2px solid var(--focus);outline-offset:2px}
+.ps-spinner{width:14px;height:14px;border-radius:50%;border:1.6px solid currentColor;border-right-color:transparent;animation:ps-spin 700ms linear infinite}
+
+.ps-iconbtn{display:inline-flex;align-items:center;justify-content:center;flex:none;width:var(--ps-h-md);height:var(--ps-h-md);border-radius:var(--ps-r-sm);border:0;background:transparent;color:var(--tx-2);cursor:pointer;
+  transition:background-color var(--ps-d-2) var(--ps-ease-out),color var(--ps-d-2) var(--ps-ease-out),transform var(--ps-d-1) var(--ps-ease-out)}
+.ps-iconbtn:hover,.ps-iconbtn.is-hover{background:var(--s3);color:var(--tx)} .ps-iconbtn:active{transform:scale(.94)}
+.ps-iconbtn--sm{width:var(--ps-h-sm);height:var(--ps-h-sm)}
+.ps-iconbtn.is-active{background:var(--sel);color:var(--sel-tx)}
+.ps-iconbtn--close:hover{background:var(--ps-red);color:#fff}
+
+/* 5.2 Gooey split button (action principale + action secondaire liquide) */
+.ps-goo{--w:96px;position:relative;display:inline-flex;height:var(--ps-h-md);width:calc(var(--w) + 36px)}
+.ps-goo__shapes{position:absolute;inset:0;filter:url(#ps-goo);pointer-events:none}
+.ps-goo__shapes span{position:absolute;top:0;height:var(--ps-h-md);background:var(--pri-bg)}
+.ps-goo__main{left:0;width:var(--w);border-radius:8px}
+.ps-goo__drop{left:calc(var(--w) - 32px);width:32px;border-radius:50%;transition:transform var(--ps-d-4) var(--ps-ease-spring)}
+.ps-goo__content{position:relative;display:flex;gap:4px;color:var(--pri-tx)}
+.ps-goo__content .ps-btn{width:var(--w);background:transparent;color:var(--pri-tx)}
+.ps-goo__side{width:32px;height:32px;border:0;border-radius:50%;background:transparent;color:var(--pri-tx);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
+  opacity:0;transform:scale(.5);transition:opacity var(--ps-d-2) 60ms var(--ps-ease-out),transform var(--ps-d-3) var(--ps-ease-spring)}
+.ps-goo:hover .ps-goo__drop,.ps-goo:focus-within .ps-goo__drop,.ps-goo.is-open .ps-goo__drop{transform:translateX(36px)}
+.ps-goo:hover .ps-goo__side,.ps-goo:focus-within .ps-goo__side,.ps-goo.is-open .ps-goo__side{opacity:1;transform:none}
+
+/* 5.3 Champs */
+.ps-input{display:flex;align-items:center;gap:8px;height:var(--ps-h-md);padding:0 10px;border-radius:var(--ps-r-sm);background:var(--s2);border:1px solid var(--line-2);color:var(--tx);font:inherit;min-width:0;
+  transition:border-color var(--ps-d-2) var(--ps-ease-out),box-shadow var(--ps-d-2) var(--ps-ease-out)}
+.ps-input input{all:unset;flex:1;min-width:0;font:inherit;color:var(--tx)}
+.ps-input input::placeholder{color:var(--tx-3)}
+.ps-input:hover{border-color:rgba(255,255,255,.2)}
+.ps-input:focus-within,.ps-input.is-focus{border-color:var(--focus);box-shadow:0 0 0 3px var(--sel-soft)}
+.ps-input.is-error{border-color:var(--danger);box-shadow:0 0 0 3px rgba(255,75,62,.16)}
+.ps-input--sm{height:var(--ps-h-sm)}
+.ps-label{display:block;font-size:var(--ps-fs-sm);color:var(--tx-2);margin:0 0 6px}
+.ps-help{font-size:var(--ps-fs-cap);color:var(--tx-3);margin:6px 0 0} .ps-help.is-error{color:var(--danger)}
+
+/* 5.4 Segmented control */
+.ps-seg{display:inline-flex;padding:2px;gap:2px;background:var(--s2);border:1px solid var(--line);border-radius:8px}
+.ps-seg button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:26px;min-width:28px;padding:0 10px;border:0;border-radius:var(--ps-r-sm);background:transparent;color:var(--tx-2);font-size:var(--ps-fs-sm);font-weight:500;white-space:nowrap;cursor:pointer;
+  transition:background-color var(--ps-d-2) var(--ps-ease-out),color var(--ps-d-2) var(--ps-ease-out)}
+.ps-seg button:hover{color:var(--tx)}
+.ps-seg button.is-on{background:var(--s4);color:var(--tx);box-shadow:var(--sh-1)}
+.ps-light .ps-seg button.is-on{background:#fff}
+
+/* 5.5 Toggle / checkbox / radio */
+.ps-toggle{position:relative;flex:none;width:30px;height:18px;border-radius:var(--ps-r-full);background:var(--s4);border:0;padding:0;cursor:pointer;transition:background-color var(--ps-d-2) var(--ps-ease-out)}
+.ps-toggle::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--ps-white);box-shadow:0 1px 2px rgba(0,0,0,.4);transition:transform var(--ps-d-3) var(--ps-ease-spring)}
+.ps-toggle.is-on{background:var(--sel)} .ps-toggle.is-on::after{transform:translateX(12px);background:var(--sel-tx)}
+.ps-light .ps-toggle::after{background:#fff}
+.ps-check{flex:none;width:16px;height:16px;border-radius:var(--ps-r-xs);border:1.5px solid var(--line-2);background:transparent;display:inline-flex;align-items:center;justify-content:center;color:var(--sel-tx)}
+.ps-check.is-on{background:var(--sel);border-color:var(--sel)}
+.ps-radio{flex:none;width:16px;height:16px;border-radius:50%;border:1.5px solid var(--line-2);display:inline-flex;align-items:center;justify-content:center}
+.ps-radio.is-on{border-color:var(--sel)} .ps-radio.is-on::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--sel)}
+
+/* 5.6 Slider */
+.ps-slider{position:relative;height:16px;display:flex;align-items:center;flex:1;min-width:60px}
+.ps-slider__track{position:absolute;left:0;right:0;height:4px;border-radius:2px;background:var(--s4)}
+.ps-slider__fill{position:absolute;left:0;height:4px;border-radius:2px;background:var(--tx)}
+.ps-slider__thumb{position:absolute;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--ps-white);box-shadow:0 0 0 1px rgba(0,0,0,.25),0 2px 6px rgba(0,0,0,.4);transition:transform var(--ps-d-2) var(--ps-ease-spring)}
+.ps-slider:hover .ps-slider__thumb{transform:scale(1.15)}
+
+/* 5.7 Menu, tooltip, kbd, badge, chip, toast */
+.ps-menu{background:var(--s2);border-radius:var(--ps-r-md);padding:4px;box-shadow:var(--sh-2);min-width:200px}
+.ps-menu__item{display:flex;align-items:center;gap:10px;height:30px;padding:0 8px;border-radius:var(--ps-r-sm);color:var(--tx);font-size:var(--ps-fs-body);white-space:nowrap}
+.ps-menu__item:hover,.ps-menu__item.is-hover{background:var(--s4)}
+.ps-menu__item .i{color:var(--tx-2)} .ps-menu__item .ps-kbd{margin-left:auto}
+.ps-menu__sep{height:1px;background:var(--line);margin:4px 2px}
+.ps-tip{display:inline-flex;align-items:center;gap:8px;height:24px;padding:0 8px;border-radius:var(--ps-r-sm);background:var(--ps-white);color:var(--ps-black);font-size:var(--ps-fs-sm);font-weight:500;white-space:nowrap;box-shadow:0 6px 16px -4px rgba(0,0,0,.6)}
+.ps-tip .ps-kbd{background:rgba(0,0,0,.06);border-color:rgba(0,0,0,.1);color:var(--ps-ink-500)}
+.ps-kbd{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;border-radius:var(--ps-r-xs);border:1px solid var(--line-2);background:var(--s3);color:var(--tx-2);font-family:var(--ps-mono);font-size:11px;font-weight:500;line-height:1}
+.ps-badge{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:var(--ps-r-xs);background:var(--s4);color:var(--tx-2);font-size:var(--ps-fs-cap);font-weight:500;white-space:nowrap}
+.ps-badge--accent{background:var(--sel);color:var(--sel-tx)} .ps-badge--warn{background:rgba(255,212,59,.14);color:var(--ps-yellow)} .ps-badge--danger{background:rgba(255,75,62,.14);color:var(--ps-red)}
+.ps-light .ps-badge--warn{color:#7A5A00} .ps-light .ps-badge--danger{color:#B4231A}
+.ps-chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:var(--ps-r-sm);border:1px solid var(--line-2);background:transparent;color:var(--tx-2);font-size:var(--ps-fs-sm);font-weight:500;white-space:nowrap;cursor:pointer;transition:all var(--ps-d-2) var(--ps-ease-out)}
+.ps-chip:hover{color:var(--tx);border-color:rgba(255,255,255,.22)} .ps-chip.is-on{background:var(--tx);color:var(--bg);border-color:var(--tx)}
+.ps-toast{display:flex;align-items:center;gap:10px;height:40px;padding:0 6px 0 12px;border-radius:var(--ps-r-md);background:var(--s2);box-shadow:var(--sh-2);font-size:var(--ps-fs-body);white-space:nowrap}
+.ps-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--ok)}
+
+/* 5.8 Swatches */
+.ps-swatch{flex:none;width:20px;height:20px;border-radius:5px;border:0;padding:0;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);transition:transform var(--ps-d-2) var(--ps-ease-spring)}
+.ps-swatch:hover{transform:scale(1.12)}
+.ps-swatch.is-on{box-shadow:0 0 0 2px var(--s1),0 0 0 3.5px var(--tx)}
+
+/* 5.9 Surfaces : carte, panneau, fenêtre */
+.ps-card{background:var(--s1);border:1px solid var(--line);border-radius:var(--ps-r-md)}
+.ps-panel{background:var(--s1);border-left:1px solid var(--line)}
+.ps-section{padding:16px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
+.ps-row{display:flex;align-items:center;gap:12px;min-height:32px}
+.ps-row > .ps-row__label{flex:1;min-width:0;color:var(--tx-2);font-size:var(--ps-fs-body);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ps-divider{width:1px;height:20px;background:var(--line-2);flex:none}
+.ps-window{position:absolute;display:flex;flex-direction:column;background:var(--bg);border-radius:var(--ps-r-lg);box-shadow:var(--sh-3);overflow:hidden}
+.ps-titlebar{height:var(--ps-titlebar);flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--line);background:var(--s1)}
+.ps-titlebar__title{font-size:var(--ps-fs-body);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ps-wc{display:flex;gap:2px;margin-left:auto}
+.ps-wc .ps-iconbtn{width:32px;height:28px}
+
+/* 5.10 Liquid glass + grain — budget : 1 surface flottante par écran */
+.ps-glass{position:relative;background:var(--glass-bg);-webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%);
+  border:1px solid var(--glass-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -1px 0 rgba(0,0,0,.25),var(--sh-2);isolation:isolate}
+.ps-light .ps-glass{box-shadow:inset 0 1px 0 #fff,var(--sh-2)}
+.ps-grain{position:absolute;inset:0;width:100%;height:100%;opacity:.10;mix-blend-mode:overlay;pointer-events:none;border-radius:inherit;z-index:-1}
+.ps-light .ps-grain{opacity:.16;mix-blend-mode:multiply}
+
+/* 5.11 Skeleton shimmer (chargement uniquement) */
+.ps-skel{position:relative;overflow:hidden;background:var(--s3);border-radius:var(--ps-r-sm)}
+.ps-skel::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,rgba(255,255,255,.07) 50%,transparent);animation:ps-shimmer var(--ps-d-loop) var(--ps-ease-inout) infinite}
+.ps-light .ps-skel::after{background:linear-gradient(90deg,transparent,rgba(255,255,255,.7) 50%,transparent)}
+
+/* 5.12 Bureau (mockups) */
+.ps-desktop{position:relative;width:1440px;height:900px;overflow:hidden;background:var(--grad-desk)}
+.ps-fakeapp{position:absolute;border-radius:10px;background:#16161B;box-shadow:0 20px 60px -20px rgba(0,0,0,.8),0 0 0 1px rgba(255,255,255,.06);overflow:hidden}
+.ps-block{background:rgba(255,255,255,.07);border-radius:4px}
+.ps-block--2{background:rgba(255,255,255,.12)}
+
+/* 5.13 Annotations (rendu objets canvas) */
+.ann-rect{position:absolute;border:3px solid var(--ps-red);border-radius:4px}
+.ann-counter{position:absolute;width:24px;height:24px;border-radius:50%;background:var(--ps-red);color:#fff;font-weight:600;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.ann-text{position:absolute;padding:5px 9px;border-radius:6px;background:var(--ps-red);color:#fff;font-weight:600;font-size:14px;white-space:nowrap}
+.ann-blur{position:absolute;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);background:rgba(255,255,255,.04);border-radius:2px}
+.ann-pixel{position:absolute;background:repeating-conic-gradient(#3A3A44 0 25%,#2A2A32 0 50%) 0 0/10px 10px}
+.ann-hl{position:absolute;background:rgba(255,212,59,.38);mix-blend-mode:screen;border-radius:2px}
+.ann-handle{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;background:var(--ps-white);border:1.5px solid var(--ps-black);border-radius:2px}
+.sel-frame{position:absolute;outline:1.5px solid var(--sel);outline-offset:3px}
+
+/* ---------- 6. DOC (planches du design system) ---------- */
+.doc{padding:64px;display:flex;flex-direction:column;gap:56px;background:var(--grad-app);min-height:100%}
+.doc-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding-bottom:24px;border-bottom:1px solid var(--line)}
+.doc-sec{display:grid;grid-template-columns:220px minmax(0,1fr);gap:32px}
+.doc-sec__h{display:flex;flex-direction:column;gap:8px}
+.doc-num{font-family:var(--ps-mono);font-size:11px;color:var(--ps-accent)}
+.ps-light .doc-num{color:var(--ps-accent-light)}
+.spec{font-family:var(--ps-mono);font-size:11px;color:var(--tx-3);white-space:nowrap}
+.tile{display:flex;flex-direction:column;gap:8px;min-width:0}
+.tile__sw{height:64px;border-radius:var(--ps-r-sm);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.rule{display:flex;gap:10px;align-items:flex-start;font-size:var(--ps-fs-body);color:var(--tx-2)}
+.rule .i{margin-top:2px}
+.rule--do .i{color:var(--ps-accent)} .rule--dont .i{color:var(--ps-red)}
+
+/* ---------- 7. KEYFRAMES + MOUVEMENT RÉDUIT ---------- */
+@keyframes ps-shimmer{to{transform:translateX(100%)}}
+@keyframes ps-spin{to{transform:rotate(360deg)}}
+@keyframes ps-in{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  .ps *,.ps *::before,.ps *::after{animation:none !important;transition-duration:0ms !important}
+  .ps-skel::after{display:none}
+  .ps-goo__side{opacity:1;transform:none} .ps-goo__drop{transform:translateX(36px)}
+}
+</style>
+<meta name="hz:slide-selector" content="[data-canvas-width]"><meta name="hz:canvas-width" content="1440"><meta name="hz:canvas-height" content="900"></head>
+<body>
+<x-dc>
+<helmet>
+<style>/* cyrillic-ext */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geist/v5/gyByhwUxId8gMEwRGFWfOw.woff2) format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+/* cyrillic */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geist/v5/gyByhwUxId8gMEwYGFWfOw.woff2) format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+/* vietnamese */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geist/v5/gyByhwUxId8gMEwTGFWfOw.woff2) format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+/* latin-ext */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geist/v5/gyByhwUxId8gMEwSGFWfOw.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* latin */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("b0103773-ad90-4a62-9465-e20ddcc7cc42") format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* cyrillic-ext */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geist/v5/gyByhwUxId8gMEwRGFWfOw.woff2) format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+/* cyrillic */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geist/v5/gyByhwUxId8gMEwYGFWfOw.woff2) format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+/* vietnamese */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geist/v5/gyByhwUxId8gMEwTGFWfOw.woff2) format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+/* latin-ext */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geist/v5/gyByhwUxId8gMEwSGFWfOw.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* latin */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("b0103773-ad90-4a62-9465-e20ddcc7cc42") format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* cyrillic-ext */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geist/v5/gyByhwUxId8gMEwRGFWfOw.woff2) format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+/* cyrillic */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geist/v5/gyByhwUxId8gMEwYGFWfOw.woff2) format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+/* vietnamese */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geist/v5/gyByhwUxId8gMEwTGFWfOw.woff2) format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+/* latin-ext */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geist/v5/gyByhwUxId8gMEwSGFWfOw.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* latin */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("b0103773-ad90-4a62-9465-e20ddcc7cc42") format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* cyrillic-ext */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geistmono/v6/or3nQ6H-1_WfwkMZI_qYFrodmgPn.woff2) format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+/* cyrillic */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geistmono/v6/or3nQ6H-1_WfwkMZI_qYFrMdmgPn.woff2) format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+/* symbols2 */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geistmono/v6/or3nQ6H-1_WfwkMZI_qYFg08vz7ehw.woff2) format('woff2');
+  unicode-range: U+2000-2001, U+2004-2008, U+200A, U+23B8-23BD, U+2500-259F;
+}
+/* vietnamese */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geistmono/v6/or3nQ6H-1_WfwkMZI_qYFrgdmgPn.woff2) format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+/* latin-ext */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geistmono/v6/or3nQ6H-1_WfwkMZI_qYFrkdmgPn.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* latin */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("01db3b90-5fb3-429d-b987-87c9cdc3b5be") format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* cyrillic-ext */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geistmono/v6/or3nQ6H-1_WfwkMZI_qYFrodmgPn.woff2) format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+/* cyrillic */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geistmono/v6/or3nQ6H-1_WfwkMZI_qYFrMdmgPn.woff2) format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+/* symbols2 */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geistmono/v6/or3nQ6H-1_WfwkMZI_qYFg08vz7ehw.woff2) format('woff2');
+  unicode-range: U+2000-2001, U+2004-2008, U+200A, U+23B8-23BD, U+2500-259F;
+}
+/* vietnamese */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geistmono/v6/or3nQ6H-1_WfwkMZI_qYFrgdmgPn.woff2) format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+/* latin-ext */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/geistmono/v6/or3nQ6H-1_WfwkMZI_qYFrkdmgPn.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* latin */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("01db3b90-5fb3-429d-b987-87c9cdc3b5be") format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+</style>
+<style>
+body{margin:0;background:#050506}
+button.mi{border:0;background:transparent;width:100%;font:inherit;color:var(--tx);cursor:pointer;text-align:left}
+button.mi:hover{background:var(--s4)}
+.hitwin{position:absolute;border:0;padding:0;background:transparent;cursor:pointer;border-radius:10px;box-shadow:0 0 0 3000px rgba(5,5,6,.5);outline:2px solid var(--sel);outline-offset:0}
+.qa__btn{background:rgba(17,17,20,.82);color:#FAFAFA}
+.qa__btn:hover{background:rgba(38,38,44,.95);color:#FAFAFA}
+.nav{display:flex;align-items:center;gap:10px;height:30px;padding:0 8px;border-radius:6px;color:var(--tx-2);font-size:13px;white-space:nowrap;border:0;background:transparent;width:100%;cursor:pointer;text-align:left}
+.nav:hover{background:var(--s3);color:var(--tx)}
+.nav.is-on{background:var(--s4);color:var(--tx)}
+.nav .n{margin-left:auto;font-family:'Geist Mono',monospace;font-size:11px;color:var(--tx-3)}
+.hc{display:flex;flex-direction:column;gap:8px;min-width:0;border-radius:10px;padding:6px;border:0;background:transparent;color:var(--tx);text-align:left;cursor:pointer;transition:background-color 140ms cubic-bezier(.2,.8,.2,1)}
+.hc:hover{background:var(--s2)}
+.hc.is-sel{background:var(--sel-soft);box-shadow:inset 0 0 0 1.5px var(--sel)}
+.hc__th{position:relative;aspect-ratio:16/10;border-radius:6px;overflow:hidden;box-shadow:0 0 0 1px rgba(255,255,255,.07)}
+.bd{width:100%;aspect-ratio:1/1;border-radius:6px;border:0;padding:0;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(255,255,255,.10);transition:transform 140ms cubic-bezier(.2,.8,.2,1)}
+.bd:hover{transform:scale(1.06)}
+.bd.is-on{box-shadow:0 0 0 2px var(--s1),0 0 0 3.5px var(--tx)}
+.set{display:flex;align-items:center;gap:24px;min-height:48px;padding:8px 0;border-bottom:1px solid var(--line)}
+.set__l{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.set__c{flex:none;display:flex;align-items:center;gap:8px}
+.ln{position:absolute;border-radius:3px;background:var(--sel-soft);box-shadow:0 0 0 1px var(--sel)}
+.toast-in{animation:ps-in 200ms cubic-bezier(.2,.8,.2,1)}
+</style>
+</helmet>
+<div class="{{ rootCls }}" style="position: relative; width: 1440px; height: 900px; overflow: hidden; font-family: 'Geist', system-ui, sans-serif; color: var(--tx)" data-canvas-width="1440" data-canvas-height="900" data-document-role="page" data-label="Prototype cliquable · démarrer ici">
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+  <filter id="ps-goo"><feGaussianBlur in="SourceGraphic" sc-camel-std-deviation="5" result="b"></feGaussianBlur><feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -8" result="g"></feColorMatrix><feComposite in="SourceGraphic" in2="g" operator="atop"></feComposite></filter>
+  <filter id="ps-noise"><feTurbulence type="fractalNoise" sc-camel-base-frequency="0.9" sc-camel-num-octaves="3" sc-camel-stitch-tiles="stitch"></feTurbulence><feColorMatrix type="saturate" values="0"></feColorMatrix></filter>
+</svg>
+
+<!-- ===================== BUREAU (toujours présent) ===================== -->
+<div class="ps-fakeapp" style="left: 90px; top: 70px; width: 820px; height: 600px">
+  <div style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 14px; background: #1D1D22"><div class="ps-block" style="width: 180px; height: 10px"></div><div class="ps-block" style="width: 70px; height: 10px; margin-left: auto"></div></div>
+  <div style="display: flex; height: 564px">
+    <div style="width: 180px; padding: 20px 16px; display: flex; flex-direction: column; gap: 12px; border-right: 1px solid rgba(255,255,255,.05)"><div class="ps-block ps-block--2" style="height: 10px; width: 70%"></div><div class="ps-block" style="height: 10px; width: 85%"></div><div class="ps-block" style="height: 10px; width: 60%"></div><div class="ps-block" style="height: 10px; width: 75%"></div></div>
+    <div style="flex: 1; padding: 28px 30px; display: flex; flex-direction: column; gap: 14px">
+      <div class="ps-block ps-block--2" style="height: 20px; width: 46%"></div>
+      <div class="ps-block" style="height: 10px; width: 82%"></div><div class="ps-block" style="height: 10px; width: 70%"></div>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 8px"><div style="height: 110px; border-radius: 8px; background: linear-gradient(160deg, #2A3218, #1A1D14)"></div><div style="height: 110px; border-radius: 8px; background: #1D1D22"></div><div style="height: 110px; border-radius: 8px; background: #1D1D22"></div></div>
+      <div style="height: 170px; border-radius: 8px; background: #1A1A1F; display: flex; align-items: flex-end; gap: 10px; padding: 16px"><div style="flex: 1; height: 40%; background: #34343B; border-radius: 3px"></div><div style="flex: 1; height: 62%; background: #34343B; border-radius: 3px"></div><div style="flex: 1; height: 48%; background: #34343B; border-radius: 3px"></div><div style="flex: 1; height: 80%; background: #C8FF4D; border-radius: 3px"></div><div style="flex: 1; height: 55%; background: #34343B; border-radius: 3px"></div><div style="flex: 1; height: 70%; background: #34343B; border-radius: 3px"></div></div>
+    </div>
+  </div>
+</div>
+<div class="ps-fakeapp" style="left: 960px; top: 150px; width: 400px; height: 520px; background: #141418">
+  <div style="height: 36px; background: #1D1D22; display: flex; align-items: center; padding: 0 14px"><div class="ps-block" style="width: 120px; height: 10px"></div></div>
+  <div style="padding: 20px; display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; gap: 10px"><div style="width: 28px; height: 28px; border-radius: 6px; background: #26262C"></div><div style="flex: 1; display: flex; flex-direction: column; gap: 8px"><div class="ps-block" style="height: 10px; width: 40%"></div><div class="ps-block" style="height: 10px; width: 80%"></div></div></div>
+    <div style="display: flex; gap: 10px"><div style="width: 28px; height: 28px; border-radius: 6px; background: #26262C"></div><div style="flex: 1; display: flex; flex-direction: column; gap: 8px"><div class="ps-block" style="height: 10px; width: 30%"></div><div class="ps-block" style="height: 10px; width: 65%"></div></div></div>
+    <div style="display: flex; gap: 10px"><div style="width: 28px; height: 28px; border-radius: 6px; background: #26262C"></div><div style="flex: 1; display: flex; flex-direction: column; gap: 8px"><div class="ps-block" style="height: 10px; width: 50%"></div><div class="ps-block" style="height: 10px; width: 72%"></div></div></div>
+  </div>
+</div>
+
+<!-- ===================== 1. BUREAU + MENU DE NOTIFICATION ===================== -->
+<sc-if value="{{ isDesktop }}" hint-placeholder-val="{{ true }}">
+  <div class="ps-menu" role="menu" aria-label="PromptShot" style="position: absolute; right: 16px; bottom: 16px; width: 280px; z-index: 5">
+    <div style="display: flex; align-items: center; gap: 8px; padding: 6px 8px 10px">
+      <svg width="18" height="18" sc-camel-view-box="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="currentColor"></rect><path d="M8 13V8h5M20 15v5h-5" stroke="var(--s2)" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"></path><circle cx="18.5" cy="9.5" r="2.4" fill="#C8FF4D"></circle></svg>
+      <span class="t-body" style="font-weight: 600">PromptShot</span><span class="ps-badge" style="margin-left: auto">v1.0</span>
+    </div>
+    <button class="ps-menu__item mi" sc-camel-on-click="{{ toAio }}"><i class="i i-apps" aria-hidden="true"></i>Capturer<span class="ps-kbd">Ctrl Maj S</span></button>
+    <div class="ps-menu__sep"></div>
+    <button class="ps-menu__item mi" sc-camel-on-click="{{ startArea }}"><i class="i i-area" aria-hidden="true"></i>Zone</button>
+    <button class="ps-menu__item mi" sc-camel-on-click="{{ startWindow }}"><i class="i i-window" aria-hidden="true"></i>Fenêtre</button>
+    <button class="ps-menu__item mi" sc-camel-on-click="{{ startScreen }}"><i class="i i-screen" aria-hidden="true"></i>Plein écran</button>
+    <button class="ps-menu__item mi" sc-camel-on-click="{{ startTimer }}"><i class="i i-timer" aria-hidden="true"></i>Plein écran avec minuteur</button>
+    <button class="ps-menu__item mi" sc-camel-on-click="{{ startScroll }}"><i class="i i-scroll" aria-hidden="true"></i>Défilante</button>
+    <button class="ps-menu__item mi" sc-camel-on-click="{{ startOcr }}"><i class="i i-ocr" aria-hidden="true"></i>Copier du texte</button>
+    <div class="ps-menu__sep"></div>
+    <button class="ps-menu__item mi" sc-camel-on-click="{{ toHistory }}"><i class="i i-history" aria-hidden="true"></i>Historique<span class="ps-kbd">Ctrl Maj H</span></button>
+    <button class="ps-menu__item mi" sc-camel-on-click="{{ toPinned }}"><i class="i i-pin" aria-hidden="true"></i>Épingler la dernière capture</button>
+    <button class="ps-menu__item mi" sc-camel-on-click="{{ toSettings }}"><i class="i i-settings" aria-hidden="true"></i>Réglages</button>
+  </div>
+</sc-if>
+
+<!-- ===================== 2. ALL-IN-ONE ===================== -->
+<sc-if value="{{ isAio }}" hint-placeholder-val="{{ false }}">
+  <div style="position: absolute; inset: 0; background: rgba(5,5,6,.56)"></div>
+  <sc-if value="{{ aioArea }}" hint-placeholder-val="{{ true }}">
+    <div style="position: absolute; left: 380px; top: 210px; width: 640px; height: 360px; outline: 1px dashed rgba(250,250,250,.55)"></div>
+    <span class="t-mono" style="position: absolute; left: 380px; top: 184px; height: 20px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: 4px; background: rgba(17,17,20,.9); color: #A9A9B2; font-size: 11px">Dernière sélection · 1280 × 720</span>
+  </sc-if>
+  <span style="position: absolute; left: 24px; top: 20px; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px; background: rgba(17,17,20,.9); color: #C8FF4D"><i class="i i-freeze i-14" aria-hidden="true"></i><span class="t-sm" style="font-weight: 500">Écran figé</span></span>
+  <div class="ps-glass" style="position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); border-radius: 14px; padding: 8px; display: flex; flex-direction: column; gap: 8px; width: 900px">
+    <svg class="ps-grain" aria-hidden="true"><rect width="100%" height="100%" filter="url(#ps-noise)"></rect></svg>
+    <div style="display: flex; align-items: center; gap: 8px">
+      <div class="ps-seg" role="group" aria-label="Mode de capture">
+        <sc-for list="{{ modes }}" as="m" hint-placeholder-count="5"><button class="{{ m.cls }}" sc-camel-on-click="{{ m.pick }}"><i class="i i-14 {{ m.icon }}" aria-hidden="true"></i>{{ m.label }}</button></sc-for>
+      </div>
+      <span class="ps-divider"></span>
+      <button class="ps-btn ps-btn--ghost ps-btn--sm" sc-camel-on-click="{{ flipTimer }}"><i class="i i-timer i-14" aria-hidden="true"></i>{{ timerLabel }}</button>
+      <button class="ps-btn ps-btn--ghost ps-btn--sm" style="margin-left: auto" sc-camel-on-click="{{ toDesktop }}">Annuler<span class="ps-kbd">Échap</span></button>
+      <button class="ps-btn ps-btn--primary ps-btn--sm" sc-camel-on-click="{{ capture }}">Capturer<span class="ps-kbd" style="background: transparent; border-color: currentColor; color: inherit; opacity: .6">↵</span></button>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; padding: 0 2px">
+      <div class="ps-input ps-input--sm" style="width: 104px"><span class="spec">L</span><input aria-label="Largeur" value="1280" style="font-family: 'Geist Mono', monospace"></div>
+      <span class="t-3">×</span>
+      <div class="ps-input ps-input--sm" style="width: 104px"><span class="spec">H</span><input aria-label="Hauteur" value="720" style="font-family: 'Geist Mono', monospace"></div>
+      <button class="ps-iconbtn ps-iconbtn--sm is-active" aria-label="Ratio verrouillé"><i class="i i-lock i-14" aria-hidden="true"></i></button>
+      <div class="ps-seg" role="group" aria-label="Ratio"><button>Libre</button><button>1:1</button><button>4:3</button><button class="is-on">16:9</button></div>
+      <span class="t-sm t-2" style="margin-left: auto">{{ modeHint }}</span>
+    </div>
+  </div>
+</sc-if>
+
+<!-- ===================== 3. SÉLECTION DE ZONE ===================== -->
+<sc-if value="{{ isSelect }}" hint-placeholder-val="{{ false }}">
+  <div style="position: absolute; left: 330px; top: 200px; width: 560px; height: 340px; box-shadow: 0 0 0 3000px rgba(5,5,6,.56); outline: 1px solid #FAFAFA"></div>
+  <span class="ann-handle" style="left: 330px; top: 200px"></span><span class="ann-handle" style="left: 610px; top: 200px"></span><span class="ann-handle" style="left: 890px; top: 200px"></span><span class="ann-handle" style="left: 330px; top: 370px"></span><span class="ann-handle" style="left: 890px; top: 370px"></span><span class="ann-handle" style="left: 330px; top: 540px"></span><span class="ann-handle" style="left: 610px; top: 540px"></span>
+  <span class="t-mono" style="position: absolute; left: 330px; top: 552px; display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; background: #FAFAFA; color: #050506; font-weight: 500">560 × 340</span>
+  <div style="position: absolute; left: 890px; top: 0; width: 1px; height: 900px; background: repeating-linear-gradient(180deg, rgba(250,250,250,.5) 0 4px, transparent 4px 8px)"></div>
+  <div style="position: absolute; left: 0; top: 540px; width: 1440px; height: 1px; background: repeating-linear-gradient(90deg, rgba(250,250,250,.5) 0 4px, transparent 4px 8px)"></div>
+  <div style="position: absolute; left: 914px; top: 566px; width: 110px; display: flex; flex-direction: column; gap: 6px">
+    <div style="position: relative; width: 110px; height: 110px; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.18), 0 12px 32px -8px rgba(0,0,0,.8)">
+      <div style="position: absolute; inset: 0; display: grid; grid-template-columns: repeat(11, minmax(0, 1fr))"><sc-for list="{{ px }}" as="p" hint-placeholder-count="121"><span style="background: {{ p }}"></span></sc-for></div>
+      <div style="position: absolute; left: 50px; top: 50px; width: 10px; height: 10px; outline: 1.5px solid #FAFAFA"></div>
+    </div>
+    <span class="t-mono" style="font-size: 11px; height: 20px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: 4px; background: rgba(17,17,20,.92); color: #A9A9B2">890, 540 · 34343B</span>
+  </div>
+  <div class="ps-glass" style="position: absolute; left: 50%; top: 20px; transform: translateX(-50%); height: 44px; border-radius: 12px; display: flex; align-items: center; gap: 12px; padding: 0 6px 0 12px">
+    <svg class="ps-grain" aria-hidden="true"><rect width="100%" height="100%" filter="url(#ps-noise)"></rect></svg>
+    <span style="display: inline-flex; align-items: center; gap: 6px; color: var(--sel)"><i class="i i-freeze i-14" aria-hidden="true"></i><span class="t-sm" style="font-weight: 500">Écran figé</span></span>
+    <span class="ps-divider"></span>
+    <span class="t-sm" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 500"><i class="i i-14 {{ selIcon }}" aria-hidden="true"></i>{{ selLabel }}</span>
+    <span class="ps-divider"></span>
+    <span class="t-sm t-2" style="display: inline-flex; align-items: center; gap: 6px"><span class="ps-kbd">Maj</span>carré</span>
+    <span class="t-sm t-2" style="display: inline-flex; align-items: center; gap: 6px"><span class="ps-kbd">Espace</span>déplacer</span>
+    <button class="ps-btn ps-btn--ghost ps-btn--sm" sc-camel-on-click="{{ toDesktop }}">Annuler</button>
+    <button class="ps-btn ps-btn--primary ps-btn--sm" sc-camel-on-click="{{ confirmSelect }}">{{ selCta }}</button>
+  </div>
+</sc-if>
+
+<!-- ===================== 4. FENÊTRE ===================== -->
+<sc-if value="{{ isWindow }}" hint-placeholder-val="{{ false }}">
+  <button class="hitwin" style="left: 90px; top: 70px; width: 820px; height: 600px" sc-camel-on-click="{{ captureWindow }}" aria-label="Capturer la fenêtre Document"></button>
+  <span class="ps-badge ps-badge--accent" style="position: absolute; left: 90px; top: 42px; gap: 6px"><i class="i i-window i-14" aria-hidden="true"></i>Document · 1640 × 1200</span>
+  <div style="position: absolute; left: 400px; top: 300px; color: #FAFAFA; pointer-events: none"><i class="i i-cursor i-20" aria-hidden="true"></i></div>
+  <div class="ps-glass" style="position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); height: 44px; border-radius: 12px; display: flex; align-items: center; gap: 12px; padding: 0 6px 0 14px">
+    <svg class="ps-grain" aria-hidden="true"><rect width="100%" height="100%" filter="url(#ps-noise)"></rect></svg>
+    <span class="t-sm" style="font-weight: 500; display: inline-flex; gap: 6px; align-items: center"><i class="i i-window i-14" aria-hidden="true"></i>Cliquez sur une fenêtre</span>
+    <span class="ps-divider"></span>
+    <span class="t-sm t-2">Ombre</span><button class="{{ winShadowCls }}" sc-camel-on-click="{{ flipWinShadow }}" aria-label="Ombre"></button>
+    <span class="t-sm t-2">Arrière-plan</span><button class="{{ winBgCls }}" sc-camel-on-click="{{ flipWinBg }}" aria-label="Arrière-plan"></button>
+    <button class="ps-btn ps-btn--ghost ps-btn--sm" sc-camel-on-click="{{ toDesktop }}">Annuler</button>
+  </div>
+</sc-if>
+
+<!-- ===================== 5. MINUTEUR ===================== -->
+<sc-if value="{{ isTimer }}" hint-placeholder-val="{{ false }}">
+  <div style="position: absolute; inset: 0; background: rgba(5,5,6,.4)"></div>
+  <div style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 360px; padding: 20px; border-radius: 14px; background: var(--s2); box-shadow: var(--sh-3); display: flex; flex-direction: column; gap: 18px">
+    <div style="display: flex; align-items: center; gap: 16px">
+      <span class="t-mono" style="width: 64px; height: 64px; flex: none; border-radius: 12px; background: var(--pri-bg); color: var(--pri-tx); font-size: 32px; font-weight: 500; display: flex; align-items: center; justify-content: center">{{ count }}</span>
+      <div><p class="t-h3">Capture dans {{ count }} s</p><p class="t-sm t-3">Plein écran · écran principal</p></div>
+    </div>
+    <div style="display: flex; gap: 8px; justify-content: flex-end"><button class="ps-btn ps-btn--ghost ps-btn--sm" sc-camel-on-click="{{ toDesktop }}">Annuler</button><button class="ps-btn ps-btn--secondary ps-btn--sm" sc-camel-on-click="{{ captureScreen }}">Maintenant</button></div>
+  </div>
+</sc-if>
+
+<!-- ===================== 6. DÉFILANTE ===================== -->
+<sc-if value="{{ isScroll }}" hint-placeholder-val="{{ false }}">
+  <div style="position: absolute; left: 270px; top: 106px; width: 640px; height: 564px; box-shadow: 0 0 0 3000px rgba(5,5,6,.56); outline: 1.5px solid var(--sel)"></div>
+  <div style="position: absolute; left: 940px; top: 106px; width: 200px; height: 564px; border-radius: 10px; background: var(--s2); box-shadow: var(--sh-2); padding: 12px; display: flex; flex-direction: column; gap: 10px">
+    <div style="display: flex; justify-content: space-between"><span class="t-cap">Aperçu</span><span class="t-mono t-3" style="font-size: 11px">4 120 px</span></div>
+    <div style="flex: 1; border-radius: 6px; overflow: hidden; background: #141418; position: relative">
+      <div style="position: absolute; left: 10px; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px"><div style="height: 8px; width: 50%; background: rgba(255,255,255,.16); border-radius: 2px"></div><div class="ps-block" style="height: 5px"></div><div class="ps-block" style="height: 5px; width: 80%"></div><div style="height: 50px; border-radius: 4px; background: linear-gradient(160deg, #2A3218, #1A1D14)"></div><div class="ps-block" style="height: 5px"></div><div class="ps-block" style="height: 5px; width: 70%"></div><div style="height: 70px; border-radius: 4px; background: #1D1D22"></div><div class="ps-block" style="height: 5px; width: 90%"></div><div style="height: 60px; border-radius: 4px; background: #1D1D22"></div></div>
+      <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 38%; background: linear-gradient(180deg, transparent, var(--s2))"></div>
+      <div style="position: absolute; left: 0; right: 0; top: 62%; height: 1.5px; background: var(--sel)"></div>
+    </div>
+  </div>
+  <div style="position: absolute; left: 270px; top: 690px; width: 640px; padding: 12px; border-radius: 10px; background: var(--s2); box-shadow: var(--sh-2); display: flex; flex-direction: column; gap: 10px">
+    <div style="display: flex; align-items: center; gap: 10px"><i class="i i-scroll" aria-hidden="true"></i><span class="t-body" style="font-weight: 500">Faites défiler lentement vers le bas</span><span class="t-mono t-3" style="margin-left: auto; font-size: 12px">62 %</span></div>
+    <div style="height: 4px; border-radius: 2px; background: var(--s4); overflow: hidden"><div style="width: 62%; height: 100%; background: var(--sel)"></div></div>
+    <div style="display: flex; gap: 8px; justify-content: flex-end"><button class="ps-btn ps-btn--ghost ps-btn--sm" sc-camel-on-click="{{ toDesktop }}">Annuler</button><button class="ps-btn ps-btn--primary ps-btn--sm" sc-camel-on-click="{{ finishScroll }}">Terminer</button></div>
+  </div>
+</sc-if>
+
+<!-- ===================== 7. QUICK ACCESS OVERLAY ===================== -->
+<sc-if value="{{ isQA }}" hint-placeholder-val="{{ false }}">
+  <div style="position: absolute; left: 24px; bottom: 24px; width: 296px; border-radius: 10px; background: var(--s1); box-shadow: var(--sh-3); overflow: hidden; z-index: 4">
+    <div style="position: relative; height: 172px; margin: 4px; border-radius: 7px; overflow: hidden; background: {{ qaThumb }}">
+      <div style="position: absolute; left: 16px; top: 18px; width: 40%; height: 10px; border-radius: 3px; background: rgba(255,255,255,.16)"></div>
+      <div style="position: absolute; left: 16px; top: 36px; width: 64%; height: 7px; border-radius: 3px; background: rgba(255,255,255,.08)"></div>
+      <div style="position: absolute; left: 16px; right: 16px; bottom: 16px; height: 74px; border-radius: 6px; background: rgba(255,255,255,.06)"></div>
+      <div style="position: absolute; inset: 0; background: rgba(5,5,6,.5)"></div>
+      <button class="ps-iconbtn ps-iconbtn--sm qa__btn" style="position: absolute; left: 6px; top: 6px" sc-camel-on-click="{{ closeQA }}" aria-label="Fermer"><i class="i i-close i-14" aria-hidden="true"></i></button>
+      <div style="position: absolute; right: 6px; top: 6px; display: flex; gap: 4px">
+        <button class="ps-iconbtn ps-iconbtn--sm qa__btn" sc-camel-on-click="{{ toEditor }}" aria-label="Annoter"><i class="i i-annotate i-14" aria-hidden="true"></i></button>
+        <button class="ps-iconbtn ps-iconbtn--sm qa__btn" sc-camel-on-click="{{ toPinned }}" aria-label="Épingler"><i class="i i-pin i-14" aria-hidden="true"></i></button>
+        <button class="ps-iconbtn ps-iconbtn--sm qa__btn" sc-camel-on-click="{{ toOcr }}" aria-label="Copier le texte"><i class="i i-ocr i-14" aria-hidden="true"></i></button>
+      </div>
+      <div style="position: absolute; left: 14px; bottom: 14px">
+        <div class="ps-goo" style="--w: 96px">
+          <div class="ps-goo__shapes" aria-hidden="true"><span class="ps-goo__main" style="background: #FAFAFA"></span><span class="ps-goo__drop" style="background: #FAFAFA"></span></div>
+          <div class="ps-goo__content" style="color: #050506"><button class="ps-btn" style="color: #050506" sc-camel-on-click="{{ copy }}"><i class="i i-copy" aria-hidden="true"></i>Copier</button><button class="ps-goo__side" style="color: #050506" sc-camel-on-click="{{ save }}" aria-label="Enregistrer"><i class="i i-save" aria-hidden="true"></i></button></div>
+        </div>
+      </div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 10px">
+      <span class="t-mono t-2 t-trunc" style="font-size: 11px; flex: 1">{{ qaMeta }}</span>
+      <sc-if value="{{ copied }}" hint-placeholder-val="{{ false }}"><span class="ps-badge ps-badge--accent">Copié</span></sc-if>
+      <sc-if value="{{ notCopied }}" hint-placeholder-val="{{ true }}"><span class="t-sm t-2" style="display: inline-flex; align-items: center; gap: 4px"><i class="i i-grip i-14" aria-hidden="true"></i>Glisser</span></sc-if>
+    </div>
+    <div style="position: absolute; left: 0; bottom: 0; height: 2px; width: 64%; background: var(--sel)"></div>
+  </div>
+</sc-if>
+
+<!-- ===================== 8. ÉDITEUR ===================== -->
+<sc-if value="{{ isEditor }}" hint-placeholder-val="{{ false }}">
+  <div class="ps-window" style="left: 48px; top: 36px; width: 1344px; height: 828px">
+    <header class="ps-titlebar" style="gap: 10px">
+      <i class="i i-annotate" aria-hidden="true"></i>
+      <span class="ps-titlebar__title" style="max-width: 320px">capture_2026-10-28_14-32.pshot</span>
+      <span class="t-sm t-3" style="display: inline-flex; align-items: center; gap: 6px; white-space: nowrap"><span class="ps-dot" aria-hidden="true"></span>{{ savedLabel }}</span>
+      <div style="margin-left: auto; display: flex; align-items: center; gap: 6px">
+        <button class="ps-btn ps-btn--ghost ps-btn--sm" sc-camel-on-click="{{ savePshot }}"><i class="i i-file i-14" aria-hidden="true"></i>Enregistrer le projet</button>
+        <button class="ps-btn ps-btn--secondary ps-btn--sm" sc-camel-on-click="{{ exportPng }}"><i class="i i-share i-14" aria-hidden="true"></i>Exporter</button>
+        <div class="ps-goo" style="--w: 92px">
+          <div class="ps-goo__shapes" aria-hidden="true"><span class="ps-goo__main"></span><span class="ps-goo__drop"></span></div>
+          <div class="ps-goo__content"><button class="ps-btn" sc-camel-on-click="{{ copy }}"><i class="i i-copy" aria-hidden="true"></i>Copier</button><button class="ps-goo__side" sc-camel-on-click="{{ save }}" aria-label="Enregistrer en PNG"><i class="i i-save" aria-hidden="true"></i></button></div>
+        </div>
+      </div>
+      <span class="ps-divider"></span>
+      <div class="ps-wc" style="margin-left: 0"><button class="ps-iconbtn" aria-label="Réduire"><i class="i i-minus i-14" aria-hidden="true"></i></button><button class="ps-iconbtn" aria-label="Agrandir"><i class="i i-max i-14" aria-hidden="true"></i></button><button class="ps-iconbtn ps-iconbtn--close" sc-camel-on-click="{{ toDesktop }}" aria-label="Fermer"><i class="i i-close i-14" aria-hidden="true"></i></button></div>
+    </header>
+    <div style="flex: 1; display: flex; min-height: 0">
+      <main style="position: relative; flex: 1; min-width: 0; background: var(--grad-app); overflow: hidden">
+        <div class="ps-glass" role="toolbar" aria-label="Outils" style="position: absolute; left: 50%; top: 16px; transform: translateX(-50%); height: 44px; border-radius: 12px; display: flex; align-items: center; gap: 2px; padding: 0 6px; z-index: 3">
+          <svg class="ps-grain" aria-hidden="true"><rect width="100%" height="100%" filter="url(#ps-noise)"></rect></svg>
+          <sc-for list="{{ tools }}" as="t" hint-placeholder-count="13">
+            <sc-if value="{{ t.sep }}" hint-placeholder-val="{{ false }}"><span class="ps-divider" style="margin: 0 4px"></span></sc-if>
+            <button class="{{ t.cls }}" sc-camel-on-click="{{ t.pick }}" aria-label="{{ t.label }}"><i class="i {{ t.icon }}" aria-hidden="true"></i></button>
+          </sc-for>
+          <span class="ps-divider" style="margin: 0 4px"></span>
+          <button class="ps-iconbtn ps-iconbtn--sm" aria-label="Annuler"><i class="i i-undo" aria-hidden="true"></i></button>
+          <button class="ps-iconbtn ps-iconbtn--sm" aria-label="Rétablir"><i class="i i-redo" aria-hidden="true"></i></button>
+        </div>
+        <div style="position: absolute; left: 50%; top: 88px; transform: translateX(-50%); width: 860px; height: 560px; padding: {{ stagePad }}; background: {{ stageBg }}; border-radius: 6px; transition: padding 200ms cubic-bezier(.2,.8,.2,1)">
+          <div style="position: relative; width: 100%; height: 100%; border-radius: {{ imgRadius }}; overflow: hidden; background: #141418; box-shadow: 0 24px 60px -20px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.06)">
+            <div style="height: 32px; background: #1D1D22; display: flex; align-items: center; padding: 0 12px"><div class="ps-block" style="width: 160px; height: 9px"></div></div>
+            <div style="position: absolute; left: 26px; top: 58px; width: 280px; height: 17px; border-radius: 4px; background: rgba(255,255,255,.16)"></div>
+            <div style="position: absolute; left: 26px; top: 90px; width: 480px; height: 9px; border-radius: 3px; background: rgba(255,255,255,.08)"></div>
+            <div style="position: absolute; left: 26px; top: 140px; width: 32%; height: 150px; border-radius: 8px; background: linear-gradient(160deg, #2A3218, #1A1D14)"></div>
+            <div style="position: absolute; left: 36%; top: 140px; width: 30%; height: 150px; border-radius: 8px; background: #1D1D22"></div>
+            <div style="position: absolute; left: 69%; top: 140px; width: 28%; height: 150px; border-radius: 8px; background: #1D1D22"></div>
+            <div style="position: absolute; left: 26px; right: 26px; top: 316px; height: 40px; border-radius: 6px; background: #1A1A1F"></div>
+            <div style="position: absolute; left: 26px; right: 26px; top: 364px; height: 40px; border-radius: 6px; background: #1A1A1F"></div>
+            <div style="position: absolute; left: 26px; right: 26px; top: 412px; height: 40px; border-radius: 6px; background: #1A1A1F"></div>
+            <div class="ann-hl" style="left: 22px; top: 86px; width: 360px; height: 17px"></div>
+            <div class="ann-blur" style="right: 30px; top: 320px; width: 150px; height: 32px"></div>
+            <div class="ann-rect" style="left: 35%; top: 132px; width: 32%; height: 166px; border-color: {{ color }}"></div>
+            <div class="sel-frame" style="left: 35%; top: 132px; width: 32%; height: 166px"></div>
+            <span class="ann-counter" style="left: 34%; top: 120px; background: {{ color }}">1</span>
+            <span class="ann-counter" style="left: 14px; top: 304px; background: {{ color }}">2</span>
+            <span class="ann-text" style="right: 40px; top: 52px; background: {{ color }}">Nouveau filtre</span>
+          </div>
+        </div>
+        <span class="t-sm t-3" style="position: absolute; left: 20px; bottom: 14px; display: inline-flex; align-items: center; gap: 8px"><i class="i i-layers i-14" aria-hidden="true"></i>Déposez une image pour combiner</span>
+      </main>
+      <aside class="ps-panel" style="width: 280px; flex: none; display: flex; flex-direction: column">
+        <div class="ps-section" style="gap: 4px">
+          <div style="display: flex; align-items: center; gap: 8px"><i class="i {{ toolIcon }}" aria-hidden="true"></i><span class="t-h3">{{ toolLabel }}</span><span class="ps-kbd" style="margin-left: auto">{{ toolKey }}</span></div>
+          <p class="t-sm t-3">Sélection : Rectangle</p>
+        </div>
+        <div class="ps-section">
+          <div style="display: flex; align-items: center; justify-content: space-between"><p class="t-cap">Couleur</p><span class="spec">{{ colorName }}</span></div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap"><sc-for list="{{ colors }}" as="c" hint-placeholder-count="9"><button class="{{ c.cls }}" style="background: {{ c.hex }}" sc-camel-on-click="{{ c.pick }}" aria-label="{{ c.name }}"></button></sc-for></div>
+          <div style="display: flex; align-items: center; gap: 8px"><span class="t-sm t-3" style="flex: 1">Favoris et pipette</span><button class="ps-iconbtn ps-iconbtn--sm" aria-label="Ajouter aux favoris"><i class="i i-star i-14" aria-hidden="true"></i></button><button class="ps-iconbtn ps-iconbtn--sm" aria-label="Pipette"><i class="i i-eyedropper i-14" aria-hidden="true"></i></button></div>
+        </div>
+        <div class="ps-section">
+          <p class="t-cap">Style</p>
+          <div class="ps-row"><span class="t-sm t-2" style="width: 72px">Épaisseur</span><div class="ps-slider"><div class="ps-slider__track"></div><div class="ps-slider__fill" style="width: 40%"></div><div class="ps-slider__thumb" style="left: 40%"></div></div><span class="t-mono" style="width: 34px; text-align: right">4 px</span></div>
+          <div class="ps-row"><span class="ps-row__label">Ombre portée</span><button class="ps-toggle is-on" aria-label="Ombre portée"></button></div>
+        </div>
+        <div class="ps-section">
+          <p class="t-cap">Image</p>
+          <div style="display: flex; gap: 4px">
+            <button class="ps-iconbtn ps-iconbtn--sm" aria-label="Pivoter"><i class="i i-rotate" aria-hidden="true"></i></button>
+            <button class="ps-iconbtn ps-iconbtn--sm" aria-label="Retourner"><i class="i i-flip" aria-hidden="true"></i></button>
+            <button class="ps-iconbtn ps-iconbtn--sm" aria-label="Redimensionner"><i class="i i-resize" aria-hidden="true"></i></button>
+          </div>
+          <button class="ps-btn ps-btn--secondary" sc-camel-on-click="{{ toBg }}" style="justify-content: flex-start"><i class="i i-background" aria-hidden="true"></i>{{ bgCta }}</button>
+        </div>
+        <div class="ps-section" style="border-bottom: 0">
+          <p class="t-cap">Partager</p>
+          <button class="ps-btn ps-btn--ghost" sc-camel-on-click="{{ toPinned }}" style="justify-content: flex-start"><i class="i i-pin" aria-hidden="true"></i>Épingler à l’écran</button>
+          <button class="ps-btn ps-btn--ghost" sc-camel-on-click="{{ toOcr }}" style="justify-content: flex-start"><i class="i i-ocr" aria-hidden="true"></i>Copier le texte</button>
+        </div>
+      </aside>
+    </div>
+    <footer style="height: 28px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 12px; background: var(--s1); border-top: 1px solid var(--line)">
+      <span class="t-mono t-3" style="font-size: 11px">100 %</span><span class="t-mono t-3" style="font-size: 11px">1920 × 1080</span><span class="t-mono t-3" style="font-size: 11px">6 annotations</span>
+      <span class="t-mono t-3" style="font-size: 11px; margin-left: auto">.pshot v1 · annotations modifiables</span>
+    </footer>
+  </div>
+</sc-if>
+
+<!-- ===================== 9. BACKGROUND TOOL ===================== -->
+<sc-if value="{{ isBg }}" hint-placeholder-val="{{ false }}">
+  <div class="ps-window" style="left: 48px; top: 36px; width: 1344px; height: 828px">
+    <header class="ps-titlebar" style="gap: 10px">
+      <button class="ps-iconbtn ps-iconbtn--sm" sc-camel-on-click="{{ toEditor }}" aria-label="Retour à l’éditeur"><i class="i i-chevron i-14" aria-hidden="true" style="transform: rotate(90deg)"></i></button>
+      <i class="i i-background" aria-hidden="true"></i><span class="ps-titlebar__title">Arrière-plan</span>
+      <div class="ps-wc"><button class="ps-iconbtn ps-iconbtn--close" sc-camel-on-click="{{ toEditor }}" aria-label="Fermer"><i class="i i-close i-14" aria-hidden="true"></i></button></div>
+    </header>
+    <div style="flex: 1; display: flex; min-height: 0">
+      <main style="flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; background: repeating-conic-gradient(var(--s1) 0 25%, var(--bg) 0 50%) 0 0/16px 16px; position: relative">
+        <div style="width: {{ stageW }}; height: {{ stageH }}; background: {{ bg }}; border-radius: 4px; display: flex; align-items: center; justify-content: center; box-shadow: 0 24px 60px -20px rgba(0,0,0,.7); transition: width 200ms cubic-bezier(.2,.8,.2,1), height 200ms cubic-bezier(.2,.8,.2,1)">
+          <div style="width: 78%; aspect-ratio: 16/10; border-radius: 12px; overflow: hidden; background: #141418; box-shadow: 0 30px 60px -20px rgba(0,0,0,.65), 0 0 0 1px rgba(255,255,255,.08); position: relative">
+            <div style="height: 26px; background: #1D1D22"></div>
+            <div style="padding: 18px; display: flex; flex-direction: column; gap: 10px"><div style="height: 12px; width: 40%; border-radius: 3px; background: rgba(255,255,255,.16)"></div><div class="ps-block" style="height: 7px; width: 80%"></div><div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 6px"><div style="height: 70px; border-radius: 6px; background: linear-gradient(160deg, #2A3218, #1A1D14)"></div><div style="height: 70px; border-radius: 6px; background: #1D1D22"></div><div style="height: 70px; border-radius: 6px; background: #1D1D22"></div></div></div>
+          </div>
+        </div>
+        <span class="t-mono t-3" style="position: absolute; left: 16px; bottom: 12px; font-size: 11px">Sortie {{ outSize }} · PNG</span>
+      </main>
+      <aside class="ps-panel" style="width: 320px; flex: none; display: flex; flex-direction: column">
+        <div class="ps-section">
+          <p class="t-cap">Préréglage</p>
+          <div style="display: flex; gap: 6px"><button class="ps-input" style="flex: 1; justify-content: space-between; cursor: pointer"><span class="t-trunc">Partage réseau social</span><i class="i i-chevron t-3" aria-hidden="true"></i></button><button class="ps-iconbtn" aria-label="Enregistrer le préréglage"><i class="i i-plus" aria-hidden="true"></i></button></div>
+        </div>
+        <div class="ps-section">
+          <div style="display: flex; justify-content: space-between; align-items: center"><p class="t-cap">Arrière-plans · 20</p><span class="spec">{{ bgName }}</span></div>
+          <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px">
+            <sc-for list="{{ bgs }}" as="b" hint-placeholder-count="20"><button class="{{ b.cls }}" style="background: {{ b.css }}" sc-camel-on-click="{{ b.pick }}" aria-label="{{ b.name }}"></button></sc-for>
+            <button class="bd" style="background: var(--s3); display: flex; align-items: center; justify-content: center; color: var(--tx-2)" aria-label="Image personnelle"><i class="i i-image i-14" aria-hidden="true"></i></button>
+          </div>
+          <div class="ps-row"><span class="ps-row__label" style="display: flex; align-items: center; gap: 8px"><i class="i i-wand i-14" aria-hidden="true"></i>Auto Balance</span><button class="{{ abCls }}" sc-camel-on-click="{{ flipAB }}" aria-label="Auto Balance"></button></div>
+        </div>
+        <div class="ps-section">
+          <p class="t-cap">Format</p>
+          <div class="ps-seg" role="group" aria-label="Ratio" style="align-self: flex-start"><sc-for list="{{ ratios }}" as="r" hint-placeholder-count="5"><button class="{{ r.cls }}" sc-camel-on-click="{{ r.pick }}">{{ r.label }}</button></sc-for></div>
+          <div class="ps-row"><span class="t-sm t-2" style="width: 64px">Marge</span><div class="ps-slider"><div class="ps-slider__track"></div><div class="ps-slider__fill" style="width: 45%"></div><div class="ps-slider__thumb" style="left: 45%"></div></div><span class="t-mono" style="width: 40px; text-align: right">64 px</span></div>
+          <div class="ps-row"><span class="t-sm t-2" style="width: 64px">Coins</span><div class="ps-slider"><div class="ps-slider__track"></div><div class="ps-slider__fill" style="width: 30%"></div><div class="ps-slider__thumb" style="left: 30%"></div></div><span class="t-mono" style="width: 40px; text-align: right">12 px</span></div>
+          <div class="ps-row"><span class="t-sm t-2" style="width: 64px">Ombre</span><div class="ps-slider"><div class="ps-slider__track"></div><div class="ps-slider__fill" style="width: 60%"></div><div class="ps-slider__thumb" style="left: 60%"></div></div><span class="t-mono" style="width: 40px; text-align: right">60 %</span></div>
+        </div>
+        <div style="margin-top: auto; padding: 12px 16px; display: flex; gap: 8px; justify-content: flex-end; border-top: 1px solid var(--line)">
+          <button class="ps-btn ps-btn--ghost" sc-camel-on-click="{{ toEditor }}">Annuler</button>
+          <button class="ps-btn ps-btn--primary" sc-camel-on-click="{{ applyBg }}">Appliquer</button>
+        </div>
+      </aside>
+    </div>
+  </div>
+</sc-if>
+
+<!-- ===================== 10. CAPTURE ÉPINGLÉE ===================== -->
+<sc-if value="{{ isPinned }}" hint-placeholder-val="{{ false }}">
+  <div style="position: absolute; left: 480px; top: 190px; width: 480px; height: 300px; border-radius: 8px; overflow: hidden; opacity: {{ pinOpacity }}; box-shadow: {{ pinRing }}; transition: opacity 140ms cubic-bezier(.2,.8,.2,1)">
+    <div style="position: absolute; inset: 0; background: linear-gradient(160deg,#22262E,#141418)">
+      <div style="position: absolute; left: 20px; top: 56px; width: 46%; height: 12px; border-radius: 3px; background: rgba(255,255,255,.18)"></div>
+      <div style="position: absolute; left: 20px; top: 78px; width: 76%; height: 8px; border-radius: 3px; background: rgba(255,255,255,.09)"></div>
+      <div style="position: absolute; left: 20px; right: 20px; bottom: 20px; height: 150px; border-radius: 6px; background: linear-gradient(160deg, #2A3218, #1A1D14)"></div>
+    </div>
+    <sc-if value="{{ unlocked }}" hint-placeholder-val="{{ true }}">
+      <div style="position: absolute; left: 6px; right: 6px; top: 6px; height: 32px; border-radius: 8px; background: rgba(12,12,15,.88); box-shadow: 0 0 0 1px rgba(255,255,255,.08); display: flex; align-items: center; gap: 2px; padding: 0 2px; color: #FAFAFA">
+        <button class="ps-iconbtn ps-iconbtn--sm ps-iconbtn--close qa__btn" sc-camel-on-click="{{ unpin }}" aria-label="Fermer"><i class="i i-close i-14" aria-hidden="true"></i></button>
+        <span class="ps-divider" style="height: 16px; margin: 0 4px; background: rgba(255,255,255,.14)"></span>
+        <button class="ps-iconbtn ps-iconbtn--sm qa__btn" sc-camel-on-click="{{ opDown }}" aria-label="Moins opaque"><i class="i i-minus i-14" aria-hidden="true"></i></button>
+        <div style="width: 90px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.18); overflow: hidden"><div style="height: 100%; width: {{ opWidth }}; background: #FAFAFA"></div></div>
+        <button class="ps-iconbtn ps-iconbtn--sm qa__btn" sc-camel-on-click="{{ opUp }}" aria-label="Plus opaque"><i class="i i-plus i-14" aria-hidden="true"></i></button>
+        <span class="t-mono" style="font-size: 11px; width: 36px">{{ opLabel }}</span>
+        <div style="margin-left: auto; display: flex; gap: 2px">
+          <button class="ps-iconbtn ps-iconbtn--sm qa__btn" sc-camel-on-click="{{ copy }}" aria-label="Copier"><i class="i i-copy i-14" aria-hidden="true"></i></button>
+          <button class="ps-iconbtn ps-iconbtn--sm qa__btn" sc-camel-on-click="{{ toEditor }}" aria-label="Annoter"><i class="i i-annotate i-14" aria-hidden="true"></i></button>
+          <button class="ps-iconbtn ps-iconbtn--sm qa__btn" sc-camel-on-click="{{ flipLock }}" aria-label="Verrouiller"><i class="i i-lock i-14" aria-hidden="true"></i></button>
+        </div>
+      </div>
+      <div style="position: absolute; right: 4px; bottom: 4px; width: 14px; height: 14px; border-right: 2px solid var(--sel); border-bottom: 2px solid var(--sel); border-radius: 0 0 4px 0"></div>
+    </sc-if>
+  </div>
+  <sc-if value="{{ unlocked }}" hint-placeholder-val="{{ true }}">
+    <div style="position: absolute; left: 480px; top: 502px; display: flex; gap: 8px; align-items: center">
+      <span class="t-sm t-2" style="display: inline-flex; gap: 4px; align-items: center; height: 26px; padding: 0 8px; border-radius: 6px; background: var(--s2)"><span class="ps-kbd">←</span><span class="ps-kbd">↑</span><span class="ps-kbd">→</span><span class="ps-kbd">↓</span>1 px · <span class="ps-kbd">Maj</span>×10</span>
+      <span class="t-mono" style="font-size: 11px; color: #A9A9B2">Toujours au premier plan</span>
+    </div>
+  </sc-if>
+  <sc-if value="{{ locked }}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; left: 480px; top: 502px; display: flex; gap: 8px; align-items: center; height: 36px; padding: 0 4px 0 10px; border-radius: 8px; background: var(--s2); box-shadow: var(--sh-2)">
+      <i class="i i-lock i-14" aria-hidden="true"></i><span class="t-sm">Verrouillé · les clics traversent la capture</span>
+      <button class="ps-btn ps-btn--secondary ps-btn--sm" sc-camel-on-click="{{ flipLock }}">Déverrouiller</button>
+    </div>
+    <div style="position: absolute; left: 700px; top: 330px; color: #FAFAFA; pointer-events: none"><i class="i i-cursor i-20" aria-hidden="true"></i></div>
+  </sc-if>
+</sc-if>
+
+<!-- ===================== 11. OCR ===================== -->
+<sc-if value="{{ isOcr }}" hint-placeholder-val="{{ false }}">
+  <div class="ps-window" style="left: 140px; top: 90px; width: 1160px; height: 700px">
+    <header class="ps-titlebar" style="gap: 10px">
+      <i class="i i-ocr" aria-hidden="true"></i><span class="ps-titlebar__title">Texte reconnu</span><span class="ps-badge">Anglais</span><span class="ps-badge">100 % local</span>
+      <div class="ps-wc"><button class="ps-iconbtn ps-iconbtn--close" sc-camel-on-click="{{ toDesktop }}" aria-label="Fermer"><i class="i i-close i-14" aria-hidden="true"></i></button></div>
+    </header>
+    <div style="flex: 1; display: flex; min-height: 0">
+      <main style="flex: 1; min-width: 0; padding: 24px; background: var(--grad-app)">
+        <div style="position: relative; width: 680px; height: 420px; border-radius: 6px; background: #121216; box-shadow: 0 0 0 1px rgba(255,255,255,.07), 0 24px 60px -20px rgba(0,0,0,.6); overflow: hidden">
+          <div style="height: 30px; background: #1A1A1F; display: flex; align-items: center; padding: 0 12px"><span class="t-mono" style="font-size: 11px; color: #85858F">terminal</span></div>
+          <div class="t-mono" style="position: absolute; left: 24px; top: 54px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; line-height: 20px; color: #DCDCE0">
+            <span><span style="color: #FF4B3E">Error:</span> Failed to load config file</span>
+            <span style="color: #A9A9B2">    at loadConfig (src/config.ts:42:11)</span>
+            <span style="color: #A9A9B2">    at main (src/index.ts:8:3)</span>
+            <span>Expected key "outputDir" in settings.json</span>
+            <span style="color: #85858F">Run with --verbose for details.</span>
+          </div>
+          <div class="ln" style="left: 18px; top: 50px; width: 330px; height: 28px"></div><div class="ln" style="left: 18px; top: 80px; width: 360px; height: 28px"></div><div class="ln" style="left: 18px; top: 110px; width: 270px; height: 28px"></div><div class="ln" style="left: 18px; top: 140px; width: 380px; height: 28px"></div><div class="ln" style="left: 18px; top: 170px; width: 300px; height: 28px"></div>
+          <div style="position: absolute; right: 28px; bottom: 28px; width: 126px; height: 126px; padding: 8px; background: #FAFAFA; border-radius: 4px"><div style="display: grid; grid-template-columns: repeat(21, minmax(0, 1fr)); width: 110px; height: 110px"><sc-for list="{{ qr }}" as="c" hint-placeholder-count="441"><span style="background: {{ c }}"></span></sc-for></div></div>
+          <div style="position: absolute; right: 22px; bottom: 22px; width: 138px; height: 138px; border-radius: 6px; box-shadow: 0 0 0 2px var(--sel)"></div>
+        </div>
+      </main>
+      <aside class="ps-panel" style="width: 380px; flex: none; display: flex; flex-direction: column">
+        <div class="ps-section">
+          <div style="display: flex; align-items: center; justify-content: space-between"><p class="t-cap">Texte · 5 lignes</p><span class="t-mono t-3" style="font-size: 11px">0,4 s</span></div>
+          <div class="t-mono" style="padding: 12px; border-radius: 6px; background: var(--s2); border: 1px solid var(--line-2); font-size: 12px; line-height: 19px; white-space: pre-wrap; min-height: 140px">Error: Failed to load config file
+    at loadConfig (src/config.ts:42:11)
+    at main (src/index.ts:8:3)
+Expected key "outputDir" in settings.json
+Run with --verbose for details.</div>
+          <button class="ps-btn ps-btn--primary" sc-camel-on-click="{{ ocrCopy }}"><i class="i i-copy" aria-hidden="true"></i>Copier le texte</button>
+        </div>
+        <div class="ps-section">
+          <p class="t-cap">QR code</p>
+          <div style="display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 6px; background: var(--s2); border: 1px solid var(--line)"><i class="i i-qr t-2" aria-hidden="true"></i><span class="t-mono t-trunc" style="flex: 1; font-size: 12px">https://example.com/docs/config</span></div>
+          <button class="ps-btn ps-btn--secondary" sc-camel-on-click="{{ qrCopy }}"><i class="i i-copy" aria-hidden="true"></i>Copier le lien</button>
+        </div>
+        <p class="t-sm t-3" style="margin-top: auto; padding: 14px 16px; border-top: 1px solid var(--line)">Reconnaissance en anglais uniquement, sur cette machine.</p>
+      </aside>
+    </div>
+  </div>
+</sc-if>
+
+<!-- ===================== 12. HISTORIQUE ===================== -->
+<sc-if value="{{ isHistory }}" hint-placeholder-val="{{ false }}">
+  <div class="ps-window" style="left: 48px; top: 36px; width: 1344px; height: 828px">
+    <header class="ps-titlebar" style="gap: 10px">
+      <i class="i i-history" aria-hidden="true"></i><span class="ps-titlebar__title">Historique</span>
+      <div class="ps-wc"><button class="ps-iconbtn" aria-label="Réduire"><i class="i i-minus i-14" aria-hidden="true"></i></button><button class="ps-iconbtn" aria-label="Agrandir"><i class="i i-max i-14" aria-hidden="true"></i></button><button class="ps-iconbtn ps-iconbtn--close" sc-camel-on-click="{{ toDesktop }}" aria-label="Fermer"><i class="i i-close i-14" aria-hidden="true"></i></button></div>
+    </header>
+    <div style="flex: 1; display: flex; min-height: 0; position: relative">
+      <nav style="width: 220px; flex: none; background: var(--s1); border-right: 1px solid var(--line); padding: 12px 10px; display: flex; flex-direction: column; gap: 2px" aria-label="Filtrer par type">
+        <p class="t-cap" style="padding: 6px 8px 8px">Type</p>
+        <sc-for list="{{ filters }}" as="f" hint-placeholder-count="6"><button class="{{ f.cls }}" sc-camel-on-click="{{ f.pick }}"><i class="i {{ f.icon }}" aria-hidden="true"></i>{{ f.label }}<span class="n">{{ f.n }}</span></button></sc-for>
+        <div style="margin-top: auto; padding: 12px 8px; display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line)">
+          <div style="display: flex; justify-content: space-between"><span class="t-sm">Conservation</span><span class="t-mono" style="font-size: 12px">30 jours</span></div>
+          <div style="height: 4px; border-radius: 2px; background: var(--s4); overflow: hidden"><div style="width: 41%; height: 100%; background: var(--tx)"></div></div>
+          <p class="t-sm t-3">Les projets .pshot ne sont jamais supprimés.</p>
+        </div>
+      </nav>
+      <main style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--grad-app)">
+        <div style="display: flex; align-items: center; gap: 8px; padding: 14px 24px">
+          <div class="ps-input" style="width: 340px"><i class="i i-search t-3" aria-hidden="true"></i><input aria-label="Rechercher" placeholder="Rechercher (nom, app, texte OCR)"><span class="ps-kbd">Ctrl F</span></div>
+          <span class="t-sm t-3" style="margin-left: auto">{{ histCount }}</span>
+        </div>
+        <sc-if value="{{ histEmpty }}" hint-placeholder-val="{{ false }}">
+          <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding-bottom: 80px">
+            <span style="width: 40px; height: 40px; border-radius: 10px; background: var(--s3); display: flex; align-items: center; justify-content: center; color: var(--tx-2)"><i class="i i-20 {{ filterIcon }}" aria-hidden="true"></i></span>
+            <p class="t-h3">Aucune capture {{ filterLabel }}</p>
+            <p class="t-sm t-3" style="max-width: 280px">Rien sur les 30 derniers jours pour ce type.</p>
+            <button class="ps-btn ps-btn--secondary ps-btn--sm" sc-camel-on-click="{{ startFilterMode }}" style="margin-top: 6px">Lancer une capture</button>
+          </div>
+        </sc-if>
+        <sc-if value="{{ histFull }}" hint-placeholder-val="{{ true }}">
+          <div style="flex: 1; overflow: hidden; padding: 0 18px; display: flex; flex-direction: column; gap: 6px">
+            <div style="display: flex; align-items: center; gap: 8px; padding: 0 6px"><h2 class="t-h3">Récentes</h2><span class="t-mono t-3" style="font-size: 11px">30 jours</span></div>
+            <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px">
+              <sc-for list="{{ hist }}" as="c" hint-placeholder-count="10">
+                <button class="{{ c.cls }}" sc-camel-on-click="{{ c.pick }}">
+                  <div class="hc__th" style="background: {{ c.bg }}">
+                    <div style="position: absolute; left: 10px; top: 10px; width: 46%; height: 7px; border-radius: 2px; background: rgba(255,255,255,.16)"></div>
+                    <div style="position: absolute; left: 10px; right: 10px; bottom: 10px; height: 44%; border-radius: 4px; background: rgba(255,255,255,.05)"></div>
+                    <span class="ps-badge" style="position: absolute; right: 6px; top: 6px; background: rgba(12,12,15,.85); color: #DCDCE0; padding: 0 6px"><i class="i i-14 {{ c.icon }}" aria-hidden="true"></i></span>
+                  </div>
+                  <span style="display: flex; flex-direction: column; gap: 2px; padding: 0 2px 2px; min-width: 0; width: 100%">
+                    <span class="t-sm t-trunc" style="font-weight: 500">{{ c.name }}</span>
+                    <span class="t-mono t-3 t-trunc" style="font-size: 11px">{{ c.meta }}</span>
+                  </span>
+                </button>
+              </sc-for>
+            </div>
+          </div>
+        </sc-if>
+      </main>
+      <sc-if value="{{ histFull }}" hint-placeholder-val="{{ true }}">
+        <div class="ps-glass" style="position: absolute; left: calc(220px + (100% - 220px) / 2); bottom: 20px; transform: translateX(-50%); height: 44px; border-radius: 12px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 14px">
+          <svg class="ps-grain" aria-hidden="true"><rect width="100%" height="100%" filter="url(#ps-noise)"></rect></svg>
+          <span class="t-sm t-trunc" style="font-weight: 500; max-width: 180px">{{ selName }}</span>
+          <span class="ps-divider" style="margin: 0 6px"></span>
+          <button class="ps-btn ps-btn--ghost ps-btn--sm" sc-camel-on-click="{{ histRestore }}"><i class="i i-restore i-14" aria-hidden="true"></i>Restaurer</button>
+          <button class="ps-btn ps-btn--ghost ps-btn--sm" sc-camel-on-click="{{ toEditor }}"><i class="i i-annotate i-14" aria-hidden="true"></i>Annoter</button>
+          <button class="ps-btn ps-btn--ghost ps-btn--sm" sc-camel-on-click="{{ toPinned }}"><i class="i i-pin i-14" aria-hidden="true"></i>Épingler</button>
+          <button class="ps-btn ps-btn--danger ps-btn--sm" sc-camel-on-click="{{ histDelete }}"><i class="i i-trash i-14" aria-hidden="true"></i>Supprimer</button>
+          <button class="ps-btn ps-btn--primary ps-btn--sm" sc-camel-on-click="{{ copy }}"><i class="i i-copy i-14" aria-hidden="true"></i>Copier</button>
+        </div>
+      </sc-if>
+    </div>
+  </div>
+</sc-if>
+
+<!-- ===================== 13. RÉGLAGES ===================== -->
+<sc-if value="{{ isSettings }}" hint-placeholder-val="{{ false }}">
+  <div class="ps-window" style="left: 200px; top: 60px; width: 1040px; height: 780px">
+    <header class="ps-titlebar" style="gap: 10px">
+      <i class="i i-settings" aria-hidden="true"></i><span class="ps-titlebar__title">Réglages</span>
+      <div class="ps-wc"><button class="ps-iconbtn ps-iconbtn--close" sc-camel-on-click="{{ toDesktop }}" aria-label="Fermer"><i class="i i-close i-14" aria-hidden="true"></i></button></div>
+    </header>
+    <div style="flex: 1; display: flex; min-height: 0">
+      <nav style="width: 212px; flex: none; background: var(--s1); border-right: 1px solid var(--line); padding: 12px 10px; display: flex; flex-direction: column; gap: 2px" aria-label="Sections">
+        <sc-for list="{{ sections }}" as="x" hint-placeholder-count="5"><button class="{{ x.cls }}" sc-camel-on-click="{{ x.pick }}"><i class="i {{ x.icon }}" aria-hidden="true"></i>{{ x.label }}</button></sc-for>
+      </nav>
+      <main style="flex: 1; min-width: 0; overflow: hidden; padding: 24px 40px 0">
+        <h1 class="t-h2" style="margin-bottom: 20px">{{ sectionLabel }}</h1>
+
+        <sc-if value="{{ secGeneral }}" hint-placeholder-val="{{ true }}">
+          <p class="t-cap">Apparence</p>
+          <div class="set"><div class="set__l"><span class="t-body">Thème</span><span class="t-sm t-3">S’applique à tout le prototype.</span></div><div class="set__c"><div class="ps-seg" role="group" aria-label="Thème"><sc-for list="{{ themes }}" as="t" hint-placeholder-count="2"><button class="{{ t.cls }}" sc-camel-on-click="{{ t.pick }}"><i class="i i-14 {{ t.icon }}" aria-hidden="true"></i>{{ t.label }}</button></sc-for></div></div></div>
+          <div class="set"><div class="set__l"><span class="t-body">Lancer au démarrage de Windows</span><span class="t-sm t-3">L’icône reste dans la zone de notification.</span></div><div class="set__c"><button class="{{ startupCls }}" sc-camel-on-click="{{ flipStartup }}" aria-label="Lancer au démarrage"></button></div></div>
+          <p class="t-cap" style="margin-top: 28px">Enregistrement</p>
+          <div class="set"><div class="set__l"><span class="t-body">Dossier</span><span class="t-mono t-3 t-trunc" style="font-size: 12px">C:\Users\I0I0III0I\Pictures\PromptShot</span></div><div class="set__c"><button class="ps-btn ps-btn--secondary ps-btn--sm"><i class="i i-folder i-14" aria-hidden="true"></i>Changer…</button></div></div>
+          <div class="set"><div class="set__l"><span class="t-body">Format</span></div><div class="set__c"><div class="ps-seg" role="group" aria-label="Format"><button class="is-on">PNG</button><button>JPG</button></div></div></div>
+        </sc-if>
+
+        <sc-if value="{{ secKeys }}" hint-placeholder-val="{{ false }}">
+          <div class="set"><div class="set__l"><span class="t-body">All-In-One</span><span class="t-sm t-3">Tous les modes depuis un seul raccourci.</span></div><div class="set__c"><span style="display: inline-flex; gap: 4px"><span class="ps-kbd">Ctrl</span><span class="ps-kbd">Maj</span><span class="ps-kbd">S</span></span></div></div>
+          <div class="set"><div class="set__l"><span class="t-body">Copier le texte (OCR)</span></div><div class="set__c">
+            <sc-if value="{{ recording }}" hint-placeholder-val="{{ false }}"><div class="ps-input ps-input--sm is-focus" style="width: 220px"><span class="t-sm" style="color: var(--tx)">Appuyez sur une combinaison…</span></div><button class="ps-iconbtn ps-iconbtn--sm" sc-camel-on-click="{{ flipRecord }}" aria-label="Annuler"><i class="i i-close i-14" aria-hidden="true"></i></button></sc-if>
+            <sc-if value="{{ notRecording }}" hint-placeholder-val="{{ true }}"><span style="display: inline-flex; gap: 4px"><span class="ps-kbd">Ctrl</span><span class="ps-kbd">Maj</span><span class="ps-kbd">T</span></span><button class="ps-btn ps-btn--ghost ps-btn--sm" sc-camel-on-click="{{ flipRecord }}">Modifier</button></sc-if>
+          </div></div>
+          <div class="set"><div class="set__l"><span class="t-body">Capture de zone</span><span class="t-sm" style="color: var(--warn); display: inline-flex; align-items: center; gap: 6px"><i class="i i-warn i-14" aria-hidden="true"></i>Win + Maj + S est réservé par Windows.</span></div><div class="set__c"><span class="ps-badge ps-badge--warn">Conflit</span><button class="ps-btn ps-btn--secondary ps-btn--sm">Choisir…</button></div></div>
+          <div class="set"><div class="set__l"><span class="t-body">Historique</span></div><div class="set__c"><span style="display: inline-flex; gap: 4px"><span class="ps-kbd">Ctrl</span><span class="ps-kbd">Maj</span><span class="ps-kbd">H</span></span></div></div>
+        </sc-if>
+
+        <sc-if value="{{ secQA }}" hint-placeholder-val="{{ false }}">
+          <div class="set"><div class="set__l"><span class="t-body">Afficher après chaque capture</span></div><div class="set__c"><button class="ps-toggle is-on" aria-label="Afficher l’overlay"></button></div></div>
+          <div class="set"><div class="set__l"><span class="t-body">Fermeture automatique</span></div><div class="set__c"><button class="ps-input ps-input--sm" style="width: 120px; justify-content: space-between; cursor: pointer"><span class="t-mono">8 s</span><i class="i i-chevron i-14 t-3" aria-hidden="true"></i></button></div></div>
+          <div class="set"><div class="set__l"><span class="t-body">Position</span><span class="t-sm t-3">Sur l’écran où se trouve le curseur.</span></div><div class="set__c"><div class="ps-seg" role="group" aria-label="Position"><button class="is-on">Bas gauche</button><button>Bas droite</button></div></div></div>
+          <div class="set"><div class="set__l"><span class="t-body">Taille</span></div><div class="set__c"><div class="ps-seg" role="group" aria-label="Taille"><button>S</button><button class="is-on">M</button><button>L</button></div></div></div>
+        </sc-if>
+
+        <sc-if value="{{ secHist }}" hint-placeholder-val="{{ false }}">
+          <div class="set"><div class="set__l"><span class="t-body">Conservation</span><span class="t-sm t-3">Durée fixe. Les projets .pshot ne sont jamais supprimés.</span></div><div class="set__c"><span class="t-mono">30 jours</span></div></div>
+          <div class="set"><div class="set__l"><span class="t-body">Espace utilisé</span></div><div class="set__c"><span class="t-mono">412 Mo</span></div></div>
+          <div class="set"><div class="set__l"><span class="t-body">Vider l’historique</span><span class="t-sm t-3">Supprime 148 captures. Action définitive.</span></div><div class="set__c"><button class="ps-btn ps-btn--danger ps-btn--sm"><i class="i i-trash i-14" aria-hidden="true"></i>Vider</button></div></div>
+        </sc-if>
+      </main>
+    </div>
+  </div>
+</sc-if>
+
+<!-- ===================== TOAST GLOBAL ===================== -->
+<sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}">
+  <div class="ps-toast toast-in" role="status" style="position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 20">
+    <span class="ps-dot" aria-hidden="true"></span><span>{{ toastText }}</span>
+    <sc-if value="{{ toastHasAction }}" hint-placeholder-val="{{ false }}"><button class="ps-btn ps-btn--secondary ps-btn--sm" sc-camel-on-click="{{ toastAction }}">{{ toastLabel }}</button></sc-if>
+    <sc-if value="{{ toastNoAction }}" hint-placeholder-val="{{ true }}"><span style="width: 6px"></span></sc-if>
+  </div>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;start&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;desktop&quot;,&quot;aio&quot;,&quot;select&quot;,&quot;window&quot;,&quot;timer&quot;,&quot;scroll&quot;,&quot;quickaccess&quot;,&quot;editor&quot;,&quot;background&quot;,&quot;pinned&quot;,&quot;ocr&quot;,&quot;history&quot;,&quot;settings&quot;],&quot;default&quot;:&quot;desktop&quot;},&quot;theme&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;dark&quot;,&quot;light&quot;],&quot;default&quot;:&quot;dark&quot;},&quot;frozen&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false},&quot;toast&quot;:{&quot;editor&quot;:null},&quot;mode&quot;:{&quot;editor&quot;:null},&quot;bgOn&quot;:{&quot;editor&quot;:null},&quot;locked&quot;:{&quot;editor&quot;:null},&quot;filter&quot;:{&quot;editor&quot;:null},&quot;section&quot;:{&quot;editor&quot;:null},&quot;recording&quot;:{&quot;editor&quot;:null},&quot;tool&quot;:{&quot;editor&quot;:null},&quot;src&quot;:{&quot;editor&quot;:null},&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:900}}">
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    const P = p || {};
+    const yes = (v) => v === true || v === 'true';
+    this.state = {
+      scene: P.start || 'desktop', theme: P.theme || 'dark', mode: P.mode || 'area', timerOn: false,
+      toast: P.toast ? { text: P.toast } : null, src: P.src || 'area', copied: false, saved: 'Enregistré',
+      tool: P.tool || 'rect', color: 'Red', bgOn: yes(P.bgOn), bg: 0, ratio: '16:9', ab: true,
+      locked: yes(P.locked), opacity: 100, filter: P.filter || 'Tout', sel: 0, section: P.section || 'general',
+      recording: yes(P.recording), startup: true, count: 3, winBg: false, winShadow: true, ocrMode: P.mode === 'ocr', deleted: false
+    };
+  }
+  frozen() { return this.props.frozen === true || this.props.frozen === 'true'; }
+  componentDidMount() { if (this.state.scene === 'timer' && !this.frozen()) this.startTimer(); }
+  componentWillUnmount() { clearInterval(this.iv); clearTimeout(this.tt); }
+  go(scene, extra) {
+    clearInterval(this.iv);
+    this.setState(Object.assign({ scene: scene }, extra || {}));
+    if (scene === 'timer') { this.setState({ count: 3 }); if (!this.frozen()) this.startTimer(); }
+  }
+  startTimer() {
+    clearInterval(this.iv);
+    this.iv = setInterval(() => {
+      const c = this.state.count - 1;
+      if (c <= 0) { clearInterval(this.iv); this.go('quickaccess', { src: 'screen', copied: false }); }
+      else this.setState({ count: c });
+    }, 1000);
+  }
+  toast(text, label, fn) {
+    clearTimeout(this.tt);
+    this.setState({ toast: { text: text, label: label, fn: fn } });
+    if (!this.frozen()) this.tt = setTimeout(() => this.setState({ toast: null }), 3000);
+  }
+  capture() {
+    const m = this.state.mode;
+    if (m === 'area') this.go('select', { ocrMode: false });
+    else if (m === 'window') this.go('window');
+    else if (m === 'screen') { if (this.state.timerOn) this.go('timer'); else this.go('quickaccess', { src: 'screen', copied: false }); }
+    else if (m === 'scroll') this.go('scroll');
+    else this.go('select', { ocrMode: true });
+  }
+  renderVals() {
+    const s = this.state;
+    const g = (sc, ex) => () => this.go(sc, ex);
+    const is = (x) => s.scene === x;
+
+    const MODES = [['area', 'Zone', 'i-area', 'Glissez pour sélectionner une zone'], ['window', 'Fenêtre', 'i-window', 'Cliquez ensuite sur une fenêtre'], ['screen', 'Plein écran', 'i-screen', 'Écran sous le curseur'], ['scroll', 'Défilante', 'i-scroll', 'Sélection puis défilement'], ['ocr', 'Texte', 'i-ocr', 'Sélectionnez du texte anglais']];
+    const curMode = MODES.find((m) => m[0] === s.mode) || MODES[0];
+    const SRC = { area: ['1920 × 1080 · PNG · 412 Ko', 'linear-gradient(160deg,#2A3218,#16180F)'], window: [(s.winBg ? '1800 × 1360' : '1640 × 1200') + ' · PNG · 688 Ko', s.winBg ? 'linear-gradient(135deg,#3D7BFF,#8B6CFF)' : 'linear-gradient(160deg,#22262E,#141418)'], screen: ['2560 × 1440 · PNG · 1,2 Mo', 'linear-gradient(160deg,#1D1D22,#111114)'], scroll: ['1440 × 6 200 · PNG · 2,8 Mo', 'linear-gradient(180deg,#22262E,#141418)'] };
+    const src = SRC[s.src] || SRC.area;
+
+    const TOOLS = [['crop', 'Recadrer', 'i-crop', 'C', false], ['arrow', 'Flèche', 'i-arrow', 'A', true], ['line', 'Ligne', 'i-line', 'L', false], ['rect', 'Rectangle', 'i-rect', 'R', false], ['rectfill', 'Rectangle plein', 'i-rectfill', 'F', false], ['ellipse', 'Ellipse', 'i-ellipse', 'E', false], ['text', 'Texte', 'i-text', 'T', true], ['counter', 'Compteur', 'i-counter', 'N', false], ['pencil', 'Crayon', 'i-pencil', 'P', false], ['highlighter', 'Surligneur', 'i-highlighter', 'H', false], ['blur', 'Flou', 'i-blur', 'B', true], ['pixelate', 'Pixeliser', 'i-pixelate', 'X', false], ['spotlight', 'Spotlight', 'i-spotlight', 'S', false]];
+    const tool = TOOLS.find((t) => t[0] === s.tool) || TOOLS[3];
+    const COLORS = [['Red', '#FF4B3E'], ['Orange', '#FF8A3D'], ['Yellow', '#FFD43B'], ['Lime', '#C8FF4D'], ['Cyan', '#3DDCFF'], ['Blue', '#3D7BFF'], ['Violet', '#8B6CFF'], ['White', '#FAFAFA'], ['Black', '#050506']];
+    const col = COLORS.find((c) => c[0] === s.color) || COLORS[0];
+
+    const R = (c, x, y) => 'radial-gradient(120% 90% at ' + x + ' ' + y + ', ' + c + ' 0%, transparent 60%), #0C0C0F';
+    const L = (a, b) => 'linear-gradient(135deg, ' + a + ' 0%, ' + b + ' 100%)';
+    const BG = [['Tide', L('#3D7BFF', '#8B6CFF')], ['Signal', R('#C8FF4D', '15%', '0%')], ['Ember', L('#FF8A3D', '#FF5EA8')], ['Dawn', L('#FFD43B', '#FF8A3D')], ['Lagoon', L('#3DDCFF', '#3D7BFF')], ['Iris', L('#8B6CFF', '#FF5EA8')], ['Flare', L('#FF4B3E', '#FF8A3D')], ['Mint', L('#C8FF4D', '#3DDCFF')], ['Graphite', L('#26262C', '#08080A')], ['Paper', L('#FAFAFA', '#DCDCE0')], ['Noir', '#050506'], ['Nuit bleue', R('#3D7BFF', '80%', '100%')], ['Nuit rose', R('#FF5EA8', '20%', '100%')], ['Braise', R('#FF8A3D', '90%', '0%')], ['Glacier', R('#3DDCFF', '0%', '50%')], ['Aube', R('#8B6CFF', '50%', '0%')], ['Citron', L('#C8FF4D', '#FFD43B')], ['Océan', L('#3D7BFF', '#3DDCFF')], ['Prisme', 'linear-gradient(135deg, #FF5EA8 0%, #8B6CFF 50%, #3D7BFF 100%)'], ['Halo', R('#FAFAFA', '50%', '0%')]];
+    const RT = { 'Auto': ['720px', '450px', '2400 × 1500'], '1:1': ['560px', '560px', '2000 × 2000'], '4:3': ['680px', '510px', '2400 × 1800'], '16:9': ['800px', '450px', '2560 × 1440'], '9:16': ['380px', '676px', '1080 × 1920'] };
+    const rt = RT[s.ratio];
+
+    const HIST = [
+      ['capture_14-32.png', '14:32 · 1920 × 1080', 'area', 'linear-gradient(160deg,#2A3218,#16180F)'], ['Tableau de bord.png', '13:05 · 1640 × 1200', 'window', 'linear-gradient(160deg,#22262E,#141418)'],
+      ['capture_11-48.png', '11:48 · 840 × 510', 'area', 'linear-gradient(160deg,#1D1D22,#111114)'], ['Texte copié', '10:12 · 5 lignes', 'ocr', 'linear-gradient(160deg,#2A2230,#141418)'],
+      ['Écran 2.png', 'hier · 3840 × 2160', 'screen', 'linear-gradient(160deg,#1D1D22,#111114)'], ['capture_18-02.png', 'hier · 1280 × 720', 'area', 'linear-gradient(160deg,#22262E,#141418)'],
+      ['Réglages.png', 'hier · 1024 × 768', 'window', 'linear-gradient(160deg,#2A2230,#141418)'], ['capture_15-11.png', 'hier · 640 × 400', 'area', 'linear-gradient(160deg,#2A3218,#16180F)'],
+      ['capture_17-44.png', '28 sept. · 1920 × 1080', 'area', 'linear-gradient(160deg,#1D1D22,#111114)'], ['Code.png', '28 sept. · 900 × 600', 'ocr', 'linear-gradient(160deg,#22262E,#141418)']
+    ];
+    const FIL = [['Tout', 'i-apps', null], ['Zone', 'i-area', 'area'], ['Fenêtre', 'i-window', 'window'], ['Plein écran', 'i-screen', 'screen'], ['Défilante', 'i-scroll', 'scroll'], ['Texte (OCR)', 'i-ocr', 'ocr']];
+    const curF = FIL.find((f) => f[0] === s.filter) || FIL[0];
+    const visible = HIST.map((h, i) => ({ h, i })).filter((x) => !curF[2] || x.h[2] === curF[2]).filter((x) => !(s.deleted && x.i === 0));
+    const ICON = { area: 'i-area', window: 'i-window', screen: 'i-screen', ocr: 'i-ocr', scroll: 'i-scroll' };
+    const selItem = HIST[s.sel] || HIST[0];
+
+    const SECS = [['general', 'Général', 'i-settings'], ['keys', 'Raccourcis', 'i-keyboard'], ['qa', 'Quick Access', 'i-layers'], ['history', 'Historique', 'i-history']];
+    const curS = SECS.find((x) => x[0] === s.section) || SECS[0];
+
+    const px = []; const a = '#1A1A1F', b = '#34343B', c2 = '#26262C', w = '#FAFAFA';
+    for (let y = 0; y < 11; y++) for (let x = 0; x < 11; x++) { if ((y === 5 && x <= 5) || (x === 5 && y <= 5)) px.push(w); else if (x < 5 && y < 5) px.push((x + y) % 4 === 0 ? c2 : b); else px.push((x * y) % 3 === 0 ? c2 : a); }
+    const qr = []; const N = 21, B = '#050506', W = '#FAFAFA';
+    const finder = (x, y, ox, oy) => { const dx = x - ox, dy = y - oy; if (dx < 0 || dy < 0 || dx > 6 || dy > 6) return null; if (dx === 0 || dy === 0 || dx === 6 || dy === 6) return B; if (dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4) return B; return W; };
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const f = finder(x, y, 0, 0) || finder(x, y, 14, 0) || finder(x, y, 0, 14); if (f) { qr.push(f); continue; } if ((x === 7 && y < 8) || (y === 7 && x < 8) || (x === 13 && y < 8) || (y === 7 && x > 12) || (y === 13 && x < 8) || (x === 7 && y > 12)) { qr.push(W); continue; } qr.push(((x * 7 + y * 13 + x * y) % 5) < 2 ? B : W); }
+
+    const t = s.toast;
+    return {
+      rootCls: 'ps ps-desktop' + (s.theme === 'light' ? ' ps-light' : ''),
+      isDesktop: is('desktop'), isAio: is('aio'), isSelect: is('select'), isWindow: is('window'), isTimer: is('timer'), isScroll: is('scroll'),
+      isQA: is('quickaccess'), isEditor: is('editor'), isBg: is('background'), isPinned: is('pinned'), isOcr: is('ocr'), isHistory: is('history'), isSettings: is('settings'),
+
+      toDesktop: g('desktop'), toAio: g('aio'), toHistory: g('history'), toSettings: g('settings'), toEditor: g('editor'), toBg: g('background'), toPinned: g('pinned', { locked: false }), toOcr: g('ocr'),
+      startArea: g('select', { mode: 'area', ocrMode: false }), startWindow: g('window', { mode: 'window' }), startScreen: g('quickaccess', { src: 'screen', copied: false }),
+      startTimer: g('timer', { mode: 'screen' }), startScroll: g('scroll', { mode: 'scroll' }), startOcr: g('select', { mode: 'ocr', ocrMode: true }),
+
+      modes: MODES.map((m) => ({ label: m[1], icon: m[2], cls: s.mode === m[0] ? 'is-on' : '', pick: () => this.setState({ mode: m[0] }) })),
+      aioArea: s.mode === 'area', modeHint: curMode[3],
+      timerLabel: s.timerOn ? 'Minuteur : 3 s' : 'Minuteur : off', flipTimer: () => this.setState({ timerOn: !s.timerOn }),
+      capture: () => this.capture(),
+
+      px: px, selIcon: s.ocrMode ? 'i-ocr' : 'i-area', selLabel: s.ocrMode ? 'Texte (OCR)' : 'Zone', selCta: s.ocrMode ? 'Reconnaître le texte' : 'Capturer',
+      confirmSelect: () => (s.ocrMode ? this.go('ocr') : this.go('quickaccess', { src: 'area', copied: false })),
+
+      captureWindow: g('quickaccess', { src: 'window', copied: false }),
+      winBgCls: 'ps-toggle' + (s.winBg ? ' is-on' : ''), flipWinBg: () => this.setState({ winBg: !s.winBg }),
+      winShadowCls: 'ps-toggle' + (s.winShadow ? ' is-on' : ''), flipWinShadow: () => this.setState({ winShadow: !s.winShadow }),
+
+      count: s.count, captureScreen: g('quickaccess', { src: 'screen', copied: false }),
+      finishScroll: g('quickaccess', { src: 'scroll', copied: false }),
+
+      qaThumb: src[1], qaMeta: src[0], copied: s.copied, notCopied: !s.copied,
+      copy: () => { this.setState({ copied: true }); this.toast('Copié dans le presse-papiers'); },
+      save: () => this.toast('Enregistré dans Pictures\\PromptShot'),
+      closeQA: () => { this.go('desktop'); this.toast('Capture fermée', 'Restaurer', () => { this.setState({ toast: null }); this.go('quickaccess'); }); },
+
+      savedLabel: s.saved,
+      savePshot: () => { this.setState({ saved: 'Projet enregistré' }); this.toast('capture_14-32.pshot enregistré · annotations modifiables'); },
+      exportPng: () => this.toast('Exporté en PNG · les flous sont définitifs dans l’image'),
+      tools: TOOLS.map((x) => ({ label: x[1], icon: x[2], sep: x[4], cls: 'ps-iconbtn ps-iconbtn--sm' + (s.tool === x[0] ? ' is-active' : ''), pick: () => this.setState({ tool: x[0] }) })),
+      toolLabel: tool[1], toolIcon: tool[2], toolKey: tool[3],
+      colors: COLORS.map((x) => ({ name: x[0], hex: x[1], cls: 'ps-swatch' + (s.color === x[0] ? ' is-on' : ''), pick: () => this.setState({ color: x[0] }) })),
+      color: col[1], colorName: col[1].slice(1),
+      stagePad: s.bgOn ? '40px' : '0px', stageBg: s.bgOn ? BG[s.bg][1] : 'transparent', imgRadius: s.bgOn ? '12px' : '6px',
+      bgCta: s.bgOn ? 'Modifier l’arrière-plan' : 'Ajouter un arrière-plan',
+
+      bg: BG[s.bg][1], bgName: BG[s.bg][0],
+      bgs: BG.map((x, i) => ({ name: x[0], css: x[1], cls: 'bd' + (s.bg === i ? ' is-on' : ''), pick: () => this.setState({ bg: i }) })),
+      ratios: Object.keys(RT).map((k) => ({ label: k, cls: s.ratio === k ? 'is-on' : '', pick: () => this.setState({ ratio: k }) })),
+      stageW: rt[0], stageH: rt[1], outSize: rt[2],
+      abCls: 'ps-toggle' + (s.ab ? ' is-on' : ''), flipAB: () => this.setState({ ab: !s.ab }),
+      applyBg: () => { this.go('editor', { bgOn: true }); this.toast('Arrière-plan « ' + BG[s.bg][0] + ' » appliqué'); },
+
+      locked: s.locked, unlocked: !s.locked,
+      pinOpacity: s.locked ? '0.6' : String(s.opacity / 100), pinRing: s.locked ? '0 28px 72px -16px rgba(0,0,0,.85), 0 0 0 1px rgba(255,255,255,.10)' : '0 28px 72px -16px rgba(0,0,0,.85), 0 0 0 1.5px var(--sel)',
+      opWidth: s.opacity + '%', opLabel: s.opacity + ' %',
+      opDown: () => this.setState({ opacity: Math.max(20, s.opacity - 20) }), opUp: () => this.setState({ opacity: Math.min(100, s.opacity + 20) }),
+      flipLock: () => this.setState({ locked: !s.locked }),
+      unpin: () => { this.go('desktop'); this.toast('Capture désépinglée'); },
+
+      qr: qr, ocrCopy: () => this.toast('Texte copié · 5 lignes'), qrCopy: () => this.toast('Lien copié'),
+
+      filters: FIL.map((f) => ({ label: f[0], icon: f[1], n: String(HIST.filter((h) => !f[2] || h[2] === f[2]).length), cls: 'nav' + (s.filter === f[0] ? ' is-on' : ''), pick: () => this.setState({ filter: f[0] }) })),
+      hist: visible.map((x) => ({ name: x.h[0], meta: x.h[1], icon: ICON[x.h[2]], bg: x.h[3], cls: 'hc' + (s.sel === x.i ? ' is-sel' : ''), pick: () => this.setState({ sel: x.i }) })),
+      histEmpty: visible.length === 0, histFull: visible.length > 0, histCount: visible.length + ' capture' + (visible.length > 1 ? 's' : ''),
+      filterIcon: curF[1], filterLabel: curF[2] ? '« ' + curF[0] + ' »' : '',
+      startFilterMode: () => { const m = curF[2] || 'area'; this.setState({ mode: m === 'ocr' ? 'ocr' : m }); this.go('aio', { mode: m }); },
+      selName: selItem[0],
+      histRestore: () => this.go('quickaccess', { src: selItem[2] === 'ocr' ? 'area' : selItem[2], copied: false }),
+      histDelete: () => { this.setState({ deleted: true, sel: 1 }); this.toast('Capture supprimée', 'Annuler', () => this.setState({ deleted: false, sel: 0, toast: null })); },
+
+      sections: SECS.map((x) => ({ label: x[1], icon: x[2], cls: 'nav' + (s.section === x[0] ? ' is-on' : ''), pick: () => this.setState({ section: x[0] }) })),
+      sectionLabel: curS[1], secGeneral: s.section === 'general', secKeys: s.section === 'keys', secQA: s.section === 'qa', secHist: s.section === 'history',
+      themes: [['dark', 'Sombre', 'i-moon'], ['light', 'Clair', 'i-sun']].map((x) => ({ label: x[1], icon: x[2], cls: s.theme === x[0] ? 'is-on' : '', pick: () => this.setState({ theme: x[0] }) })),
+      startupCls: 'ps-toggle' + (s.startup ? ' is-on' : ''), flipStartup: () => this.setState({ startup: !s.startup }),
+      recording: s.recording, notRecording: !s.recording, flipRecord: () => this.setState({ recording: !s.recording }),
+
+      hasToast: !!t, toastText: t ? t.text : '', toastHasAction: !!(t && t.fn), toastNoAction: !(t && t.fn), toastLabel: t && t.label ? t.label : '',
+      toastAction: () => { if (t && t.fn) t.fn(); }
+    };
+  }
+}
+</script>
+
+
+</body></html>

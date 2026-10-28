@@ -1,0 +1,46 @@
+/*
+ * Optionnel — Tailwind v4.
+ * Expose les tokens PromptShot comme utilitaires Tailwind (bg-s1, text-tx-2, rounded-md, p-4…).
+ * Usage : @import "tailwindcss"; @import "./promptshot.css"; @import "./tailwind-theme.css";
+ * Les couleurs pointent vers les variables sémantiques : elles suivent donc le thème (.ps / .ps-light).
+ */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-s1: var(--s1);
+  --color-s2: var(--s2);
+  --color-s3: var(--s3);
+  --color-s4: var(--s4);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-tx: var(--tx);
+  --color-tx-2: var(--tx-2);
+  --color-tx-3: var(--tx-3);
+  --color-sel: var(--sel);
+  --color-sel-tx: var(--sel-tx);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+
+  --font-sans: var(--ps-font);
+  --font-mono: var(--ps-mono);
+
+  --text-cap: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-h3: 15px;
+  --text-h2: 20px;
+  --text-h1: 28px;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --spacing: 4px;
+
+  --shadow-1: var(--sh-1);
+  --shadow-2: var(--sh-2);
+  --shadow-3: var(--sh-3);
+
+  --ease-out: cubic-bezier(.2,.8,.2,1);
+  --ease-spring: cubic-bezier(.34,1.36,.64,1);
+}
