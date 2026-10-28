@@ -43,11 +43,38 @@ def monitors():
         dx, dy = wintypes.UINT(), wintypes.UINT()
         ctypes.windll.shcore.GetDpiForMonitor(h, 0, ctypes.byref(dx), ctypes.byref(dy))
         r = mi.rcMonitor
+        wk = mi.rcWork
         res.append(dict(name=mi.szDevice, primary=bool(mi.dwFlags & 1), x=r.left, y=r.top,
-                        w=r.right - r.left, h=r.bottom - r.top, scale=round(dx.value / 96, 2)))
+                        w=r.right - r.left, h=r.bottom - r.top, scale=round(dx.value / 96, 2),
+                        work=(wk.left, wk.top, wk.right, wk.bottom)))
         return 1
     u32.EnumDisplayMonitors(None, None, proc(cb), 0)
     return res
+
+
+# ---------------------------------------------------------------- copie d'écran indépendante (banc)
+gdi = ctypes.windll.gdi32
+
+
+def screen_truth(x, y, w, h):
+    """Copie GDI faite par le banc lui-même (processus distinct, DPI-aware v2) : ce qui est réellement à l'écran."""
+    class BIH(ctypes.Structure):
+        _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG),
+                    ("biPlanes", wintypes.WORD), ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD),
+                    ("biSizeImage", wintypes.DWORD), ("a", wintypes.LONG), ("b", wintypes.LONG),
+                    ("c", wintypes.DWORD), ("d", wintypes.DWORD)]
+    gdi.CreateCompatibleBitmap.restype = ctypes.c_void_p
+    gdi.CreateCompatibleDC.restype = ctypes.c_void_p
+    u32.GetDC.restype = ctypes.c_void_p
+    sdc = u32.GetDC(None); mdc = gdi.CreateCompatibleDC(ctypes.c_void_p(sdc))
+    bmp = gdi.CreateCompatibleBitmap(ctypes.c_void_p(sdc), w, h)
+    gdi.SelectObject(ctypes.c_void_p(mdc), ctypes.c_void_p(bmp))
+    gdi.BitBlt(ctypes.c_void_p(mdc), 0, 0, w, h, ctypes.c_void_p(sdc), x, y, 0x00CC0020 | 0x40000000)
+    bi = BIH(ctypes.sizeof(BIH), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
+    buf = ctypes.create_string_buffer(w * h * 4)
+    gdi.GetDIBits(ctypes.c_void_p(mdc), ctypes.c_void_p(bmp), 0, h, buf, ctypes.byref(bi), 0)
+    gdi.DeleteObject(ctypes.c_void_p(bmp)); gdi.DeleteDC(ctypes.c_void_p(mdc)); u32.ReleaseDC(None, ctypes.c_void_p(sdc))
+    return np.frombuffer(buf.raw, np.uint8).reshape(h, w, 4)[:, :, 2::-1].copy()
 
 
 # ---------------------------------------------------------------- mire
@@ -152,6 +179,16 @@ def run_case(mires, mons, mi, rel, tag):
     out = OUT / tag; out.mkdir(parents=True, exist_ok=True)
     for f in ("ready.json", "result.json", "capture.png", "events.log"):
         (out / f).unlink(missing_ok=True)
+    p = mons[[q["primary"] for q in mons].index(True)]
+    place(p["x"] + p["w"] // 2, p["y"] + p["h"] // 2, mires.pump)  # éloigne la souris des bords (barre masquée)
+    # Attend que l'écran soit immobile (ex. barre des tâches masquée automatiquement encore en animation).
+    truth, stable_after = screen_truth(x0, y0, rel[2], rel[3]), None
+    for k in range(40):
+        mires.pump(0.25)
+        nxt = screen_truth(x0, y0, rel[2], rel[3])
+        if np.array_equal(nxt, truth):
+            stable_after = round((k + 1) * 0.25, 2); break
+        truth = nxt
     t0 = time.time()
     proc = subprocess.Popen([str(EXE), "--capture", "--out", str(out)])
     while not (out / "ready.json").exists():
@@ -170,12 +207,42 @@ def run_case(mires, mons, mi, rel, tag):
     img = np.asarray(Image.open(out / "capture.png").convert("RGB"))
     ref = pattern(x0, y0, rel[2], rel[3])
     same_shape = img.shape == ref.shape
-    bad = int((img != ref).any(-1).sum()) if same_shape else None
-    origin = decode(img[0, 0])
+    # Deux références : la mire (prouve la position absolue) et une copie d'écran indépendante prise par le
+    # banc juste avant le gel (fait foi là où une interface système, ex. barre des tâches, couvre la mire).
+    bad = bad_vs_mire = visible = sys_ui_check = None
+    origin = None
+    if same_shape:
+        mire_visible = ~(truth != ref).any(-1)
+        visible = round(float(mire_visible.mean()) * 100, 2)
+        bad_vs_mire = int(((img != ref).any(-1) & mire_visible).sum())
+        bad = int(((img != truth).any(-1) & mire_visible).sum())
+        ys, xs = np.nonzero(mire_visible)
+        if len(ys):  # position absolue décodée depuis un pixel de mire visible
+            dx, dy = decode(img[ys[0], xs[0]])
+            origin = (int(dx - xs[0]) % 4096, int(dy - ys[0]) % 4096)
+        # Interface système par-dessus la mire (barre des tâches) : son contenu change d'un instant à l'autre
+        # (horloge, appli active), on n'exige donc pas l'égalité, seulement l'alignement : le décalage 0 doit
+        # être le meilleur parmi tous les décalages de -3 à +3 px.
+        sys_ui = ~mire_visible
+        if sys_ui.any():
+            y_a, y_b = np.nonzero(sys_ui.any(1))[0][[0, -1]]
+            a, b = img[y_a:y_b + 1].astype(int), truth[y_a:y_b + 1].astype(int)
+            scores = {}
+            for sy in range(-3, 4):
+                for sx in range(-3, 4):
+                    A = a[max(0, sy):a.shape[0] + min(0, sy), max(0, sx):a.shape[1] + min(0, sx)]
+                    B = b[max(0, -sy):b.shape[0] + min(0, -sy), max(0, -sx):b.shape[1] + min(0, -sx)]
+                    scores[(sx, sy)] = float(np.abs(A - B).mean())
+            best = min(scores, key=scores.get)
+            sys_ui_check = dict(pixels=int(sys_ui.sum()), best_shift=list(best),
+                                err_shift0=round(scores[(0, 0)], 3), err_next_best=round(sorted(scores.values())[1], 3),
+                                identical_pct=round(float((img == truth).all(-1)[sys_ui].mean()) * 100, 2))
     rect_ok = res["rect"] == expected
-    ok = same_shape and bad == 0 and rect_ok and origin == (x0 % 4096, y0 % 4096)
+    align_ok = sys_ui_check is None or sys_ui_check["best_shift"] == [0, 0]
+    ok = same_shape and bad == 0 and bad_vs_mire == 0 and rect_ok and origin == (x0 % 4096, y0 % 4096) and visible >= 90 and align_ok
     return dict(tag=tag, ok=ok, monitor=m["name"], scale=m["scale"], expected=expected, got_rect=res["rect"],
                 png_size=[img.shape[1], img.shape[0]], decoded_origin=origin, bad_pixels=bad,
+                bad_pixels_vs_mire=bad_vs_mire, mire_visible_pct=visible, system_ui=sys_ui_check, screen_stable_after_s=stable_after,
                 overlays=res["overlays"], freeze_ms=res["freeze_ms"], dpi_awareness=res["dpi_awareness"])
 
 
@@ -209,7 +276,7 @@ def main():
                 r = run_case(mires, mons, mi, rel, tag)
                 results.append(r)
                 if not r["ok"] and (out_log := H_OUT_LOG(tag)): r["events"] = out_log
-                print(("OK  " if r["ok"] else "ÉCHEC"), tag, {k: r.get(k) for k in ("expected", "got_rect", "png_size", "decoded_origin", "bad_pixels", "error", "events")})
+                print(("OK  " if r["ok"] else "ÉCHEC"), tag, {k: r.get(k) for k in ("expected", "got_rect", "png_size", "decoded_origin", "bad_pixels", "mire_visible_pct", "system_ui", "error")})
     finally:
         mires.close()
         for p in HERE.glob("_mire_*.ppm"):
