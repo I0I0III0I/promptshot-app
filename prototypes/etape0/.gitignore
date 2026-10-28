@@ -1,0 +1,7 @@
+src/ds/
+src-tauri/gen/
+node_modules/
+dist/
+test/out/
+test/_mire_*.ppm
+__pycache__/
