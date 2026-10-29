@@ -29,3 +29,11 @@
 | 25 | 6 | Le code de l'éditeur (Konva) est chargé seulement par la fenêtre d'éditeur | Sans cela, la mémoire au repos passait à 153 Mo | Technique |
 | 26 | 6 | Outil Rectangle activé dès l'étape 6 (il faut une annotation pour tester sélection et déplacement) ; les autres outils sont visibles, grisés, jusqu'à l'étape 7 | Un changement à la fois | Technique |
 | 27 | 6 | Banc Quick Access : Chrome lancé en instance isolée (profil temporaire), Edge en session invité ; les fenêtres déjà ouvertes par l'utilisateur sont ignorées | Une fenêtre Chrome personnelle ouverte captait le dépôt | Technique |
+| 28 | 7 (partiel) | Rectangle plein et ellipse activés, mêmes coordonnées physiques et historique que le rectangle. Rendu contrôlé par pixels écran sur mire synthétique (S09 : 4/4, S07 : 5/5). Les poignées sont masquées avant de contrôler le sommet de l'ellipse. | Livraison outil par outil, sans changer le design system | Technique |
+
+## Contrôle en cours — étape 7
+
+- Suite automatique : 137 tests Vitest et 13 cas appFlow réussis.
+- Banc éditeur E14 : 12/13. Les fonctions et le déplacement 4K passent (p95 16,9 ms), mais l'ouverture mesurée vaut 818,9 / 585,4 / 533,5 / 523,2 / 490,3 ms et dépasse le plafond de 500 ms. Ce résultat reste rouge : les mesures antérieures de l'étape 6 ne suffisent pas à fermer le contrôle courant. Refaire la mesure hors compilation des agents, puis diagnostiquer si le dépassement persiste ; ne pas relâcher le seuil.
+- Une exécution S08 a échoué avant l'ouverture (capture non arrivée) ; relance S09 réussie. Ce défaut intermittent du chemin capture/ouverture reste à qualifier.
+- Étape 7 non terminée ; aucun rapport de fin V1 émis.

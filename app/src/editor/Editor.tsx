@@ -156,7 +156,7 @@ export function Editor({ id }: { id: number }) {
   const box = (stage: Konva.Stage): BoxAnnotation => {
     const p = toDoc(stage);
     const r = rectFrom(start.current!.x, start.current!.y, p.x, p.y);
-    return { id: 'draft', type: 'rect', transform: IDENTITY, color, thickness: 4, opacity: 1, ...r };
+    return { id: 'draft', type: tool === 'rectFill' ? 'rectFill' : tool === 'ellipse' ? 'ellipse' : 'rect', transform: IDENTITY, color, thickness: 4, opacity: 1, ...r };
   };
   const onMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (start.current) setDraft(box(e.target.getStage()!));
@@ -217,13 +217,18 @@ export function Editor({ id }: { id: number }) {
   const title = info ? `PromptShot ${new Date(info.at).toLocaleString('fr-FR')}` : 'PromptShot';
 
   const renderAnn = (a: Annotation, isDraft = false) => {
-    if (a.type !== 'rect') return null; // les autres types sont rendus à partir de l'étape 7
+    if (a.type !== 'rect' && a.type !== 'rectFill' && a.type !== 'ellipse') return null;
     const t = decompose(a.transform);
     return (
       <KRect key={a.id} {...t} ref={(n) => { if (n && !isDraft) nodes.current.set(a.id, n); }}
+        sceneFunc={a.type === 'ellipse' ? (ctx, shape) => {
+          ctx.beginPath();
+          ctx.ellipse(a.w / 2, a.h / 2, a.w / 2, a.h / 2, 0, 0, Math.PI * 2);
+          ctx.fillStrokeShape(shape);
+        } : undefined}
         annId={isDraft ? undefined : a.id} x={t.x + a.x} y={t.y + a.y} width={a.w} height={a.h}
         stroke={a.color} strokeWidth={a.thickness} opacity={a.opacity} cornerRadius={4} strokeScaleEnabled={false}
-        hitStrokeWidth={Math.max(a.thickness, 12 / z)} fillEnabled={false}
+        hitStrokeWidth={Math.max(a.thickness, 12 / z)} fillEnabled={a.type === 'rectFill'} fill={a.color}
         draggable={!isDraft} listening={!isDraft}
         onDragStart={onDragStart}
         onDragEnd={(e) => { dragging.current = false; const n = e.target; n.x(n.x() - a.x); n.y(n.y() - a.y); onDragEnd(a, n); }}
