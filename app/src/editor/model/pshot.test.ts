@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { parse, serialize, type PshotFile } from './pshot';
+import { sample } from './testFixtures';
+import { crop, flip, resize, rotate } from './ops';
+
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAMgAAABkCAYAAADDhn8LAAAAZUlEQVR4nO3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAoIsBOPMAAbrqgvMAAAAASUVORK5CYII=';
+const file = (): PshotFile => ({ format: 'pshot', version: 1, image: { w: 200, h: 100, png }, document: crop(resize(flip(rotate(sample()), 'horizontal'), 300, 400), { x: 5, y: 10, w: 200, h: 300 }) });
+function mutated(change: (value: any) => void): string {
+  const value = JSON.parse(JSON.stringify(file())); change(value); return JSON.stringify(value);
+}
+describe('pshot v1', () => {
+  it('round trips every type and preset, unicode, transforms, crop and exact source bytes', () => {
+    const original = file();
+    expect(parse(serialize(original))).toEqual(original);
+    expect(serialize(parse(serialize(original)))).toBe(serialize(original));
+  });
+  it('accepts an untransformed document without crop and optional opacity in hex', () => {
+    const d = sample();
+    const source = { ...file(), document: { ...d, annotations: d.annotations.map(a => ({ ...a, color: '#1234' as const })) } };
+    expect(parse(serialize(source))).toEqual(source);
+  });
+  it('rejects future and other unsupported versions clearly', () => {
+    expect(() => parse(mutated(f => { f.version = 2; }))).toThrow(/version.*2.*future/i);
+    expect(() => parse(mutated(f => { f.version = 0; }))).toThrow(/version/i);
+  });
+  it.each([
+    ['format', (f: any) => { f.format = 'other'; }],
+    ['extra root key', (f: any) => { f.extra = 1; }],
+    ['missing crop', (f: any) => { delete f.document.crop; }],
+    ['image mismatch', (f: any) => { f.image.w = 201; }],
+    ['PNG mismatch', (f: any) => { f.image.w = f.document.image.w = 201; }],
+    ['base64', (f: any) => { f.image.png = 'not base64'; }],
+    ['non PNG bytes', (f: any) => { f.image.png = 'aGVsbG8='; }],
+    ['truncated PNG', (f: any) => { f.image.png = png.slice(0, 60); }],
+    ['invalid dimensions', (f: any) => { f.document.h = -1; }],
+    ['singular transform', (f: any) => { f.document.image.transform = [0, 0, 0, 0, 0, 0]; }],
+    ['transform length', (f: any) => { f.document.annotations[0].transform.push(0); }],
+    ['duplicate ids', (f: any) => { f.document.annotations[1].id = f.document.annotations[0].id; }],
+    ['invalid type', (f: any) => { f.document.annotations[0].type = 'video'; }],
+    ['extra annotation key', (f: any) => { f.document.annotations[0].unknown = true; }],
+    ['bad color', (f: any) => { f.document.annotations[0].color = 'red'; }],
+    ['bad opacity', (f: any) => { f.document.annotations[0].opacity = 2; }],
+    ['negative thickness', (f: any) => { f.document.annotations[0].thickness = -1; }],
+    ['out of bounds crop', (f: any) => { f.document.crop.x = 400; }],
+    ['counter number', (f: any) => { f.document.annotations.find((a: any) => a.type === 'counter').number = 7; }],
+    ['arrow style', (f: any) => { f.document.annotations.find((a: any) => a.type === 'arrow').style = 'unknown'; }],
+    ['text style', (f: any) => { f.document.annotations.find((a: any) => a.type === 'text').style = 'unknown'; }],
+    ['empty path', (f: any) => { f.document.annotations.find((a: any) => a.type === 'pencil').points = []; }],
+    ['bad point', (f: any) => { f.document.annotations.find((a: any) => a.type === 'pencil').points[0].x = null; }],
+    ['blur mode', (f: any) => { f.document.annotations.find((a: any) => a.type === 'blur').mode = 'unknown'; }],
+    ['pixel seed', (f: any) => { f.document.annotations.find((a: any) => a.type === 'pixelate').seed = 0.1; }],
+  ])('strictly rejects %s', (_, change) => { expect(() => parse(mutated(change))).toThrow(); });
+  it('rejects sparse in-memory arrays instead of silently writing nulls', () => {
+    for (const target of ['matrix', 'annotations', 'points'] as const) {
+      const f: any = file();
+      if (target === 'matrix') delete f.document.image.transform[4];
+      if (target === 'annotations') delete f.document.annotations[0];
+      if (target === 'points') delete f.document.annotations.find((a: any) => a.type === 'pencil').points[0];
+      expect(() => serialize(f), target).toThrow();
+    }
+  });
+  it('rejects invalid JSON, null roots and invalid in-memory values before stringify can lose them', () => {
+    expect(() => parse('{')).toThrow(/JSON/i);
+    expect(() => parse('null')).toThrow();
+    const bad = file();
+    expect(() => serialize({ ...bad, document: { ...bad.document, w: Infinity } })).toThrow();
+    expect(() => serialize({ ...bad, document: { ...bad.document, crop: undefined } } as unknown as PshotFile)).toThrow();
+  });
+});
