@@ -2,6 +2,7 @@
 mod capture;
 mod frozen;
 mod screen;
+mod settings;
 mod tray;
 
 use tauri::{AppHandle, Emitter};
@@ -43,6 +44,8 @@ pub fn run() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            settings::get_settings,
+            settings::set_settings,
             capture::overlay_monitor,
             capture::overlay_painted,
             capture::finish_area,
