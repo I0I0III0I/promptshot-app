@@ -26,12 +26,18 @@ pub fn default_shortcut() -> Shortcut {
 pub fn run() {
     tauri::Builder::default()
         .manage(capture::CaptureState::default())
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| capture::trigger(app, 0)))
+        // 2e lancement : « promptshot.exe --capture <area|window|screen|timer> » déclenche ce mode
+        // (sert aux bancs de test) ; sans argument, capture de zone.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            let mode = args.iter().position(|a| a == "--capture")
+                .and_then(|i| args.get(i + 1)).and_then(|m| capture::Mode::parse(m)).unwrap_or(capture::Mode::Area);
+            capture::trigger(app, mode, 0);
+        }))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, sc, ev| {
                     if ev.state() == ShortcutState::Pressed && *sc == default_shortcut() {
-                        capture::trigger(app, 0);
+                        capture::trigger(app, capture::Mode::Area, 0);
                     }
                 })
                 .build(),
@@ -40,6 +46,8 @@ pub fn run() {
             capture::overlay_monitor,
             capture::overlay_painted,
             capture::finish_area,
+            capture::finish_window,
+            capture::timer_fire,
             capture::magnifier,
             capture::cancel_capture,
         ])

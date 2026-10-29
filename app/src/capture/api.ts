@@ -10,6 +10,8 @@ export const captureApi = {
   /** Rectangle en pixels physiques ABSOLUS (bureau virtuel). */
   finish: (index: number, rect: Rect) => invoke<void>('finish_area', { index, rect }),
   cancel: () => invoke<void>('cancel_capture'),
+  finishWindow: (hwnd: number) => invoke<void>('finish_window', { hwnd }),
+  timerFire: () => invoke<void>('timer_fire'),
   /** 11 × 11 couleurs 0xRRGGBB de l'image figée autour d'un pixel local ; -1 hors écran. */
   magnifier: (index: number, x: number, y: number) => invoke<number[]>('magnifier', { index, x, y }),
 };

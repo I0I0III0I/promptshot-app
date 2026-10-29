@@ -1,4 +1,4 @@
-//! Session de capture de zone : gel, fenêtres figées, overlays de sélection, découpe.
+//! Sessions de capture : zone, fenêtre, plein écran, minuteur (gel, fenêtres figées, overlays, découpe).
 use crate::{flow, frozen, screen::{self, Frame, Monitor}};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -7,6 +7,20 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder
 
 #[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq)]
 pub struct Rect { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
+
+/// Modes de capture de la V1 (cahier des charges §3).
+#[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode { Area, Window, Screen, Timer }
+
+impl Mode {
+    pub fn parse(s: &str) -> Option<Mode> {
+        match s { "area" => Some(Mode::Area), "window" => Some(Mode::Window), "screen" => Some(Mode::Screen), "timer" => Some(Mode::Timer), _ => None }
+    }
+}
+
+/// Durée du minuteur (design system : TIMER_SECONDS = 3).
+pub const TIMER_SECONDS: u32 = 3;
 
 /// Dernière capture, en mémoire (le Quick Access Overlay s'en servira à l'étape 5).
 pub struct Capture { pub png: Vec<u8>, pub rect: Rect, pub at: SystemTime }
@@ -18,6 +32,11 @@ struct Session {
     painted: Vec<serde_json::Value>,
     /// Écran du curseur : son overlay reçoit le clavier.
     active: usize,
+    mode: Mode,
+    /// Nombre d'overlays dont on attend le premier rendu.
+    expect_paint: usize,
+    /// Fenêtres capturables (mode fenêtre), dans l'ordre d'empilement, au moment du gel.
+    windows: Vec<screen::WinInfo>,
 }
 
 #[derive(Default)]
@@ -91,59 +110,99 @@ pub fn prepare_overlays(app: &AppHandle, mons: &[Monitor]) -> tauri::Result<()> 
     Ok(())
 }
 
-/// Déclenche une capture de zone. `delay_ms` laisse par exemple le menu de notification disparaître.
-pub fn trigger(app: &AppHandle, delay_ms: u64) {
+/// Déclenche une capture. `delay_ms` laisse par exemple le menu de notification disparaître.
+pub fn trigger(app: &AppHandle, mode: Mode, delay_ms: u64) {
     trace("trigger");
     let t0 = Instant::now();
     let a = app.clone();
     std::thread::spawn(move || {
         if delay_ms > 0 { std::thread::sleep(std::time::Duration::from_millis(delay_ms)); }
         let b = a.clone();
-        let _ = a.run_on_main_thread(move || begin_area(&b, t0));
+        let _ = a.run_on_main_thread(move || begin(&b, mode, t0));
     });
 }
 
-fn begin_area(app: &AppHandle, t0: Instant) {
-    trace("begin_area");
+fn active_monitor(mons: &[Monitor]) -> usize {
+    let (cx, cy) = screen::cursor();
+    mons.iter().position(|m| m.contains(cx, cy)).unwrap_or_else(|| mons.iter().position(|m| m.primary).unwrap_or(0))
+}
+
+fn begin(app: &AppHandle, mode: Mode, t0: Instant) {
+    trace("begin");
     let st = app.state::<CaptureState>();
     if st.session.lock().unwrap().is_some() { return; } // raccourci ignoré pendant une capture
     let mut timings = BTreeMap::new();
     timings.insert("file_attente_ms".into(), ms(t0));
     let mons = screen::monitors();
-    // 1. Gel : copie de chaque écran, avant tout changement visible.
-    let frames: Vec<Frame> = mons.iter().map(Frame::grab).collect();
-    timings.insert("gel_ms".into(), ms(t0));
-    // 2. Image figée affichée par des fenêtres natives : c'est « l'écran figé » perçu.
-    frozen::show(&frames);
-    timings.insert("ecran_fige_ms".into(), ms(t0));
-    *st.session.lock().unwrap() = Some(Session { frames, t0, timings, painted: vec![], active: 0 });
-    // 3. Interface de sélection au-dessus.
-    if let Err(e) = prepare_overlays(app, &mons) { eprintln!("overlays : {e}"); }
-    let (cx, cy) = screen::cursor();
-    let active = mons.iter().position(|m| m.contains(cx, cy)).unwrap_or(0);
-    for m in &mons {
-        if let Some(w) = app.get_webview_window(&label(m.index)) {
-            webview_memory(&w, false);
-            if let Ok(h) = w.hwnd() {
-                screen::place(h.0 as _, m, true);
-                if screen::window_rect(h.0 as _) != (m.x, m.y, m.w, m.h) { screen::place(h.0 as _, m, true); }
-            }
+    let active = active_monitor(&mons);
+    match mode {
+        Mode::Screen => {
+            // Plein écran immédiat : l'écran du curseur, sans interface.
+            let f = Frame::grab(&mons[active]);
+            timings.insert("gel_ms".into(), ms(t0));
+            let m = f.mon.clone();
+            let rect = Rect { x: m.x, y: m.y, w: m.w, h: m.h };
+            let px = f.read(0, 0, m.w, m.h);
+            flow(app, json!({ "type": "START", "mode": "screen" }));
+            deliver(app, Mode::Screen, rect, px, timings);
+        }
+        Mode::Timer => {
+            // Compte à rebours sur l'écran du curseur ; l'écran n'est PAS figé (on capture ce qui se passe à la fin).
+            *st.session.lock().unwrap() = Some(Session {
+                frames: vec![], t0, timings, painted: vec![], active, mode, expect_paint: 1, windows: vec![],
+            });
+            if let Err(e) = prepare_overlays(app, &mons) { eprintln!("overlays : {e}"); }
+            show_overlay(app, &mons[active]);
+            let _ = app.emit("capture-start", json!({ "mode": "timer", "active": active, "seconds": TIMER_SECONDS }));
+            flow(app, json!({ "type": "START", "mode": "screen", "withTimer": true }));
+        }
+        Mode::Area | Mode::Window => {
+            // Fenêtres listées AVANT d'afficher les nôtres (ordre d'empilement réel au moment du gel).
+            let windows = if mode == Mode::Window { screen::windows() } else { vec![] };
+            // 1. Gel : copie de chaque écran, avant tout changement visible.
+            let frames: Vec<Frame> = mons.iter().map(Frame::grab).collect();
+            timings.insert("gel_ms".into(), ms(t0));
+            // 2. Image figée affichée par des fenêtres natives : c'est « l'écran figé » perçu.
+            frozen::show(&frames);
+            timings.insert("ecran_fige_ms".into(), ms(t0));
+            let n = frames.len();
+            *st.session.lock().unwrap() = Some(Session {
+                frames, t0, timings, painted: vec![], active, mode, expect_paint: n, windows: windows.clone(),
+            });
+            // 3. Interface de sélection au-dessus.
+            if let Err(e) = prepare_overlays(app, &mons) { eprintln!("overlays : {e}"); }
+            for m in &mons { show_overlay(app, m); }
+            let _ = app.emit("capture-start", json!({
+                "mode": if mode == Mode::Window { "window" } else { "area" }, "active": active, "windows": windows,
+            }));
+            if let Some(s) = st.session.lock().unwrap().as_mut() { s.timings.insert("overlays_affiches_ms".into(), ms(t0)); }
+            flow(app, json!({ "type": "START", "mode": if mode == Mode::Window { "window" } else { "area" } }));
         }
     }
-    let _ = app.emit("capture-start", json!({ "active": active }));
-    if let Some(s) = st.session.lock().unwrap().as_mut() { s.timings.insert("overlays_affiches_ms".into(), ms(t0)); }
-    if let Some(s) = st.session.lock().unwrap().as_mut() { s.active = active; }
-    flow(app, json!({ "type": "START", "mode": "area" }));
 }
 
-fn end_session(app: &AppHandle) -> Option<Session> {
-    let st = app.state::<CaptureState>();
+fn show_overlay(app: &AppHandle, m: &Monitor) {
+    if let Some(w) = app.get_webview_window(&label(m.index)) {
+        webview_memory(&w, false);
+        if let Ok(h) = w.hwnd() {
+            screen::place(h.0 as _, m, true);
+            if screen::window_rect(h.0 as _) != (m.x, m.y, m.w, m.h) { screen::place(h.0 as _, m, true); }
+        }
+    }
+}
+
+fn hide_overlays(app: &AppHandle) {
     for (l, w) in app.webview_windows() {
         if l.starts_with("overlay-") {
             if let Ok(h) = w.hwnd() { screen::hide(h.0 as _); }
             webview_memory(&w, true);
         }
     }
+}
+
+fn end_session(app: &AppHandle) -> Option<Session> {
+    let st = app.state::<CaptureState>();
+    hide_overlays(app);
     frozen::close_all();
     let s = st.session.lock().unwrap().take();
     s
@@ -165,7 +224,7 @@ pub fn overlay_painted(app: AppHandle, index: usize, dpr: f64, inner_w: f64, inn
         rect == Some((m.x, m.y, m.w, m.h)) && (inner_w * dpr).round() as i32 == m.w && (inner_h * dpr).round() as i32 == m.h
     }).unwrap_or(false);
     s.painted.push(json!({ "index": index, "dpr": dpr, "window_rect": rect, "covers_monitor": covers, "ms": ms(s.t0) }));
-    if s.painted.len() == s.frames.len() {
+    if s.painted.len() == s.expect_paint {
         s.timings.insert("selection_prete_ms".into(), ms(s.t0));
         // Clavier (Échap, Entrée, flèches, Maj, Espace) sur l'overlay de l'écran du curseur, sans clic préalable.
         // Après l'affichage : l'activation bloque le fil principal ~100 ms sans rien changer à l'écran.
@@ -213,9 +272,44 @@ pub fn magnifier(app: AppHandle, index: usize, x: i32, y: i32, st: State<'_, Cap
     out
 }
 
+/// Pixels BGRA d'un rectangle ABSOLU, assemblés depuis les images figées de tous les écrans qu'il touche
+/// (une fenêtre peut chevaucher deux écrans). Zones hors écran : noir.
+fn compose(frames: &[Frame], r: Rect) -> Vec<u8> {
+    let mut out = vec![0u8; (r.w * r.h * 4) as usize];
+    for f in frames {
+        let m = &f.mon;
+        let (x0, y0) = (r.x.max(m.x), r.y.max(m.y));
+        let (x1, y1) = ((r.x + r.w).min(m.x + m.w), (r.y + r.h).min(m.y + m.h));
+        if x1 <= x0 || y1 <= y0 { continue; }
+        let (w, h) = (x1 - x0, y1 - y0);
+        let px = f.read(x0 - m.x, y0 - m.y, w, h);
+        for row in 0..h {
+            let src = (row * w * 4) as usize;
+            let dst = (((y0 - r.y + row) * r.w + (x0 - r.x)) * 4) as usize;
+            out[dst..dst + (w * 4) as usize].copy_from_slice(&px[src..src + (w * 4) as usize]);
+        }
+    }
+    out
+}
+
+/// Fin commune : encodage PNG hors du fil principal, mémorisation, sorties de test.
+fn deliver(app: &AppHandle, mode: Mode, rect: Rect, pixels: Vec<u8>, timings: BTreeMap<String, f64>) {
+    flow(app, json!({ "type": "CONFIRM" }));
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        let png = screen::png(rect.w as u32, rect.h as u32, &pixels);
+        test_hook(&app2, "capture.png", &png);
+        test_hook(&app2, "result.json", &json!({
+            "mode": mode, "rect": rect, "monitors": screen::monitors(), "timings": timings,
+        }));
+        *app2.state::<CaptureState>().last.lock().unwrap() = Some(Capture { png, rect, at: SystemTime::now() });
+        let _ = app2.emit("capture-done", json!({ "mode": mode, "rect": rect }));
+    });
+}
+
 #[tauri::command]
 pub fn finish_area(app: AppHandle, index: usize, rect: Rect, st: State<'_, CaptureState>) -> Result<(), String> {
-    let (pixels, mon, timings, painted) = {
+    let (pixels, timings) = {
         let g = st.session.lock().unwrap();
         let s = g.as_ref().ok_or("aucune capture en cours")?;
         let f = s.frames.get(index).ok_or("écran inconnu")?;
@@ -224,19 +318,53 @@ pub fn finish_area(app: AppHandle, index: usize, rect: Rect, st: State<'_, Captu
         if lx < 0 || ly < 0 || rect.w <= 0 || rect.h <= 0 || lx + rect.w > m.w || ly + rect.h > m.h {
             return Err(format!("zone hors écran : {rect:?}"));
         }
-        (f.read(lx, ly, rect.w, rect.h), m.clone(), s.timings.clone(), s.painted.clone())
+        (f.read(lx, ly, rect.w, rect.h), s.timings.clone())
     };
     end_session(&app);
-    flow(&app, json!({ "type": "CONFIRM" }));
-    // Encodage hors du fil principal.
-    let app2 = app.clone();
+    deliver(&app, Mode::Area, rect, pixels, timings);
+    Ok(())
+}
+
+/// Mode fenêtre : capture du rectangle de la fenêtre (cadre visible DWM, sans la bordure invisible),
+/// tel qu'il apparaît sur l'écran figé.
+#[tauri::command]
+pub fn finish_window(app: AppHandle, hwnd: isize, st: State<'_, CaptureState>) -> Result<(), String> {
+    let (pixels, rect, timings) = {
+        let g = st.session.lock().unwrap();
+        let s = g.as_ref().ok_or("aucune capture en cours")?;
+        let w = s.windows.iter().find(|w| w.hwnd == hwnd).ok_or("fenêtre inconnue")?;
+        let rect = screen::clip_to_monitors(Rect { x: w.x, y: w.y, w: w.w, h: w.h }, s.frames.iter().map(|f| &f.mon))
+            .ok_or("fenêtre hors des écrans")?;
+        (compose(&s.frames, rect), rect, s.timings.clone())
+    };
+    end_session(&app);
+    deliver(&app, Mode::Window, rect, pixels, timings);
+    Ok(())
+}
+
+/// Fin du minuteur (0 s ou « Maintenant ») : la carte est masquée, puis l'écran est capturé.
+#[tauri::command]
+pub fn timer_fire(app: AppHandle, st: State<'_, CaptureState>) -> Result<(), String> {
+    let active = {
+        let g = st.session.lock().unwrap();
+        let s = g.as_ref().ok_or("aucune capture en cours")?;
+        if s.mode != Mode::Timer { return Err("pas de minuteur en cours".into()); }
+        s.active
+    };
+    hide_overlays(&app);
+    // Laisse le compositeur retirer la carte de l'écran avant la copie.
+    let a = app.clone();
     std::thread::spawn(move || {
-        let png = screen::png(rect.w as u32, rect.h as u32, &pixels);
-        test_hook(&app2, "capture.png", &png);
-        test_hook(&app2, "result.json", &json!({
-            "rect": rect, "monitor": mon, "monitors": screen::monitors(), "timings": timings, "overlays": painted,
-        }));
-        *app2.state::<CaptureState>().last.lock().unwrap() = Some(Capture { png, rect, at: SystemTime::now() });
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        let b = a.clone();
+        let _ = a.run_on_main_thread(move || {
+            let mons = screen::monitors();
+            let Some(m) = mons.get(active).cloned() else { cancel_capture(b); return };
+            let f = Frame::grab(&m);
+            let px = f.read(0, 0, m.w, m.h);
+            let timings = end_session(&b).map(|s| s.timings).unwrap_or_default();
+            deliver(&b, Mode::Timer, Rect { x: m.x, y: m.y, w: m.w, h: m.h }, px, timings);
+        });
     });
     Ok(())
 }
