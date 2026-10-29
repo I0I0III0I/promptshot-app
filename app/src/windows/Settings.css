@@ -1,0 +1,11 @@
+.settings-window { display: flex; flex-direction: column; height: 100vh; background: var(--s1); color: var(--tx); }
+.settings-layout { display: flex; flex: 1; min-height: 0; }
+.settings-nav { display: flex; flex-direction: column; flex: none; width: calc(var(--ps-s-16) * 3 + var(--ps-s-5)); padding: var(--ps-s-3); gap: var(--ps-s-1); background: var(--s1); }
+.settings-nav > :last-child { margin-top: auto; }
+.settings-nav > button { justify-content: flex-start; }
+.settings-content { flex: 1; min-width: 0; overflow: auto; padding: var(--ps-s-6) var(--ps-s-10); background: var(--s1); }
+.settings-content > .t-sm { margin-top: var(--ps-s-1); margin-bottom: var(--ps-s-5); }
+.settings-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.settings-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--ps-s-2); padding-top: var(--ps-s-6); }
+.settings-actions > :first-child { margin-right: auto; }
+.settings-window .t-trunc { display: block; }
