@@ -12,7 +12,7 @@ import editor_harness as E
 def main():
     label = sys.argv[1] if len(sys.argv) > 1 else 'shapes'
     tool = sys.argv[2] if len(sys.argv) > 2 else 'rectFill'
-    key = {'rectFill': 0x46, 'ellipse': 0x45, 'line': 0x4C, 'arrow': 0x41}[tool]
+    key = {'rectFill': 0x46, 'ellipse': 0x45, 'line': 0x4C, 'arrow': 0x41, 'text': 0x54}[tool]
     out = H.OUT / label
     out.mkdir(parents=True, exist_ok=True)
     Q.settings()
@@ -68,6 +68,8 @@ def main():
         elif tool in ('line', 'arrow'):
             # Axe du segment diagonal au milieu, loin des poignées.
             check('segment visible au centre',max(abs(a-b) for a,b in zip(pixel(1300,1050),red))<25,pixel=pixel(1300,1050))
+        elif tool=='text':
+            check('texte modèle initial',len(anns)==1 and anns[0].get('text')=='Texte')
         else:
             check('sommet ellipse rouge',max(abs(a-b) for a,b in zip(pixel(1300,700),red))<25,pixel=pixel(1300,700))
             check('centre non rempli',pixel(1300,1050)!=red,pixel=pixel(1300,1050))
@@ -117,6 +119,38 @@ def main():
                         px=end['x']+sign*dx/length*10-dy/length*3
                         py=end['y']+sign*dy/length*10+dx/length*3
                         check('tête double '+str(sign),max(abs(v-w) for v,w in zip(pixel(px,py),red))<50,pixel=pixel(px,py))
+        if tool=='text':
+            Q.click(E.to_screen(e,900,800),pump)
+            e=E.ed(pump)
+            for style in ('plain','filled','outlined','shadow','banner','speech','mono'):
+                control=next((c for c in e['page'].get('controls',[]) if c['label']==style),None)
+                check('contrôle texte '+style,control is not None)
+                if control is None:continue
+                rx,ry,rw,rh=control['rect']
+                Q.click((round(e['client'][0]+(rx+rw/2)*e['scale']),round(e['client'][1]+(ry+rh/2)*e['scale'])),pump)
+                e=E.ed(pump)
+                a=e['page']['annotations'][0]
+                check('style texte '+style,a.get('style')==style)
+                sx,sy=E.to_screen(e,a['x']+10,a['y']+10)
+                tx,ty=E.to_screen(e,a['x']+350,a['y']+90)
+                patch=ImageGrab.grab(bbox=(sx,sy,tx,ty),all_screens=True).convert('RGB')
+                red_pixels=sum(1 for p in patch.getdata() if max(abs(v-w) for v,w in zip(p,red))<25)
+                check('rendu texte visible '+style,red_pixels>10,red_pixels=red_pixels)
+                patch.save(out/('text_'+style+'.png'))
+            fields=[c for c in e['page']['controls'] if not c['label']]
+            check('champ contenu disponible',len(fields)>=1)
+            if fields:
+                rx,ry,rw,rh=fields[0]['rect']
+                Q.click((round(e['client'][0]+(rx+rw/2)*e['scale']),round(e['client'][1]+(ry+rh/2)*e['scale'])),pump)
+                H.keys(0x11,0x41)
+                import ctypes
+                for char in 'Validation V1':
+                    arr=(H.KINPUT*2)(H.KINPUT(type=1,ki=H.KEYBDINPUT(0,ord(char),4,0,None)),H.KINPUT(type=1,ki=H.KEYBDINPUT(0,ord(char),6,0,None)))
+                    assert H.u32.SendInput(2,arr,ctypes.sizeof(H.KINPUT))==2
+                    pump(.05)
+                H.keys(0x09);pump(.3)
+                e=E.ed(pump)
+                check('contenu texte éditable',e['page']['annotations'][0]['text']=='Validation V1',text=e['page']['annotations'][0]['text'])
         E.close_editors(pump)
     finally:
         mires.close()

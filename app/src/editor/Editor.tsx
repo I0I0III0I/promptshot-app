@@ -9,7 +9,8 @@ import { addAnnotation, createDocument, removeAnnotation, updateAnnotation } fro
 import { canRedo, canUndo, createHistory, push, redo, undo, type History } from './model/history';
 import { receiveAssignment } from './assignment';
 import { arrowGeometry } from './arrowGeometry';
-import { IDENTITY, type ArrowStyle, type ArrowAnnotation, type LineAnnotation, type Annotation, type BoxAnnotation, type EditorDocument, type HexColor } from './model/types';
+import { drawText } from './textDrawing';
+import { TEXT_STYLES, IDENTITY, type TextAnnotation, type TextStyle, type ArrowStyle, type ArrowAnnotation, type LineAnnotation, type Annotation, type BoxAnnotation, type EditorDocument, type HexColor } from './model/types';
 import { AVAILABLE, TOOLS, annotationIcon, annotationName, toolByKey, type ToolId } from './tools';
 import { decompose, fitZoom, nextZoom, rectFrom, translate } from './view';
 import './editor.css';
@@ -59,8 +60,9 @@ export function Editor({ id }: { id: number }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number | null>(null);
   const [view, setView] = useState({ w: 0, h: 0 });
-  const [draft, setDraft] = useState<BoxAnnotation | LineAnnotation | ArrowAnnotation | null>(null);
+  const [draft, setDraft] = useState<BoxAnnotation | LineAnnotation | ArrowAnnotation | TextAnnotation | null>(null);
   const [arrowStyle, setArrowStyle] = useState<ArrowStyle>('standard');
+  const [textStyle, setTextStyle] = useState<TextStyle>('plain');
   const main = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const tr = useRef<Konva.Transformer>(null);
@@ -159,7 +161,7 @@ export function Editor({ id }: { id: number }) {
     if (!doc || !AVAILABLE.has(tool)) return;
     start.current = toDoc(stage);
   };
-  const box = (stage: Konva.Stage): BoxAnnotation | LineAnnotation | ArrowAnnotation => {
+  const box = (stage: Konva.Stage): BoxAnnotation | LineAnnotation | ArrowAnnotation | TextAnnotation => {
     const p = toDoc(stage);
     if (tool === 'arrow') {
       const s = start.current!;
@@ -172,6 +174,8 @@ export function Editor({ id }: { id: number }) {
       start: { ...start.current! }, end: p,
     };
     const r = rectFrom(start.current!.x, start.current!.y, p.x, p.y);
+    if (tool === 'text') return { id: 'draft', type: 'text', transform: IDENTITY, color, thickness: 4, opacity: 1,
+      ...r, text: 'Texte', style: textStyle, fontSize: 48, fontFamily: 'Geist Variable', align: 'left' };
     return { id: 'draft', type: tool === 'rectFill' ? 'rectFill' : tool === 'ellipse' ? 'ellipse' : 'rect', transform: IDENTITY, color, thickness: 4, opacity: 1, ...r };
   };
   const onMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
@@ -237,6 +241,16 @@ export function Editor({ id }: { id: number }) {
   const title = info ? `PromptShot ${new Date(info.at).toLocaleString('fr-FR')}` : 'PromptShot';
 
   const renderAnn = (a: Annotation, isDraft = false) => {
+    if (a.type === 'text') return <KShape key={a.id} {...decompose(a.transform)} x={a.transform[4] + a.x} y={a.transform[5] + a.y}
+      width={a.w} height={a.h} ref={(n) => { if (n && !isDraft) nodes.current.set(a.id, n); }}
+      annId={isDraft ? undefined : a.id} draggable={!isDraft} listening={!isDraft}
+      fill={a.color} onDragStart={onDragStart}
+      onDragEnd={(e) => { dragging.current = false; const n = e.target; n.x(n.x() - a.x); n.y(n.y() - a.y); onDragEnd(a, n); }}
+      onTransformEnd={(e) => { const n = e.target; n.x(n.x() - a.x); n.y(n.y() - a.y); onTransformEnd(a, n); }}
+      hitFunc={(ctx, shape) => { ctx.beginPath(); ctx.rect(0, 0, a.w, a.h); ctx.fillStrokeShape(shape); }}
+      sceneFunc={(ctx) => drawText(ctx._context, { ...a, x: 0, y: 0 }, {
+        light: cssVar(root.current, '--ps-white'), dark: cssVar(root.current, '--ps-black'),
+      })} />;
     if (a.type === 'line' || a.type === 'arrow') return <KShape key={a.id} {...decompose(a.transform)}
       ref={(n) => { if (n && !isDraft) nodes.current.set(a.id, n); }}
       annId={isDraft ? undefined : a.id} fill={a.color} stroke={a.color} strokeWidth={a.type === 'arrow' ? arrowGeometry(a).strokeWidth : a.thickness} opacity={a.opacity}
@@ -338,6 +352,21 @@ export function Editor({ id }: { id: number }) {
               }} />
               <Input type="number" label="Courbure Y" value={sel.control.y} onChange={(e) => {
                 const y = Number(e.target.value); if (doc && Number.isFinite(y)) commit(updateAnnotation(doc, sel.id, { ...sel, control: { ...sel.control, y } }));
+              }} />
+            </>}
+          </PanelSection>}
+          {tool === 'text' && <PanelSection title="Texte">
+            <Segmented<TextStyle> ariaLabel="Style de texte" value={sel?.type === 'text' ? sel.style : textStyle}
+              options={TEXT_STYLES.map((style, i) => ({ value: style, label: String(i + 1), ariaLabel: style }))}
+              onChange={(style) => {
+                setTextStyle(style);
+                if (doc && sel?.type === 'text') commit(updateAnnotation(doc, sel.id, { ...sel, style }));
+              }} />
+            {sel?.type === 'text' && <>
+              <Input label="Contenu" value={sel.text} onChange={(e) => { if (doc) commit(updateAnnotation(doc, sel.id, { ...sel, text: e.target.value })); }} />
+              <Input label="Taille du texte" type="number" min={1} max={500} value={sel.fontSize} onChange={(e) => {
+                const fontSize = Number(e.target.value);
+                if (doc && fontSize >= 1 && fontSize <= 500) commit(updateAnnotation(doc, sel.id, { ...sel, fontSize }));
               }} />
             </>}
           </PanelSection>}

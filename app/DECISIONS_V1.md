@@ -33,6 +33,15 @@
 
 ## Contrôle en cours — étape 7
 
+### Mise à jour : texte et fiabilité intégrés
+
+- Snapshot Rust intégré (`d347dbc`), 7 tests Rust repassés dans le dépôt principal. Chaque éditeur conserve PNG, vignette et infos par propriétaire ; la limite des captures restaurables reste cinq. Le scénario d'éviction est couvert par tests Rust, pas encore par un stress natif multi-fenêtres.
+- Outil Texte raccordé : rectangle tracé, contenu éditable, taille et sept styles. Contrôles réutilisés : Input et Segmented du DS. Noms techniques des styles conservés via les libellés accessibles ; boutons numérotés 1 à 7. À valider par I0I0III0I ; saisie multiligne via l'interface pas encore fournie.
+- Banc texte S21 : 27/27 (création, historique, sept styles sélectionnés avec rendu raster visible, contenu remplacé par « Validation V1 »). Les silhouettes complètes et la fidélité typographique ne sont pas validées par ce simple contrôle de présence de pixels.
+- Le build natif incluant les deux correctifs de fiabilité réussit. Banc éditeur E15 : 13/13 ; cinq ouvertures 296,4 / 222,4 / 230,8 / 223,5 / 219,1 ms ; p95 déplacement 17 ms. Le dépassement E14 reste conservé et sa cause n'est pas attribuée aux correctifs.
+- Capture A9 : 9/10, échec de comparaison d'une zone d'interface système sur le grand cas du portable, zéro différence sur les pixels de mire. Rapport conservé. Nouvelle passe A10 : 10/10, délai écran figé maximal 177,3 ms ; mémoire au repos 135,7 Mo. Configuration toujours deux écrans à 150 %, portable sous le principal.
+- Suite intégrée : 181 tests Vitest et 13 cas appFlow réussis. Étape 7 encore incomplète : compteur, crayon, surligneur, spotlight, flou, pixelisation et recadrage à raccorder.
+
 ### Fiabilité de l'affectation de capture à l'éditeur
 
 - Course reproduite de façon déterministe après extraction de la logique existante : le snapshot était demandé avant que `listen` soit effectivement inscrit. Quatre tests de régression rouges avant correction, verts après.
