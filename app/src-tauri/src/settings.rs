@@ -124,6 +124,10 @@ fn save(path: &Path, settings: &Settings) -> Result<(), String> {
     fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 fn path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    // Bancs de test : réglages isolés, jamais ceux de l'utilisateur.
+    if let Ok(dir) = std::env::var("PROMPTSHOT_CONFIG_DIR") {
+        return Ok(std::path::PathBuf::from(dir).join("settings.json"));
+    }
     Ok(app
         .path()
         .app_config_dir()

@@ -12,6 +12,8 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         &MenuItem::with_id(app, "screen", "Plein écran", true, None::<&str>)?,
         &MenuItem::with_id(app, "timer", "Plein écran avec minuteur", true, None::<&str>)?,
         &PredefinedMenuItem::separator(app)?,
+        &MenuItem::with_id(app, "restore", "Restaurer la dernière capture", true, None::<&str>)?,
+        &PredefinedMenuItem::separator(app)?,
         &MenuItem::with_id(app, "quit", "Quitter PromptShot", true, None::<&str>)?,
     ])?;
     TrayIconBuilder::with_id("main")
@@ -25,6 +27,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             "window" => crate::capture::trigger(app, crate::capture::Mode::Window, 200),
             "screen" => crate::capture::trigger(app, crate::capture::Mode::Screen, 200),
             "timer" => crate::capture::trigger(app, crate::capture::Mode::Timer, 200),
+            "restore" => crate::quick::restore(app),
             "quit" => app.exit(0),
             _ => {}
         })

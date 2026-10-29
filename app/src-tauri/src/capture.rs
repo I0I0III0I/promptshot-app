@@ -2,7 +2,7 @@
 use crate::{flow, frozen, screen::{self, Frame, Monitor}};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::{collections::BTreeMap, sync::Mutex, time::{Instant, SystemTime}};
+use std::{collections::BTreeMap, sync::Mutex, time::Instant};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 #[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq)]
@@ -22,8 +22,6 @@ impl Mode {
 /// Durée du minuteur (design system : TIMER_SECONDS = 3).
 pub const TIMER_SECONDS: u32 = 3;
 
-/// Dernière capture, en mémoire (le Quick Access Overlay s'en servira à l'étape 5).
-pub struct Capture { pub png: Vec<u8>, pub rect: Rect, pub at: SystemTime }
 
 struct Session {
     frames: Vec<Frame>,
@@ -44,7 +42,6 @@ pub struct CaptureState {
     session: Mutex<Option<Session>>,
     /// Écrans pour lesquels les overlays ont été préparés.
     overlays: Mutex<Vec<Monitor>>,
-    pub last: Mutex<Option<Capture>>,
 }
 
 /// Trace de diagnostic (seulement si PROMPTSHOT_TEST_OUT est défini).
@@ -59,7 +56,7 @@ pub fn trace(msg: &str) {
 
 /// Mémoire des overlays cachés (cahier des charges §4 : < 150 Mo au repos). WebView2 réduit sa
 /// mémoire en niveau « bas » (pages et caches déchargés) ; on repasse en « normal » avant d'afficher.
-fn webview_memory(w: &tauri::WebviewWindow, low: bool) {
+pub(crate) fn webview_memory(w: &tauri::WebviewWindow, low: bool) {
     let _ = w.with_webview(move |wv| unsafe {
         use webview2_com::Microsoft::Web::WebView2::Win32::*;
         use windows_core::Interface;
@@ -302,8 +299,9 @@ fn deliver(app: &AppHandle, mode: Mode, rect: Rect, pixels: Vec<u8>, timings: BT
         test_hook(&app2, "result.json", &json!({
             "mode": mode, "rect": rect, "monitors": screen::monitors(), "timings": timings,
         }));
-        *app2.state::<CaptureState>().last.lock().unwrap() = Some(Capture { png, rect, at: SystemTime::now() });
         let _ = app2.emit("capture-done", json!({ "mode": mode, "rect": rect }));
+        let a = app2.clone();
+        let _ = app2.run_on_main_thread(move || crate::quick::push(&a, mode, rect, &pixels, png));
     });
 }
 
@@ -372,6 +370,15 @@ pub fn timer_fire(app: AppHandle, st: State<'_, CaptureState>) -> Result<(), Str
 #[tauri::command]
 pub fn cancel_capture(app: AppHandle) {
     if end_session(&app).is_some() { flow(&app, json!({ "type": "CANCEL" })); }
+}
+
+pub fn test_hook_pub(name: &str, data: &serde_json::Value) {
+    if let Ok(dir) = std::env::var("PROMPTSHOT_TEST_OUT") {
+        let p = std::path::Path::new(&dir);
+        let _ = std::fs::create_dir_all(p);
+        let tmp = p.join(format!("{name}.tmp"));
+        if std::fs::write(&tmp, serde_json::to_vec_pretty(data).unwrap()).is_ok() { let _ = std::fs::rename(&tmp, p.join(name)); }
+    }
 }
 
 /// Sorties de test, actives seulement si la variable PROMPTSHOT_TEST_OUT désigne un dossier.

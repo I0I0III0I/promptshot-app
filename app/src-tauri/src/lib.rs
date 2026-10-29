@@ -1,5 +1,6 @@
 //! PromptShot : socle de l'application (zone de notification, raccourci global, navigation).
 mod capture;
+mod quick;
 mod frozen;
 mod screen;
 mod settings;
@@ -27,9 +28,19 @@ pub fn default_shortcut() -> Shortcut {
 pub fn run() {
     tauri::Builder::default()
         .manage(capture::CaptureState::default())
+        .manage(quick::QuickState::default())
+        // Vignettes de la pile d'accès rapide : http://quick.localhost/<id>
+        .register_uri_scheme_protocol("quick", |ctx, req| {
+            match quick::thumb(ctx.app_handle(), req.uri().path()) {
+                Some(png) => tauri::http::Response::builder().header("Content-Type", "image/png").body(png).unwrap(),
+                None => tauri::http::Response::builder().status(404).body(Vec::new()).unwrap(),
+            }
+        })
         // 2e lancement : « promptshot.exe --capture <area|window|screen|timer> » déclenche ce mode
         // (sert aux bancs de test) ; sans argument, capture de zone.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // « --restore » ramène la dernière capture fermée (comme le menu de notification).
+            if args.iter().any(|a| a == "--restore") { quick::restore(app); return; }
             let mode = args.iter().position(|a| a == "--capture")
                 .and_then(|i| args.get(i + 1)).and_then(|m| capture::Mode::parse(m)).unwrap_or(capture::Mode::Area);
             capture::trigger(app, mode, 0);
@@ -53,6 +64,14 @@ pub fn run() {
             capture::timer_fire,
             capture::magnifier,
             capture::cancel_capture,
+            quick::quick_list,
+            quick::quick_copy,
+            quick::quick_save,
+            quick::quick_close,
+            quick::quick_restore,
+            quick::quick_drag,
+            quick::quick_annotate,
+            quick::quick_layout,
         ])
         .setup(|app| {
             capture::trace("setup: début");
@@ -63,6 +82,7 @@ pub fn run() {
             }
             capture::trace("setup: tray + raccourci ok");
             capture::prepare_overlays(app.handle(), &screen::monitors())?;
+            quick::prepare(app.handle())?;
             capture::trace("setup: fin");
             Ok(())
         })

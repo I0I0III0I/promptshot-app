@@ -1,5 +1,5 @@
 /** Chaque fenêtre Tauri charge index.html avec ?w=<rôle> ; le rôle choisit l'écran à monter. */
-export type Route = { kind: 'hub' } | { kind: 'overlay'; index: number };
+export type Route = { kind: 'hub' } | { kind: 'overlay'; index: number } | { kind: 'quick' };
 
 export function routeOf(search: string): Route {
   const q = new URLSearchParams(search);
@@ -9,6 +9,7 @@ export function routeOf(search: string): Route {
       const index = raw === null || raw === '' ? NaN : Number(raw);
       return Number.isInteger(index) && index >= 0 ? { kind: 'overlay', index } : { kind: 'hub' };
     }
+    case 'quick': return { kind: 'quick' };
     default: return { kind: 'hub' };
   }
 }

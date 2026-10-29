@@ -15,3 +15,11 @@
 | 11 | 7/11 | Flou : rayon minimal 12 px physiques, avec réduction destructive avant flou ; pixelisation par moyenne de bloc | Irréversibilité testée ; l'illisibilité de très grandes lettres ne peut pas être garantie | À valider |
 | 12 | 9 | Combinaison d'images sur fond transparent ; redimensionnement par moyenne des aires | Pas de couleur de fond imposée par le cahier des charges | À valider |
 | 13 | 12 | Réglages V1 : voir `app/DECISIONS_REGLAGES.md` (onglets V2/V3 masqués) | Liste à valider par I0I0III0I (test de sortie de l'étape 12) | À valider |
+| 14 | 5 | Pile d'accès rapide : 3 cartes au plus, la plus récente en bas ; les 5 dernières captures fermées restent restaurables (menu de notification « Restaurer la dernière capture ») | Design : pile de 3 cartes ; « Restaurer un overlay récemment fermé » de la checklist | À valider |
+| 15 | 5 | Tailles de carte : petite 224 px, moyenne 272 px (design), grande 336 px | Le design ne donne que la taille moyenne | À valider |
+| 16 | 5 | Fermeture auto suspendue au survol et pendant l'affichage des infos ; barre de progression sur la carte la plus récente seulement | Comme le design (barre « Fermeture automatique dans 6 s ») | À valider |
+| 17 | 5 | Glisser-déposer : la capture est déposée comme fichier PNG (le fichier enregistré s'il existe, sinon un fichier temporaire) | Forme acceptée par la plupart des applications ; vérifié vers l'Explorateur, Chrome et Edge | À valider |
+| 18 | 5 | Paint (Windows 11) n'accepte pas ce dépôt dans le test automatisé ; remplacé par Chrome comme 3e application | Test de sortie : « glisser vers 3 applications » | À vérifier à la main |
+| 19 | 5 | La pile est exclue des captures d'écran (elle n'apparaît ni dans l'écran figé ni dans les captures suivantes) | Une capture ne doit pas contenir l'interface de PromptShot | À valider |
+| 20 | 5 | Les boutons « Épingler » et « Copier le texte » (OCR) du design sont omis en V1 | Captures épinglées : V3 ; OCR : V2 | À valider |
+| 21 | 5 | Nom de fichier : « PromptShot AAAA-MM-JJ à HH.MM.SS.png » (heure locale), suffixe (2), (3)… si déjà pris | Pas de format imposé par le cahier des charges | À valider |

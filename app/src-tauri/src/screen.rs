@@ -208,6 +208,33 @@ pub fn clip_to_monitors<'a>(r: crate::capture::Rect, mons: impl Iterator<Item = 
     (x1 > x0).then(|| crate::capture::Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
 }
 
+/// Exclut une fenêtre de toutes les copies d'écran (Windows 10 2004+) : la pile d'accès rapide
+/// n'apparaît ni dans l'écran figé ni dans les captures suivantes.
+pub fn exclude_from_capture(hwnd: HWND) {
+    unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) };
+}
+
+/// Zone de travail (écran sans la barre des tâches) : gauche, haut, droite, bas en pixels physiques.
+pub fn work_area(m: &Monitor) -> (i32, i32, i32, i32) {
+    unsafe {
+        let pt = POINT { x: m.x + m.w / 2, y: m.y + m.h / 2 };
+        let hm = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(hm, &mut mi) != 0 {
+            let r = mi.rcWork;
+            return (r.left, r.top, r.right, r.bottom);
+        }
+    }
+    (m.x, m.y, m.x + m.w, m.y + m.h)
+}
+
+/// Place une fenêtre au-dessus de tout, sans l'activer.
+pub fn place_rect(hwnd: HWND, x: i32, y: i32, w: i32, h: i32, show: bool) {
+    let flags = SWP_NOACTIVATE | if show { SWP_SHOWWINDOW } else { 0 };
+    unsafe { SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, flags) };
+}
+
 /// BGRA -> PNG RVB.
 pub fn png(w: u32, h: u32, bgra: &[u8]) -> Vec<u8> {
     let mut rgb = Vec::with_capacity((w * h * 3) as usize);

@@ -1,0 +1,16 @@
+/* Quick Access Overlay (écran « Quick Access Overlay » du design). Uniquement des variables du design system. */
+.qa-stack { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; gap: var(--ps-s-3); }
+.qa-card { position: relative; border-radius: var(--ps-r-md); background: var(--s1); box-shadow: var(--sh-3); overflow: hidden; }
+.qa-thumb { position: relative; margin: var(--ps-s-1); border-radius: var(--ps-r-sm); overflow: hidden; background: var(--s2); cursor: grab; }
+.qa-thumb > img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; user-select: none; }
+.qa-hover { position: absolute; inset: 0; opacity: 0; transition: opacity var(--ps-d-2) var(--ps-ease-out); }
+.qa-hover > .qa-scrim { position: absolute; inset: 0; background: var(--scrim); pointer-events: none; }
+.qa-card:hover .qa-hover, .qa-card:focus-within .qa-hover { opacity: 1; }
+.qa-tl { position: absolute; left: var(--ps-s-1); top: var(--ps-s-1); }
+.qa-tr { position: absolute; right: var(--ps-s-1); top: var(--ps-s-1); display: flex; gap: var(--ps-s-1); }
+.qa-bl { position: absolute; left: var(--ps-s-4); bottom: var(--ps-s-4); }
+.qa-hover .ps-iconbtn { background: var(--s2); color: var(--tx); }
+.qa-meta { display: flex; align-items: center; gap: var(--ps-s-2); height: var(--ps-s-8); padding: 0 var(--ps-s-2) 0 var(--ps-s-3); }
+.qa-meta .t-mono { font-size: var(--ps-fs-cap); flex: 1; }
+.qa-info { padding: 0 var(--ps-s-3) var(--ps-s-2); display: flex; flex-direction: column; gap: var(--ps-s-1); }
+.qa-progress { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--sel); }
