@@ -7,6 +7,7 @@ import type Konva from 'konva';
 import { Divider, FloatingBar, Icon, IconButton, Input, Segmented, Kbd, PanelSection, TitleBar, Tip } from '../ds/components';
 import { addAnnotation, createDocument, removeAnnotation, updateAnnotation } from './model/ops';
 import { canRedo, canUndo, createHistory, push, redo, undo, type History } from './model/history';
+import { receiveAssignment } from './assignment';
 import { arrowGeometry } from './arrowGeometry';
 import { IDENTITY, type ArrowStyle, type ArrowAnnotation, type LineAnnotation, type Annotation, type BoxAnnotation, type EditorDocument, type HexColor } from './model/types';
 import { AVAILABLE, TOOLS, annotationIcon, annotationName, toolByKey, type ToolId } from './tools';
@@ -40,9 +41,12 @@ const newId = () => `a${Date.now().toString(36)}${(seq++).toString(36)}`;
 export function EditorWindow() {
   const [id, setId] = useState<number | null>(null);
   useEffect(() => {
-    const un = listen<number>('editor-load', (e) => setId((cur) => cur ?? e.payload));
-    invoke<number | null>('editor_pending').then((p) => { if (p) setId((cur) => cur ?? p); });
-    return () => { un.then((f) => f()); };
+    return receiveAssignment(
+      (receive) => listen<number>('editor-load', (e) => receive(e.payload)),
+      () => invoke<number | null>('editor_pending'),
+      (id) => setId((cur) => cur ?? id),
+      (error) => console.error('Affectation éditeur impossible', error),
+    );
   }, []);
   return id ? <Editor id={id} /> : null;
 }

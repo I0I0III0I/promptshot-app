@@ -33,6 +33,14 @@
 
 ## Contrôle en cours — étape 7
 
+### Fiabilité de l'affectation de capture à l'éditeur
+
+- Course reproduite de façon déterministe après extraction de la logique existante : le snapshot était demandé avant que `listen` soit effectivement inscrit. Quatre tests de régression rouges avant correction, verts après.
+- L'abonnement est maintenant attendu avant de relire l'affectation ; le démontage nettoie l'écoute et ignore les réponses tardives. Les erreurs d'abonnement sont remontées.
+- Suite intégrée : 181 tests Vitest et 13 cas appFlow réussis ; build TypeScript/Vite réussi.
+- Reconstruction Tauri pour le contrôle natif de ce correctif interrompue par le délai de 300 s pendant des compilations Rust concurrentes. Aucun succès natif ni gain de latence attribué à ce correctif à ce stade. La reconstruction et le banc S17 restent à exécuter.
+- Une seconde correction est déléguée dans un worktree isolé : conserver l'image et les infos tant que leur éditeur est ouvert, sans dépendre des cinq captures restaurables. Non encore intégrée.
+
 - Modules des agents intégrés sur `v1` : géométrie des quatre flèches (`a5b18be`, 19 tests ciblés) et rendu Canvas des sept textes (`4c51cf7`, 21 tests ciblés). Le module texte n'est pas encore raccordé à l'interface : il n'est pas une fonctionnalité livrée.
 - Ligne et flèches raccordées à l'éditeur. Style choisi avec le composant Segmented existant ; courbure réglable par les deux coordonnées de contrôle, avec les champs Input existants. Aucun nouveau composant du design system. Ce mode de réglage est à valider par I0I0III0I.
 - Banc natif ligne S11 : 4/4. Banc natif flèches S16 : 15/15 (tracé, annuler/rétablir, changements de styles simple/courbe/double/fine, pixel sur la courbe, triangles des deux têtes, modification du point de contrôle). L'épaisseur fine est contrôlée dans les tests de géométrie ; sa finesse raster n'est pas mesurée par le banc natif.
