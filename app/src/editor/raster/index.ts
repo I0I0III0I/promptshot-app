@@ -38,6 +38,29 @@ export function flipH(img: RasterImage): RasterImage {
 export function flipV(img: RasterImage): RasterImage {
   return remap(img, img.width, img.height, (x, y) => [x, img.height - 1 - y]);
 }
+function clipped(img: RasterImage, rect: Rect): Rect {
+  validate(img);
+  integer(rect.x, -Number.MAX_SAFE_INTEGER, 'x'); integer(rect.y, -Number.MAX_SAFE_INTEGER, 'y');
+  integer(rect.width, 0, 'rect.width'); integer(rect.height, 0, 'rect.height');
+  const x = Math.max(0, Math.min(img.width, rect.x)), y = Math.max(0, Math.min(img.height, rect.y));
+  return { x, y, width: Math.max(0, Math.min(img.width, rect.x + rect.width) - x), height: Math.max(0, Math.min(img.height, rect.y + rect.height) - y) };
+}
+/** Each clipped block becomes its rounded RGBA arithmetic mean; no source detail is retained. */
+export function pixelate(img: RasterImage, rect: Rect, blockSize: number): RasterImage {
+  integer(blockSize, 2, 'blockSize');
+  const roi = clipped(img, rect), out = copy(img);
+  for (let by = roi.y; by < roi.y + roi.height; by += blockSize) for (let bx = roi.x; bx < roi.x + roi.width; bx += blockSize) {
+    const right = Math.min(bx + blockSize, roi.x + roi.width), bottom = Math.min(by + blockSize, roi.y + roi.height);
+    const sums = [0, 0, 0, 0], count = (right - bx) * (bottom - by);
+    for (let y = by; y < bottom; y++) for (let x = bx; x < right; x++) {
+      const i = (y * img.width + x) * 4;
+      for (let c = 0; c < 4; c++) sums[c] += img.data[i + c];
+    }
+    const mean = sums.map(sum => Math.round(sum / count));
+    for (let y = by; y < bottom; y++) for (let x = bx; x < right; x++) out.data.set(mean, (y * img.width + x) * 4);
+  }
+  return out;
+}
 /** Area-coverage resampling, including enlargement; premultiplied alpha avoids color halos. */
 export function resize(img: RasterImage, width: number, height: number): RasterImage {
   validate(img);
