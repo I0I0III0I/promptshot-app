@@ -98,6 +98,7 @@ pub fn push(app: &AppHandle, mode: Mode, rect: Rect, bgra: &[u8], png: Vec<u8>) 
         }
     }
     changed(app);
+    crate::editor::prewarm(app);
 }
 
 fn remember_closed(st: &QuickState, it: Item) {
@@ -108,7 +109,7 @@ fn remember_closed(st: &QuickState, it: Item) {
 
 fn changed(app: &AppHandle) {
     let list = list(app);
-    if list.is_empty() { hide(app); }
+    if list.is_empty() { hide(app); crate::editor::release_pool(app); }
     let _ = app.emit_to(LABEL, "quick-changed", &list);
 }
 
@@ -130,10 +131,25 @@ fn with_item<T>(st: &QuickState, id: u64, f: impl FnOnce(&mut Item) -> T) -> Res
     Ok(f(it))
 }
 
-/// Vignettes servies par le protocole « quick » : http://quick.localhost/<id>.
+/// Images servies par le protocole « quick » : http://quick.localhost/<id> (vignette),
+/// http://quick.localhost/<id>/full (PNG d'origine, pour l'éditeur). Les captures fermées restent lisibles.
 pub fn thumb(app: &AppHandle, path: &str) -> Option<Vec<u8>> {
-    let id: u64 = path.trim_start_matches('/').split(['/', '?']).next()?.parse().ok()?;
-    app.state::<QuickState>().items.lock().unwrap().iter().find(|i| i.id == id).map(|i| i.thumb.clone())
+    let mut parts = path.trim_start_matches('/').split(['/', '?']);
+    let id: u64 = parts.next()?.parse().ok()?;
+    let full = parts.next() == Some("full");
+    let st = app.state::<QuickState>();
+    let pick = |i: &Item| if full { i.png.clone() } else { i.thumb.clone() };
+    if let Some(v) = st.items.lock().unwrap().iter().find(|i| i.id == id).map(pick) { return Some(v); }
+    let r = st.closed.lock().unwrap().iter().find(|i| i.id == id).map(pick);
+    r
+}
+
+/// Dimensions et date d'une capture (ouverte ou fermée), pour l'éditeur.
+#[tauri::command]
+pub fn quick_info(id: u64, st: State<'_, QuickState>) -> Option<ItemInfo> {
+    if let Some(i) = st.items.lock().unwrap().iter().find(|i| i.id == id) { return Some(i.info()); }
+    let r = st.closed.lock().unwrap().iter().find(|i| i.id == id).map(Item::info);
+    r
 }
 
 #[tauri::command]
@@ -225,6 +241,11 @@ pub fn restore(app: &AppHandle) {
 #[tauri::command]
 pub fn quick_restore(app: AppHandle) { restore(&app); }
 
+pub fn annotate_last(app: &AppHandle) {
+    let id = app.state::<QuickState>().items.lock().unwrap().last().map(|i| i.id);
+    if let Some(id) = id { let _ = quick_annotate(app.clone(), id); }
+}
+
 /// Glisser-déposer vers une autre application : un vrai fichier PNG (dossier temporaire, ou le fichier
 /// déjà enregistré), avec la vignette comme image de glisser. Appelé pendant que le bouton est enfoncé.
 #[tauri::command]
@@ -252,11 +273,15 @@ pub fn quick_drag(app: AppHandle, id: u64, st: State<'_, QuickState>) -> Result<
     }).map_err(|e| e.to_string())
 }
 
-/// Annoter : ouvre l'éditeur (étape 6).
+/// Annoter : ouvre l'éditeur sur cette capture ; la carte quitte la pile (elle reste restaurable).
 #[tauri::command]
-pub fn quick_annotate(app: AppHandle, id: u64) {
+pub fn quick_annotate(app: AppHandle, id: u64) -> Result<(), String> {
     crate::flow(&app, json!({ "type": "OPEN", "scene": "editor" }));
-    let _ = app.emit("editor-open", id);
+    crate::editor::open(&app, id)?;
+    let st = app.state::<QuickState>();
+    let it = { let mut items = st.items.lock().unwrap(); items.iter().position(|i| i.id == id).map(|k| items.remove(k)) };
+    if let Some(it) = it { remember_closed(&st, it); changed(&app); }
+    Ok(())
 }
 
 /// La page mesure sa pile (px CSS) ; la fenêtre est placée dans le coin choisi de la zone de travail de

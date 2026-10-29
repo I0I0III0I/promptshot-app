@@ -1,0 +1,13 @@
+/* Éditeur (design « Annotate »). Uniquement des variables du design system. */
+.ed-root { display: flex; flex-direction: column; height: 100vh; background: var(--bg); color: var(--tx); overflow: hidden; }
+.ed-body { flex: 1; display: flex; min-height: 0; }
+.ed-main { position: relative; flex: 1; min-width: 0; background: var(--grad-app); overflow: hidden; }
+.ed-toolbar { position: absolute; left: 50%; top: var(--ps-s-4); transform: translateX(-50%); z-index: 3; }
+.ed-tip { position: absolute; left: 50%; top: calc(var(--ps-s-4) + var(--ps-bar) + var(--ps-s-2)); transform: translateX(-50%); z-index: 3; pointer-events: none; }
+.ed-stage { position: absolute; inset: 0; }
+.ed-panel { width: calc(var(--ps-s-16) * 4 + var(--ps-s-6)); flex: none; display: flex; flex-direction: column; overflow: auto; }
+.ed-layer { height: var(--ps-h-sm); cursor: pointer; border: 0; background: transparent; width: 100%; text-align: left; }
+.ed-layer.is-on { background: var(--sel-soft); }
+.ed-status { height: var(--ps-h-sm); flex: none; display: flex; align-items: center; gap: var(--ps-s-3); padding: 0 var(--ps-s-2); background: var(--s1); border-top: 1px solid var(--line); }
+.ed-status .t-mono { font-size: var(--ps-fs-cap); }
+.ed-status .ps-iconbtn { width: var(--ps-h-xs); height: var(--ps-h-xs); }

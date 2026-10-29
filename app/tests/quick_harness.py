@@ -114,7 +114,18 @@ def check_corner(q, mon_name, pos, size_css):
 
 
 # ------------------------------------------------------------------------------------------- glisser
-def find_window(pred, timeout=15):
+def all_windows():
+    out = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def cb(h, _):
+        out.append(h); return True
+    u32.EnumWindows(cb, 0)
+    return out
+
+
+def find_window(pred, timeout=15, exclude=()):
+    """Première fenêtre visible satisfaisant pred(titre, classe), hors `exclude` (fenêtres déjà ouvertes)."""
     t = time.time()
     while time.time() - t < timeout:
         found = []
@@ -125,7 +136,7 @@ def find_window(pred, timeout=15):
                 n = u32.GetWindowTextLengthW(h)
                 b = ctypes.create_unicode_buffer(n + 1); u32.GetWindowTextW(h, b, n + 1)
                 c = ctypes.create_unicode_buffer(256); u32.GetClassNameW(h, c, 256)
-                if pred(b.value, c.value):
+                if h not in exclude and pred(b.value, c.value):
                     found.append(h)
             return True
         u32.EnumWindows(cb, 0)
@@ -156,7 +167,7 @@ def drag_to(src, dst, pump):
 
 
 def drag_tests(q, pump, prim):
-    """Explorateur (copie du fichier), Chrome et Edge (ouvrent l'image), une cible à la fois, en profil invité."""
+    """Explorateur (copie du fichier), Chrome et Edge (ouvrent l'image), une cible à la fois, Chrome en instance isolée (profil temporaire), Edge en session invité : les fenêtres de l'utilisateur ne sont pas touchées."""
     rid = q["items"][-1]["id"]
     thumb = center(q["rects"][f"c{rid}.thumb"])
     tx, ty = prim["x"] + 700, prim["y"] + 120
@@ -167,7 +178,7 @@ def drag_tests(q, pump, prim):
     targets = [
         ("Explorateur", lambda: subprocess.Popen(["explorer.exe", str(DROP)]),
          lambda t, c: c == "CabinetWClass" and "_drop" in t, lambda h: any(DROP.glob("PromptShot*.png"))),
-        ("Chrome", lambda: subprocess.Popen([chrome, "--guest", "--no-first-run", "--new-window", "about:blank"]),
+        ("Chrome", lambda: subprocess.Popen([chrome, f"--user-data-dir={prof}_chrome", "--no-first-run", "--no-default-browser-check", "--new-window", "about:blank"]),
          lambda t, c: c == "Chrome_WidgetWin_1" and "Chrome" in t, lambda h: "PromptShot" in title(h)),
         ("Edge", lambda: subprocess.Popen([edge, "--guest", "--no-first-run", "--new-window", "about:blank"]),
          lambda t, c: c == "Chrome_WidgetWin_1" and "Edge" in t, lambda h: "PromptShot" in title(h)),
@@ -177,8 +188,9 @@ def drag_tests(q, pump, prim):
         w.withdraw()
     pump(0.5)
     for name, launch, match, done in targets:
+        before = set(all_windows())  # une fenêtre Chrome/Edge déjà ouverte par l'utilisateur ne doit pas être prise
         launch()
-        h = find_window(match)
+        h = find_window(match, exclude=before)
         if not h:
             record(f"glisser vers {name}", False, error="fenêtre cible introuvable"); continue
         pump(1.5)
@@ -195,9 +207,9 @@ def drag_tests(q, pump, prim):
             d = json.loads((H.LIVE / "drag.json").read_text(encoding="utf-8"))
         except Exception:
             pass
-        under = u32.WindowFromPoint(wintypes.POINT(tx + 700, ty + 550))
+        under = u32.GetAncestor(u32.WindowFromPoint(wintypes.POINT(tx + 700, ty + 550)), 2)
         record(f"glisser vers {name}", done(h) and d.get("dropped"), drop=d, title=title(h),
-               sous_le_curseur=title(u32.GetAncestor(under, 2)))
+               sous_le_curseur=title(under))
         u32.PostMessageW(h, 0x0010, 0, 0); pump(1.5)   # WM_CLOSE
         dlg = find_window(lambda t, c: c == "#32770" and "Paint" in t, timeout=1)
         if dlg:
@@ -205,7 +217,9 @@ def drag_tests(q, pump, prim):
     for w in MIRES.wins:
         w.deiconify(); w.attributes("-topmost", True)
     pump(0.8)
-    shutil.rmtree(prof, ignore_errors=True)
+    pump(2)
+    for br in ("chrome", "edge"):
+        shutil.rmtree(f"{prof}_{br}", ignore_errors=True)
 
 
 MIRES = None

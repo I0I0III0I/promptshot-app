@@ -1,5 +1,6 @@
 //! PromptShot : socle de l'application (zone de notification, raccourci global, navigation).
 mod capture;
+mod editor;
 mod quick;
 mod frozen;
 mod screen;
@@ -29,10 +30,13 @@ pub fn run() {
     tauri::Builder::default()
         .manage(capture::CaptureState::default())
         .manage(quick::QuickState::default())
+        .manage(editor::EditorState::default())
         // Vignettes de la pile d'accès rapide : http://quick.localhost/<id>
         .register_uri_scheme_protocol("quick", |ctx, req| {
             match quick::thumb(ctx.app_handle(), req.uri().path()) {
-                Some(png) => tauri::http::Response::builder().header("Content-Type", "image/png").body(png).unwrap(),
+                // CORS : l'éditeur dessine l'image dans un canevas qu'il doit pouvoir relire (export).
+                Some(png) => tauri::http::Response::builder().header("Content-Type", "image/png")
+                    .header("Access-Control-Allow-Origin", "*").body(png).unwrap(),
                 None => tauri::http::Response::builder().status(404).body(Vec::new()).unwrap(),
             }
         })
@@ -41,6 +45,8 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // « --restore » ramène la dernière capture fermée (comme le menu de notification).
             if args.iter().any(|a| a == "--restore") { quick::restore(app); return; }
+            // « --annotate » : éditeur sur la dernière capture de la pile (bancs de test).
+            if args.iter().any(|a| a == "--annotate") { quick::annotate_last(app); return; }
             let mode = args.iter().position(|a| a == "--capture")
                 .and_then(|i| args.get(i + 1)).and_then(|m| capture::Mode::parse(m)).unwrap_or(capture::Mode::Area);
             capture::trigger(app, mode, 0);
@@ -54,6 +60,11 @@ pub fn run() {
                 })
                 .build(),
         )
+        .on_window_event(|w, ev| {
+            if matches!(ev, tauri::WindowEvent::Destroyed) && w.label().starts_with("editor-") {
+                editor::forget(tauri::Manager::app_handle(w), w.label());
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             settings::get_settings,
             settings::set_settings,
@@ -72,6 +83,10 @@ pub fn run() {
             quick::quick_drag,
             quick::quick_annotate,
             quick::quick_layout,
+            quick::quick_info,
+            editor::editor_ready,
+            editor::editor_pending,
+            editor::editor_report,
         ])
         .setup(|app| {
             capture::trace("setup: début");

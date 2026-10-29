@@ -23,3 +23,9 @@
 | 19 | 5 | La pile est exclue des captures d'écran (elle n'apparaît ni dans l'écran figé ni dans les captures suivantes) | Une capture ne doit pas contenir l'interface de PromptShot | À valider |
 | 20 | 5 | Les boutons « Épingler » et « Copier le texte » (OCR) du design sont omis en V1 | Captures épinglées : V3 ; OCR : V2 | À valider |
 | 21 | 5 | Nom de fichier : « PromptShot AAAA-MM-JJ à HH.MM.SS.png » (heure locale), suffixe (2), (3)… si déjà pris | Pas de format imposé par le cahier des charges | À valider |
+| 22 | 6 | L'éditeur s'ouvre par « Annoter » ; la carte quitte alors la pile mais reste restaurable | Comme le flux du design (Quick Access -> Annotate) | À valider |
+| 23 | 6 | Fenêtre d'éditeur : 80 % de la zone de travail de l'écran du curseur, centrée ; image ajustée sans dépasser 100 % ; zoom par paliers (Ctrl+ / Ctrl− / Ctrl+0 = ajuster) | Le cahier des charges ne fixe pas la taille | À valider |
+| 24 | 6 | L'éditeur tourne dans un processus WebView séparé, avec processus GPU distinct ; une fenêtre d'éditeur cachée est préparée dès qu'une capture est dans la pile, et libérée quand la pile se vide | Avec le réglage mémoire des overlays (GPU dans le processus), le déplacement tombait à 30 images/s en 4K et l'ouverture dépassait 500 ms ; ainsi : 60 images/s et 250–380 ms, mémoire au repos inchangée (136 Mo) | Technique |
+| 25 | 6 | Le code de l'éditeur (Konva) est chargé seulement par la fenêtre d'éditeur | Sans cela, la mémoire au repos passait à 153 Mo | Technique |
+| 26 | 6 | Outil Rectangle activé dès l'étape 6 (il faut une annotation pour tester sélection et déplacement) ; les autres outils sont visibles, grisés, jusqu'à l'étape 7 | Un changement à la fois | Technique |
+| 27 | 6 | Banc Quick Access : Chrome lancé en instance isolée (profil temporaire), Edge en session invité ; les fenêtres déjà ouvertes par l'utilisateur sont ignorées | Une fenêtre Chrome personnelle ouverte captait le dépôt | Technique |

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
@@ -9,6 +10,8 @@ import { Hub } from './windows/Hub';
 import { SettingsThemeSync } from './settings/SettingsThemeSync';
 import { Overlay } from './capture/Overlay';
 import { QuickAccess } from './quick/QuickAccess';
+// Éditeur (et Konva) chargé à part : les autres fenêtres ne le chargent pas (mémoire au repos).
+const EditorWindow = lazy(() => import('./editor/Editor').then((m) => ({ default: m.EditorWindow })));
 
 const route = routeOf(location.search);
 
@@ -16,6 +19,11 @@ createRoot(document.getElementById('root')!).render(
   route.kind === 'overlay' ? (
     // L'overlay de capture est toujours en thème sombre (prototype : écran figé + HUD sombre).
     <PsRoot initial="dark" className="ps-overlay-root"><Overlay index={route.index} /></PsRoot>
+  ) : route.kind === 'editor' ? (
+    <PsRoot initial="system">
+      <SettingsThemeSync />
+      <Suspense fallback={null}><EditorWindow /></Suspense>
+    </PsRoot>
   ) : route.kind === 'quick' ? (
     // Pile d'accès rapide : fenêtre transparente, thème des réglages.
     <PsRoot initial="system" className="ps-overlay-root">

@@ -1,0 +1,133 @@
+//! Fenêtre de l'éditeur (étape 6).
+//!
+//! L'éditeur tourne dans un processus WebView distinct, avec processus GPU séparé : c'est ce qui rend l'édition
+//! fluide sur une image 4K (avec le GPU intégré au processus, comme pour les overlays, on tombe à 30 images/s).
+//! Créer ce processus coûte ~350 ms ; une fenêtre d'éditeur cachée est donc préparée dès qu'une capture arrive
+//! dans la pile d'accès rapide, et détruite quand la pile se vide sans éditeur ouvert : la mémoire au repos
+//! n'est pas concernée.
+use crate::screen;
+use serde_json::json;
+use std::{collections::HashMap, sync::Mutex, time::Instant};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+#[derive(Default)]
+pub struct EditorState {
+    /// Heure de la demande d'ouverture, par fenêtre : mesure « Annoter -> éditeur prêt ».
+    opening: Mutex<HashMap<String, Instant>>,
+    /// Fenêtre préparée, cachée, pas encore attribuée à une capture.
+    pool: Mutex<Option<String>>,
+    /// Capture -> fenêtre d'éditeur.
+    by_id: Mutex<HashMap<u64, String>>,
+    seq: Mutex<u64>,
+}
+
+const EDITOR_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+
+fn editor_data_dir(app: &AppHandle) -> std::path::PathBuf {
+    app.path().app_local_data_dir().unwrap_or_else(|_| std::env::temp_dir()).join("EditorWebView")
+}
+
+fn create(app: &AppHandle) -> Result<String, String> {
+    let st = app.state::<EditorState>();
+    let l = { let mut s = st.seq.lock().unwrap(); *s += 1; format!("editor-{}", *s) };
+    WebviewWindowBuilder::new(app, &l, WebviewUrl::App("index.html?w=editor".into()))
+        .title("PromptShot — éditeur")
+        .decorations(false)
+        .shadow(true)
+        .resizable(true)
+        .visible(false)
+        .min_inner_size(720.0, 480.0)
+        .additional_browser_args(EDITOR_ARGS)
+        .data_directory(editor_data_dir(app))
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(l)
+}
+
+/// Prépare une fenêtre d'éditeur cachée (sans effet si une est déjà prête).
+pub fn prewarm(app: &AppHandle) {
+    let st = app.state::<EditorState>();
+    let mut pool = st.pool.lock().unwrap();
+    if pool.as_ref().is_some_and(|l| app.get_webview_window(l).is_some()) { return; }
+    *pool = create(app).ok();
+}
+
+/// La pile est vide : la fenêtre préparée est libérée.
+pub fn release_pool(app: &AppHandle) {
+    let l = app.state::<EditorState>().pool.lock().unwrap().take();
+    if let Some(w) = l.and_then(|l| app.get_webview_window(&l)) { let _ = w.destroy(); }
+}
+
+pub fn open(app: &AppHandle, id: u64) -> Result<(), String> {
+    let st = app.state::<EditorState>();
+    let existing = st.by_id.lock().unwrap().get(&id).cloned();
+    if let Some(w) = existing.and_then(|l| app.get_webview_window(&l)) {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let t = Instant::now();
+    let pooled = st.pool.lock().unwrap().take().filter(|l| app.get_webview_window(l).is_some());
+    let l = match pooled { Some(l) => l, None => create(app)? };
+    st.opening.lock().unwrap().insert(l.clone(), t);
+    st.by_id.lock().unwrap().insert(id, l.clone());
+    // La page reçoit la capture à afficher ; si elle n'est pas encore chargée, elle la demandera par
+    // editor_pending au démarrage.
+    let _ = app.emit_to(&l, "editor-load", id);
+    Ok(())
+}
+
+/// Au chargement de la page : capture déjà attribuée à cette fenêtre (aucune si elle est en réserve).
+#[tauri::command]
+pub fn editor_pending(app: AppHandle, window: tauri::WebviewWindow) -> Option<u64> {
+    let st = app.state::<EditorState>();
+    let r = st.by_id.lock().unwrap().iter().find(|(_, l)| *l == window.label()).map(|(id, _)| *id);
+    r
+}
+
+/// Fenêtre fermée : on oublie son attribution.
+pub fn forget(app: &AppHandle, label: &str) {
+    let st = app.state::<EditorState>();
+    st.by_id.lock().unwrap().retain(|_, l| l != label);
+    st.opening.lock().unwrap().remove(label);
+    let mut pool = st.pool.lock().unwrap();
+    if pool.as_deref() == Some(label) { *pool = None; }
+}
+
+/// La page a dessiné l'image : la fenêtre est placée (80 % de la zone de travail de l'écran du curseur,
+/// centrée), montrée et activée.
+#[tauri::command]
+pub fn editor_ready(app: AppHandle, window: tauri::WebviewWindow, marks: Option<serde_json::Value>) -> Result<(), String> {
+    let t = app.state::<EditorState>().opening.lock().unwrap().remove(window.label());
+    let Some(t) = t else { let _ = window.set_focus(); return Ok(()); };
+    let mons = screen::monitors();
+    let (cx, cy) = screen::cursor();
+    let m = mons.iter().find(|m| m.contains(cx, cy)).or_else(|| mons.iter().find(|m| m.primary)).cloned()
+        .ok_or("aucun écran")?;
+    let (wl, wt, wr, wb) = screen::work_area(&m);
+    let (w, h) = (((wr - wl) as f64 * 0.8) as i32, ((wb - wt) as f64 * 0.8) as i32);
+    let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as _;
+    screen::place_rect(hwnd, wl + (wr - wl - w) / 2, wt + (wb - wt - h) / 2, w, h, true);
+    // Fenêtre normale (pas « toujours au-dessus ») : place_rect l'a mise au premier plan.
+    unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+    screen::force_foreground(hwnd);
+    let _ = window.set_focus();
+    crate::capture::test_hook_pub("editor_open.json", &json!({
+        "label": window.label(), "page_marks_ms": marks,
+        "open_ms": (t.elapsed().as_secs_f64() * 10000.0).round() / 10.0,
+    }));
+    Ok(())
+}
+
+/// État publié par l'éditeur pour les bancs de test (seulement si PROMPTSHOT_TEST_OUT est défini) :
+/// on y ajoute l'origine de la zone cliente et l'échelle, pour convertir en pixels physiques absolus.
+#[tauri::command]
+pub fn editor_report(window: tauri::WebviewWindow, data: serde_json::Value) {
+    if std::env::var("PROMPTSHOT_TEST_OUT").is_err() { return; }
+    let pos = window.inner_position().map(|p| (p.x, p.y)).unwrap_or((0, 0));
+    let scale = window.scale_factor().unwrap_or(1.0);
+    crate::capture::test_hook_pub("editor.json", &json!({ "client": [pos.0, pos.1], "scale": scale, "page": data }));
+}

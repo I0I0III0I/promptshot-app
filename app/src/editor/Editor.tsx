@@ -1,0 +1,307 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { listen } from '@tauri-apps/api/event';
+import { Stage, Layer, Group, Image as KImage, Rect as KRect, Transformer } from 'react-konva';
+import type Konva from 'konva';
+import { Divider, FloatingBar, Icon, IconButton, Kbd, PanelSection, TitleBar, Tip } from '../ds/components';
+import { addAnnotation, createDocument, removeAnnotation, updateAnnotation } from './model/ops';
+import { canRedo, canUndo, createHistory, push, redo, undo, type History } from './model/history';
+import { IDENTITY, type Annotation, type BoxAnnotation, type EditorDocument, type HexColor } from './model/types';
+import { AVAILABLE, TOOLS, annotationIcon, annotationName, toolByKey, type ToolId } from './tools';
+import { decompose, fitZoom, nextZoom, rectFrom, translate } from './view';
+import './editor.css';
+
+interface Info { id: number; w: number; h: number; bytes: number; at: number }
+
+type Action =
+  | { type: 'commit'; doc: EditorDocument }
+  | { type: 'undo' } | { type: 'redo' };
+function reducer(h: History<EditorDocument> | null, a: Action | { type: 'init'; doc: EditorDocument }): History<EditorDocument> | null {
+  if (a.type === 'init') return createHistory(a.doc);
+  if (!h) return h;
+  switch (a.type) {
+    case 'commit': return push(h, a.doc);
+    case 'undo': return undo(h);
+    case 'redo': return redo(h);
+  }
+}
+
+/** Couleur d'une variable du design system (Konva dessine sur un canevas : il lui faut la valeur). */
+function cssVar(el: Element | null, name: string): string {
+  return el ? getComputedStyle(el).getPropertyValue(name).trim() : '';
+}
+
+let seq = 0;
+const newId = () => `a${Date.now().toString(36)}${(seq++).toString(36)}`;
+
+/** Fenêtre d'éditeur : préparée à l'avance, elle attend la capture à afficher. */
+export function EditorWindow() {
+  const [id, setId] = useState<number | null>(null);
+  useEffect(() => {
+    const un = listen<number>('editor-load', (e) => setId((cur) => cur ?? e.payload));
+    invoke<number | null>('editor_pending').then((p) => { if (p) setId((cur) => cur ?? p); });
+    return () => { un.then((f) => f()); };
+  }, []);
+  return id ? <Editor id={id} /> : null;
+}
+
+export function Editor({ id }: { id: number }) {
+  const [info, setInfo] = useState<Info | null>(null);
+  const [img, setImg] = useState<HTMLImageElement | null>(null);
+  const [hist, dispatch] = useReducer(reducer, null);
+  const [tool, setTool] = useState<ToolId>('rect');
+  const [selected, setSelected] = useState<string | null>(null);
+  const [zoom, setZoom] = useState<number | null>(null);
+  const [view, setView] = useState({ w: 0, h: 0 });
+  const [draft, setDraft] = useState<BoxAnnotation | null>(null);
+  const main = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const tr = useRef<Konva.Transformer>(null);
+  const nodes = useRef(new Map<string, Konva.Node>());
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const frames = useRef<number[]>([]);
+  const doc = hist?.present ?? null;
+  const marks = useRef<Record<string, number>>({ script: performance.now() });
+
+  // Chargement : infos + image d'origine (PNG plein format).
+  useEffect(() => {
+    // Infos et image demandées en parallèle ; l'image est décodée avant d'être montrée.
+    const im = new window.Image();
+    im.crossOrigin = 'anonymous';
+    im.src = `http://quick.localhost/${id}/full`;
+    const decoded = im.decode().then(() => { marks.current.image = performance.now(); });
+    Promise.all([invoke<Info | null>('quick_info', { id }), decoded]).then(([i]) => {
+      if (!i) return;
+      marks.current.info = performance.now();
+      setInfo(i);
+      setImg(im);
+      dispatch({ type: 'init', doc: createDocument({ w: i.w, h: i.h, ref: `capture:${i.id}` }) });
+    });
+  }, [id]);
+
+  // Taille de la zone de canevas.
+  useLayoutEffect(() => {
+    const el = main.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setView({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const fit = doc && view.w ? fitZoom(doc.w, doc.h, view.w, view.h) : 1;
+  const z = zoom ?? fit;
+  const origin = doc ? { x: Math.round((view.w - doc.w * z) / 2), y: Math.round((view.h - doc.h * z) / 2) } : { x: 0, y: 0 };
+
+  // Fenêtre montée seulement quand l'image est dessinée.
+  const shown = useRef(false);
+  useEffect(() => {
+    if (!img || !doc || !view.w || shown.current) return;
+    shown.current = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      marks.current.painted = performance.now();
+      invoke('editor_ready', { marks: marks.current });
+    }));
+  }, [img, doc, view.w]);
+
+  // Poignées de transformation sur la sélection.
+  useEffect(() => {
+    const n = selected ? nodes.current.get(selected) : undefined;
+    tr.current?.nodes(n ? [n] : []);
+    tr.current?.getLayer()?.batchDraw();
+  }, [selected, doc]);
+
+  const commit = useCallback((d: EditorDocument) => dispatch({ type: 'commit', doc: d }), []);
+  const color = (cssVar(root.current, '--ps-red') || '#FF4B3E') as HexColor;
+  const selColor = cssVar(root.current, '--sel');
+
+  // Clavier : outils (lettres du design), annuler/rétablir, suppression, Échap.
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      const k = e.key.toLowerCase();
+      if (e.ctrlKey && k === 'z' && !e.shiftKey) { e.preventDefault(); dispatch({ type: 'undo' }); return; }
+      if (e.ctrlKey && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); dispatch({ type: 'redo' }); return; }
+      if (e.ctrlKey && (k === '+' || k === '=')) { e.preventDefault(); setZoom(nextZoom(z, 1)); return; }
+      if (e.ctrlKey && k === '-') { e.preventDefault(); setZoom(nextZoom(z, -1)); return; }
+      if (e.ctrlKey && k === '0') { e.preventDefault(); setZoom(null); return; }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selected && doc) {
+        e.preventDefault(); commit(removeAnnotation(doc, selected)); setSelected(null); return;
+      }
+      if (e.key === 'Escape') { setSelected(null); return; }
+      if (!e.ctrlKey && !e.altKey) {
+        const t = toolByKey(e.key);
+        if (t && AVAILABLE.has(t.id)) setTool(t.id);
+      }
+    };
+    window.addEventListener('keydown', down);
+    return () => window.removeEventListener('keydown', down);
+  }, [doc, selected, z, commit]);
+
+  // Pointeur -> coordonnées du document (pixels de l'image).
+  const toDoc = (stage: Konva.Stage) => {
+    const p = stage.getPointerPosition()!;
+    return { x: (p.x - origin.x) / z, y: (p.y - origin.y) / z };
+  };
+  const onDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    const target = e.target;
+    const stage = target.getStage()!;
+    const hitId = target.getAttr('annId') as string | undefined;
+    if (hitId) { setSelected(hitId); return; }
+    if (target.getParent()?.className === 'Transformer') return;
+    setSelected(null);
+    if (!doc || !AVAILABLE.has(tool)) return;
+    start.current = toDoc(stage);
+  };
+  const box = (stage: Konva.Stage): BoxAnnotation => {
+    const p = toDoc(stage);
+    const r = rectFrom(start.current!.x, start.current!.y, p.x, p.y);
+    return { id: 'draft', type: 'rect', transform: IDENTITY, color, thickness: 4, opacity: 1, ...r };
+  };
+  const onMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    if (start.current) setDraft(box(e.target.getStage()!));
+  };
+  // Fin du tracé : position lue au relâchement (pas celle du dernier mouvement rendu).
+  const onUp = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    if (start.current && doc) {
+      const d = box(e.target.getStage()!);
+      if (d.w >= 2 && d.h >= 2) {
+        const a: BoxAnnotation = { ...d, id: newId(), x: Math.round(d.x), y: Math.round(d.y), w: Math.round(d.w), h: Math.round(d.h) };
+        commit(addAnnotation(doc, a));
+        setSelected(a.id);
+      }
+    }
+    start.current = null;
+    setDraft(null);
+  };
+
+  // Fin de déplacement / transformation : l'annotation reçoit la nouvelle géométrie (une entrée d'historique).
+  const onDragEnd = (a: Annotation, n: Konva.Node) => {
+    if (!doc) return;
+    const dx = n.x() - a.transform[4], dy = n.y() - a.transform[5];
+    commit(updateAnnotation(doc, a.id, { ...a, transform: translate(a.transform, dx, dy) }));
+  };
+  const onTransformEnd = (a: Annotation, n: Konva.Node) => {
+    if (!doc || !('w' in a)) return;
+    const sx = n.scaleX(), sy = n.scaleY();
+    n.scale({ x: 1, y: 1 });
+    const next = { ...a, w: Math.max(1, Math.round(a.w * sx)), h: Math.max(1, Math.round(a.h * sy)), transform: translate(a.transform, n.x() - a.transform[4], n.y() - a.transform[5]) } as Annotation;
+    commit(updateAnnotation(doc, a.id, next));
+  };
+
+  // Mesure de fluidité pendant un déplacement (bancs de test) : intervalles entre images.
+  const onDragStart = () => {
+    frames.current = [];
+    let last = performance.now();
+    const loop = (t: number) => { frames.current.push(t - last); last = t; if (dragging.current) requestAnimationFrame(loop); };
+    dragging.current = true;
+    requestAnimationFrame(loop);
+  };
+  const dragging = useRef(false);
+
+  // État publié pour les bancs de test.
+  useEffect(() => {
+    if (!doc || !main.current) return;
+    const r = main.current.getBoundingClientRect();
+    const f = frames.current.slice(1).sort((a, b) => a - b);
+    invoke('editor_report', { data: {
+      w: doc.w, h: doc.h, zoom: z, stage: [r.left, r.top], origin: [origin.x, origin.y], selected,
+      annotations: doc.annotations, canUndo: hist ? canUndo(hist) : false, canRedo: hist ? canRedo(hist) : false,
+      frames: f.length ? { n: f.length, median: f[Math.floor(f.length / 2)], p95: f[Math.floor(f.length * 0.95)], max: f[f.length - 1] } : null,
+    } });
+  });
+
+  const cur = TOOLS.find((t) => t.id === tool)!;
+  const sel = doc?.annotations.find((a) => a.id === selected) ?? null;
+  const win = getCurrentWindow();
+  const title = info ? `PromptShot ${new Date(info.at).toLocaleString('fr-FR')}` : 'PromptShot';
+
+  const renderAnn = (a: Annotation, isDraft = false) => {
+    if (a.type !== 'rect') return null; // les autres types sont rendus à partir de l'étape 7
+    const t = decompose(a.transform);
+    return (
+      <KRect key={a.id} {...t} ref={(n) => { if (n && !isDraft) nodes.current.set(a.id, n); }}
+        annId={isDraft ? undefined : a.id} x={t.x + a.x} y={t.y + a.y} width={a.w} height={a.h}
+        stroke={a.color} strokeWidth={a.thickness} opacity={a.opacity} cornerRadius={4} strokeScaleEnabled={false}
+        hitStrokeWidth={Math.max(a.thickness, 12 / z)} fillEnabled={false}
+        draggable={!isDraft} listening={!isDraft}
+        onDragStart={onDragStart}
+        onDragEnd={(e) => { dragging.current = false; const n = e.target; n.x(n.x() - a.x); n.y(n.y() - a.y); onDragEnd(a, n); }}
+        onTransformEnd={(e) => { const n = e.target; n.x(n.x() - a.x); n.y(n.y() - a.y); onTransformEnd(a, n); }} />
+    );
+  };
+
+  const layers = useMemo(() => [...(doc?.annotations ?? [])].reverse(), [doc]);
+  return (
+    <div className="ed-root" ref={root}>
+      <TitleBar title={title} icon="image"
+        meta={<span className="t-sm t-3">{doc ? `${doc.annotations.length} annotation${doc.annotations.length > 1 ? 's' : ''}` : ''}</span>}
+        onMinimize={() => win.minimize()} onMaximize={() => win.toggleMaximize()} onClose={() => win.close()} />
+      <div className="ed-body">
+        <main className="ed-main" ref={main}>
+          <div className="ed-toolbar">
+            <FloatingBar ariaLabel="Outils d’annotation">
+              {TOOLS.map((t) => (
+                <span key={t.id} style={{ display: 'contents' }}>
+                  {t.sep && <Divider />}
+                  <IconButton icon={t.icon} label={`${t.label} (${t.key})`} size="sm" active={tool === t.id}
+                    disabled={!AVAILABLE.has(t.id)} onClick={() => setTool(t.id)} />
+                </span>
+              ))}
+              <Divider />
+              <IconButton icon="undo" label="Annuler (Ctrl+Z)" size="sm" disabled={!hist || !canUndo(hist)} onClick={() => dispatch({ type: 'undo' })} />
+              <IconButton icon="redo" label="Rétablir (Ctrl+Y)" size="sm" disabled={!hist || !canRedo(hist)} onClick={() => dispatch({ type: 'redo' })} />
+            </FloatingBar>
+          </div>
+          <span className="ed-tip"><Tip keys={cur.key}>{cur.label}</Tip></span>
+          {view.w > 0 && doc && img && (
+            <Stage className="ed-stage" width={view.w} height={view.h} onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp}>
+              {/* Image sur son propre calque : elle n'est pas redessinée pendant un déplacement. */}
+              <Layer listening={false}>
+                <Group x={origin.x} y={origin.y} scaleX={z} scaleY={z}>
+                  <KImage image={img} {...decompose(doc.image.transform)} width={doc.image.w} height={doc.image.h} />
+                </Group>
+              </Layer>
+              <Layer>
+                <Group x={origin.x} y={origin.y} scaleX={z} scaleY={z}>
+                  {doc.annotations.map((a) => renderAnn(a))}
+                  {draft && renderAnn(draft, true)}
+                </Group>
+                <Transformer ref={tr} rotateEnabled={false} ignoreStroke anchorSize={8} anchorCornerRadius={2}
+                  borderStroke={selColor} anchorStroke={selColor} keepRatio={false} />
+              </Layer>
+            </Stage>
+          )}
+        </main>
+        <aside className="ps-panel ed-panel">
+          <PanelSection>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-s-2)' }}>
+              <Icon name={cur.icon} /><span className="t-h3">{cur.label}</span><span style={{ marginLeft: 'auto' }}><Kbd keys={cur.key} /></span>
+            </div>
+            <p className="t-sm t-3">{sel && 'w' in sel ? `Sélection : ${annotationName(sel)} · ${sel.w} × ${sel.h}` : 'Aucune sélection'}</p>
+          </PanelSection>
+          <PanelSection title={`Calques · ${doc?.annotations.length ?? 0}`} last>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              {layers.map((a) => (
+                <button key={a.id} className={`ps-menu__item ed-layer${a.id === selected ? ' is-on' : ''}`} onClick={() => setSelected(a.id)}>
+                  <Icon name={annotationIcon(a)} size={14} /><span className="t-sm">{annotationName(a)}</span>
+                  {a.id === selected && <span className="spec" style={{ marginLeft: 'auto' }}>sélectionné</span>}
+                </button>
+              ))}
+            </div>
+          </PanelSection>
+        </aside>
+      </div>
+      <footer className="ed-status">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <IconButton icon="minus" label="Dézoomer (Ctrl+−)" onClick={() => setZoom(nextZoom(z, -1))} />
+          <button className="t-mono ps-btn ps-btn--ghost ps-btn--sm" title="Ajuster (Ctrl+0)" onClick={() => setZoom(null)}>{Math.round(z * 100)} %</button>
+          <IconButton icon="plus" label="Zoomer (Ctrl++)" onClick={() => setZoom(nextZoom(z, 1))} />
+        </div>
+        <span className="t-mono t-3">{doc ? `${doc.w} × ${doc.h}` : ''}</span>
+        <span className="t-mono t-3">{doc ? `${doc.annotations.length} annotations` : ''}</span>
+        <span className="t-mono t-3" style={{ marginLeft: 'auto' }}>.pshot v1 · annotations modifiables</span>
+      </footer>
+    </div>
+  );
+}
