@@ -61,6 +61,47 @@ export function pixelate(img: RasterImage, rect: Rect, blockSize: number): Raste
   }
   return out;
 }
+/** Minimum in physical pixels, not CSS pixels. See README.md for privacy limits. */
+export const MIN_BLUR_RADIUS = 12;
+
+// Sliding sums with edge replication: O(width * height), independent of radius.
+function boxAxis(src: Uint8ClampedArray, dst: Uint8ClampedArray, width: number, height: number, radius: number, horizontal: boolean): void {
+  const length = horizontal ? width : height, lines = horizontal ? height : width;
+  const stride = horizontal ? 4 : width * 4, lineStride = horizontal ? width * 4 : 4;
+  const kernel = radius * 2 + 1;
+  for (let line = 0; line < lines; line++) for (let c = 0; c < 4; c++) {
+    const start = line * lineStride + c;
+    let sum = src[start] * (radius + 1);
+    for (let p = 1; p <= Math.min(radius, length - 1); p++) sum += src[start + p * stride];
+    sum += Math.max(0, radius - length + 1) * src[start + (length - 1) * stride];
+    for (let p = 0; p < length; p++) {
+      dst[start + p * stride] = Math.round(sum / kernel);
+      sum += src[start + Math.min(length - 1, p + radius + 1) * stride]
+        - src[start + Math.max(0, p - radius) * stride];
+    }
+  }
+}
+/** Lossy block reduction BEFORE three separable box passes (approximate Gaussian). */
+export function blur(img: RasterImage, rect: Rect, radius: number): RasterImage {
+  integer(radius, 1, 'radius');
+  const roi = clipped(img, rect), effective = Math.max(MIN_BLUR_RADIUS, radius);
+  const out = pixelate(img, roi, effective);
+  if (!roi.width || !roi.height) return out;
+  const bytes = roi.width * roi.height * 4;
+  const a = new Uint8ClampedArray(bytes), b = new Uint8ClampedArray(bytes);
+  for (let y = 0; y < roi.height; y++) {
+    const i = ((roi.y + y) * img.width + roi.x) * 4;
+    a.set(out.data.subarray(i, i + roi.width * 4), y * roi.width * 4);
+  }
+  for (let pass = 0; pass < 3; pass++) {
+    boxAxis(a, b, roi.width, roi.height, effective, true);
+    boxAxis(b, a, roi.width, roi.height, effective, false);
+  }
+  for (let y = 0; y < roi.height; y++) {
+    out.data.set(a.subarray(y * roi.width * 4, (y + 1) * roi.width * 4), ((roi.y + y) * img.width + roi.x) * 4);
+  }
+  return out;
+}
 /** Area-coverage resampling, including enlargement; premultiplied alpha avoids color halos. */
 export function resize(img: RasterImage, width: number, height: number): RasterImage {
   validate(img);

@@ -13,7 +13,7 @@ describe('exact lossless transforms', () => {
     expect(rotate90(src, 'ccw')).toEqual(image(2, 3, [3, 6, 2, 5, 1, 4]));
   });
   it('four quarter turns are identity, including alpha', () => {
-    const rgba = { width: 2, height: 1, data: new Uint8ClampedArray([1, 2, 3, 4, 5, 6, 7, 8]) };
+    const rgba: RasterImage = { width: 2, height: 1, data: new Uint8ClampedArray([1, 2, 3, 4, 5, 6, 7, 8]) };
     let out = rgba;
     for (let i = 0; i < 4; i++) out = rotate90(out, 'cw');
     expect(out).toEqual(rgba);
