@@ -2,20 +2,24 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
-import { Stage, Layer, Group, Image as KImage, Rect as KRect, Shape as KShape, Transformer } from 'react-konva';
+import { Stage, Layer, Group, Line as KLine, Circle as KCircle, Text as KText, Image as KImage, Rect as KRect, Shape as KShape, Transformer } from 'react-konva';
 import type Konva from 'konva';
 import { Divider, FloatingBar, Icon, IconButton, Input, Segmented, Kbd, PanelSection, TitleBar, Tip } from '../ds/components';
-import { addAnnotation, createDocument, removeAnnotation, updateAnnotation } from './model/ops';
+import { addAnnotation, crop as setCrop, createDocument, removeAnnotation, updateAnnotation } from './model/ops';
+import { cropGesture } from './cropGesture';
 import { canRedo, canUndo, createHistory, push, redo, undo, type History } from './model/history';
 import { receiveAssignment } from './assignment';
 import { arrowGeometry } from './arrowGeometry';
 import { drawText } from './textDrawing';
-import { TEXT_STYLES, IDENTITY, type TextAnnotation, type TextStyle, type ArrowStyle, type ArrowAnnotation, type LineAnnotation, type Annotation, type BoxAnnotation, type EditorDocument, type HexColor } from './model/types';
+import { smoothStroke, estimateTextHeight } from './strokeGeometry';
+import type { RasterImage } from './raster';
+import { TEXT_STYLES, IDENTITY, type Point, type PencilAnnotation, type HighlighterAnnotation, type CounterAnnotation, type TextAnnotation, type TextStyle, type ArrowStyle, type ArrowAnnotation, type LineAnnotation, type Annotation, type BoxAnnotation, type EditorDocument, type HexColor } from './model/types';
 import { AVAILABLE, TOOLS, annotationIcon, annotationName, toolByKey, type ToolId } from './tools';
 import { decompose, fitZoom, nextZoom, rectFrom, translate } from './view';
 import './editor.css';
 
 interface Info { id: number; w: number; h: number; bytes: number; at: number }
+type Gesture = BoxAnnotation | LineAnnotation | ArrowAnnotation | TextAnnotation | CounterAnnotation | PencilAnnotation | HighlighterAnnotation;
 
 type Action =
   | { type: 'commit'; doc: EditorDocument }
@@ -60,9 +64,13 @@ export function Editor({ id }: { id: number }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number | null>(null);
   const [view, setView] = useState({ w: 0, h: 0 });
-  const [draft, setDraft] = useState<BoxAnnotation | LineAnnotation | ArrowAnnotation | TextAnnotation | null>(null);
+  const [draft, setDraft] = useState<Gesture | null>(null);
+  const strokePoints = useRef<Point[]>([]);
+  const strokeWidth = useRef(20);
+  const sourceRaster = useRef<RasterImage | null>(null);
   const [arrowStyle, setArrowStyle] = useState<ArrowStyle>('standard');
   const [textStyle, setTextStyle] = useState<TextStyle>('plain');
+  const [cropRatio, setCropRatio] = useState<number | null>(null);
   const main = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const tr = useRef<Konva.Transformer>(null);
@@ -84,6 +92,9 @@ export function Editor({ id }: { id: number }) {
       marks.current.info = performance.now();
       setInfo(i);
       setImg(im);
+      const canvas = document.createElement('canvas'); canvas.width = i.w; canvas.height = i.h;
+      const ctx = canvas.getContext('2d');
+      if (ctx) { ctx.drawImage(im, 0, 0); sourceRaster.current = { width: i.w, height: i.h, data: ctx.getImageData(0, 0, i.w, i.h).data }; }
       dispatch({ type: 'init', doc: createDocument({ w: i.w, h: i.h, ref: `capture:${i.id}` }) });
     });
   }, [id]);
@@ -155,14 +166,28 @@ export function Editor({ id }: { id: number }) {
     const target = e.target;
     const stage = target.getStage()!;
     const hitId = target.getAttr('annId') as string | undefined;
-    if (hitId) { setSelected(hitId); return; }
-    if (target.getParent()?.className === 'Transformer') return;
+    if (tool !== 'crop' && hitId) { setSelected(hitId); return; }
+    if (tool !== 'crop' && target.getParent()?.className === 'Transformer') return;
     setSelected(null);
     if (!doc || !AVAILABLE.has(tool)) return;
     start.current = toDoc(stage);
+    strokePoints.current = [{ ...start.current }];
+    if (tool === 'highlighter' && sourceRaster.current && doc) {
+      const [a,b,c,d,x,y] = doc.image.transform, det = a*d-b*c;
+      const p = start.current;
+      const sourcePoint = { x: (d*(p.x-x)-c*(p.y-y))/det, y: (-b*(p.x-x)+a*(p.y-y))/det };
+      strokeWidth.current = estimateTextHeight(sourceRaster.current, sourcePoint, 20);
+    }
   };
-  const box = (stage: Konva.Stage): BoxAnnotation | LineAnnotation | ArrowAnnotation | TextAnnotation => {
+  const box = (stage: Konva.Stage): Gesture => {
     const p = toDoc(stage);
+    if (tool === 'pencil' || tool === 'highlighter') {
+      const base = { id: 'draft', transform: IDENTITY, color, points: [...strokePoints.current, p] };
+      return tool === 'pencil' ? { ...base, type: 'pencil', thickness: 4, opacity: 1, smoothing: 0.5 }
+        : { ...base, type: 'highlighter', thickness: strokeWidth.current, opacity: 0.35, autoSize: true };
+    }
+    if (tool === 'counter') return { id: 'draft', type: 'counter', transform: IDENTITY, color, thickness: 4, opacity: 1,
+      ...start.current!, radius: 24, number: (doc?.annotations.filter((a) => a.type === 'counter').length ?? 0) + 1 };
     if (tool === 'arrow') {
       const s = start.current!;
       return { id: 'draft', type: 'arrow', transform: IDENTITY, color, thickness: 4, opacity: 1,
@@ -179,15 +204,23 @@ export function Editor({ id }: { id: number }) {
     return { id: 'draft', type: tool === 'rectFill' ? 'rectFill' : tool === 'ellipse' ? 'ellipse' : 'rect', transform: IDENTITY, color, thickness: 4, opacity: 1, ...r };
   };
   const onMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
-    if (start.current) setDraft(box(e.target.getStage()!));
+    if (start.current) {
+      if (tool === 'pencil' || tool === 'highlighter') strokePoints.current.push(toDoc(e.target.getStage()!));
+      setDraft(box(e.target.getStage()!));
+    }
   };
   // Fin du tracé : position lue au relâchement (pas celle du dernier mouvement rendu).
   const onUp = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (start.current && doc) {
+      if (tool === 'crop') {
+        const rect = cropGesture(start.current, toDoc(e.target.getStage()!), { w: doc.w, h: doc.h }, { ratio: cropRatio, snap: 8 });
+        if (rect) commit(setCrop(doc, rect));
+        start.current = null; setDraft(null); return;
+      }
       const d = box(e.target.getStage()!);
-      const valid = d.type === 'line' || d.type === 'arrow' ? Math.hypot(d.end.x - d.start.x, d.end.y - d.start.y) >= 2 : d.w >= 2 && d.h >= 2;
+      const valid = d.type === 'counter' || (d.type === 'pencil' || d.type === 'highlighter' ? d.points.length >= 2 : d.type === 'line' || d.type === 'arrow' ? Math.hypot(d.end.x - d.start.x, d.end.y - d.start.y) >= 2 : d.w >= 2 && d.h >= 2);
       if (valid) {
-        const a: Annotation = d.type === 'line' || d.type === 'arrow' ? { ...d, id: newId() } : { ...d, id: newId(), x: Math.round(d.x), y: Math.round(d.y), w: Math.round(d.w), h: Math.round(d.h) };
+        const a: Annotation = d.type === 'pencil' || d.type === 'highlighter' || d.type === 'counter' || d.type === 'line' || d.type === 'arrow' ? { ...d, id: newId() } : { ...d, id: newId(), x: Math.round(d.x), y: Math.round(d.y), w: Math.round(d.w), h: Math.round(d.h) };
         commit(addAnnotation(doc, a));
         setSelected(a.id);
       }
@@ -226,7 +259,7 @@ export function Editor({ id }: { id: number }) {
     const r = main.current.getBoundingClientRect();
     const f = frames.current.slice(1).sort((a, b) => a - b);
     invoke('editor_report', { data: {
-      w: doc.w, h: doc.h, zoom: z, stage: [r.left, r.top], origin: [origin.x, origin.y], selected,
+      w: doc.w, h: doc.h, crop: doc.crop, zoom: z, stage: [r.left, r.top], origin: [origin.x, origin.y], selected,
       annotations: doc.annotations, controls: Array.from(document.querySelectorAll('[role="radio"], aside input')).map((el) => {
         const r = el.getBoundingClientRect();
         return { label: el.getAttribute('aria-label') ?? el.textContent, rect: [r.x, r.y, r.width, r.height] };
@@ -241,6 +274,21 @@ export function Editor({ id }: { id: number }) {
   const title = info ? `PromptShot ${new Date(info.at).toLocaleString('fr-FR')}` : 'PromptShot';
 
   const renderAnn = (a: Annotation, isDraft = false) => {
+    if (isDraft && tool === 'crop' && 'w' in a) return <KRect key="crop-draft" x={a.x} y={a.y} width={a.w} height={a.h}
+      stroke={selColor} strokeWidth={1/z} dash={[6/z,4/z]} listening={false} />;
+    if (a.type === 'pencil' || a.type === 'highlighter') return <KLine key={a.id} {...decompose(a.transform)}
+      points={(a.type === 'pencil' ? smoothStroke(a.points, a.smoothing) : a.points).flatMap((p) => [p.x,p.y])}
+      ref={(n) => { if (n && !isDraft) nodes.current.set(a.id,n); }} annId={isDraft ? undefined : a.id}
+      stroke={a.color} strokeWidth={a.thickness} opacity={a.opacity} lineCap="round" lineJoin="round"
+      hitStrokeWidth={Math.max(a.thickness,12/z)} draggable={!isDraft} listening={!isDraft}
+      onDragStart={onDragStart} onDragEnd={(e) => { dragging.current=false; onDragEnd(a,e.target); }} />;
+    if (a.type === 'counter') return <Group key={a.id} {...decompose(a.transform)} x={a.transform[4] + a.x} y={a.transform[5] + a.y}
+      ref={(n) => { if (n && !isDraft) nodes.current.set(a.id, n); }} draggable={!isDraft} listening={!isDraft}
+      onDragStart={onDragStart} onDragEnd={(e) => { dragging.current = false; const n=e.target; n.x(n.x()-a.x); n.y(n.y()-a.y); onDragEnd(a,n); }}>
+      <KCircle annId={isDraft ? undefined : a.id} radius={a.radius} fill={a.color} opacity={a.opacity} />
+      <KText annId={isDraft ? undefined : a.id} x={-a.radius} y={-a.radius} width={a.radius*2} height={a.radius*2}
+        text={String(a.number)} align="center" verticalAlign="middle" fontSize={a.radius} fontFamily="Geist Variable" fill={cssVar(root.current,'--ps-white')} />
+    </Group>;
     if (a.type === 'text') return <KShape key={a.id} {...decompose(a.transform)} x={a.transform[4] + a.x} y={a.transform[5] + a.y}
       width={a.w} height={a.h} ref={(n) => { if (n && !isDraft) nodes.current.set(a.id, n); }}
       annId={isDraft ? undefined : a.id} draggable={!isDraft} listening={!isDraft}
@@ -324,8 +372,16 @@ export function Editor({ id }: { id: number }) {
                 <Group x={origin.x} y={origin.y} scaleX={z} scaleY={z}>
                   {doc.annotations.map((a) => renderAnn(a))}
                   {draft && renderAnn(draft, true)}
+                  {doc.crop && <>
+                    <KShape listening={false} sceneFunc={(ctx) => {
+                      const c=doc.crop!;const native=ctx._context;
+                      native.save();native.fillStyle=cssVar(root.current,'--scrim');
+                      native.beginPath();native.rect(0,0,doc.w,doc.h);native.rect(c.x,c.y,c.w,c.h);native.fill('evenodd');native.restore();
+                    }} />
+                    <KRect {...{x:doc.crop.x,y:doc.crop.y,width:doc.crop.w,height:doc.crop.h}} stroke={selColor} strokeWidth={1/z} listening={false} />
+                  </>}
                 </Group>
-                <Transformer ref={tr} rotateEnabled={false} ignoreStroke anchorSize={8} anchorCornerRadius={2}
+                <Transformer ref={tr} resizeEnabled={!!sel && 'w' in sel} rotateEnabled={false} ignoreStroke anchorSize={8} anchorCornerRadius={2}
                   borderStroke={selColor} anchorStroke={selColor} keepRatio={false} />
               </Layer>
             </Stage>
@@ -354,6 +410,13 @@ export function Editor({ id }: { id: number }) {
                 const y = Number(e.target.value); if (doc && Number.isFinite(y)) commit(updateAnnotation(doc, sel.id, { ...sel, control: { ...sel.control, y } }));
               }} />
             </>}
+          </PanelSection>}
+          {tool === 'crop' && <PanelSection title="Recadrage">
+            <Segmented<string> ariaLabel="Ratio de recadrage" value={cropRatio===null?'free':String(cropRatio)}
+              options={[{value:'free',label:'Libre'},{value:'1',label:'1:1'},{value:String(16/9),label:'16:9'},{value:String(4/3),label:'4:3'}]}
+              onChange={(v)=>setCropRatio(v==='free'?null:Number(v))} />
+            <Input type="number" label="Ratio largeur / hauteur" min={0.01} step={0.01} value={cropRatio??''}
+              onChange={(e)=> { const n=Number(e.target.value);setCropRatio(Number.isFinite(n)&&n>0?n:null); }} />
           </PanelSection>}
           {tool === 'text' && <PanelSection title="Texte">
             <Segmented<TextStyle> ariaLabel="Style de texte" value={sel?.type === 'text' ? sel.style : textStyle}

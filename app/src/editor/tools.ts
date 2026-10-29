@@ -22,7 +22,7 @@ export const TOOLS: ToolDef[] = [
 ];
 
 /** Outils livrés à ce stade (les autres arrivent un par un à l'étape 7). */
-export const AVAILABLE = new Set<ToolId>(['rect', 'rectFill', 'ellipse', 'line', 'arrow', 'text']);
+export const AVAILABLE = new Set<ToolId>(['crop', 'rect', 'rectFill', 'ellipse', 'line', 'arrow', 'text', 'counter', 'pencil', 'highlighter']);
 
 export function toolByKey(key: string): ToolDef | undefined {
   return TOOLS.find((t) => t.key === key.toUpperCase());

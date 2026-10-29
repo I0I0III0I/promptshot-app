@@ -33,6 +33,16 @@
 
 ## Contrôle en cours — étape 7
 
+### Mise à jour : compteur, traits et recadrage
+
+- Compteur natif S28 : 7/7, pastille numérotée, ajout séquentiel, suppression et renumérotation, historique.
+- Crayon natif S25 : 5/5, points conservés et tracé lissé par le helper pur. Surligneur S27 : 6/6, transparence à 35 %, estimation locale de hauteur d'encre puis repli (20 px) sans OCR. Limites de l'heuristique : fonds complexes, accents séparés et texte incliné ; le banc natif sur mire n'est pas une validation sur tous les textes. Paramètres de base à valider par I0I0III0I.
+- Recadrage natif C06 : 9/9, entrée via le véritable bouton Annoter, sélection libre, ratio carré, magnétisme à 8 px, masque extérieur et intérieur préservé, annuler/rétablir. Presets Libre / 1:1 / 16:9 / 4:3 et ratio numérique personnalisé, contrôles existants du DS. Recadrage non destructif stocké dans doc.crop ; l'export recadré relève encore de l'étape 11.
+- Les helpers des agents sont intégrés (lissage 7582da8, recadrage 2f04f26). Suite complète : 209 tests Vitest et 13 scénarios appFlow réussis.
+- E16 avant raccordement du crop : 13/13, ouverture 311,8 à 419,3 ms sur cinq mesures, p95 déplacement 16,8 ms.
+- Les lancements CLI du nouveau banc crop C01, C02 et C04 ont expiré avant editor_open ; C03 a atteint le contrôle rouge du crop. C05/C06 utilisent l'action réelle Annoter et passent. Ce changement de déclencheur ne prouve pas que le défaut CLI intermittent est corrigé ; il reste à qualifier.
+- Étape 7 encore incomplète : spotlight, flou et pixelisation à raccorder. Un helper de pixelisation aléatoire est en préparation dans un worktree isolé ; aucune validation de l'étape 7 n'est déclarée.
+
 ### Mise à jour : texte et fiabilité intégrés
 
 - Snapshot Rust intégré (`d347dbc`), 7 tests Rust repassés dans le dépôt principal. Chaque éditeur conserve PNG, vignette et infos par propriétaire ; la limite des captures restaurables reste cinq. Le scénario d'éviction est couvert par tests Rust, pas encore par un stress natif multi-fenêtres.

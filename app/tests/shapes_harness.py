@@ -12,7 +12,7 @@ import editor_harness as E
 def main():
     label = sys.argv[1] if len(sys.argv) > 1 else 'shapes'
     tool = sys.argv[2] if len(sys.argv) > 2 else 'rectFill'
-    key = {'rectFill': 0x46, 'ellipse': 0x45, 'line': 0x4C, 'arrow': 0x41, 'text': 0x54}[tool]
+    key = {'rectFill': 0x46, 'ellipse': 0x45, 'line': 0x4C, 'arrow': 0x41, 'text': 0x54, 'counter': 0x4E, 'pencil': 0x50, 'highlighter': 0x48}[tool]
     out = H.OUT / label
     out.mkdir(parents=True, exist_ok=True)
     Q.settings()
@@ -70,6 +70,15 @@ def main():
             check('segment visible au centre',max(abs(a-b) for a,b in zip(pixel(1300,1050),red))<25,pixel=pixel(1300,1050))
         elif tool=='text':
             check('texte modèle initial',len(anns)==1 and anns[0].get('text')=='Texte')
+        elif tool=='counter':
+            check('compteur commence à 1',len(anns)==1 and anns[0].get('number')==1)
+            check('pastille rouge visible',max(abs(v-w) for v,w in zip(pixel(715,710),red))<25,pixel=pixel(715,710))
+        elif tool in ('pencil','highlighter'):
+            check('points du trait conservés',len(anns)==1 and len(anns[0].get('points',[]))>=2)
+            check('trait visible',pixel(1300,1050)!=(20,26,69),pixel=pixel(1300,1050))
+            if tool=='highlighter':
+                a=anns[0]
+                check('épaisseur automatique et transparence',a.get('autoSize') is True and a.get('opacity')==0.35 and 1<=a['thickness']<=128,thickness=a.get('thickness'))
         else:
             check('sommet ellipse rouge',max(abs(a-b) for a,b in zip(pixel(1300,700),red))<25,pixel=pixel(1300,700))
             check('centre non rempli',pixel(1300,1050)!=red,pixel=pixel(1300,1050))
@@ -119,6 +128,14 @@ def main():
                         px=end['x']+sign*dx/length*10-dy/length*3
                         py=end['y']+sign*dy/length*10+dx/length*3
                         check('tête double '+str(sign),max(abs(v-w) for v,w in zip(pixel(px,py),red))<50,pixel=pixel(px,py))
+        if tool=='counter':
+            Q.click(E.to_screen(e,1200,1100),pump)
+            e=E.ed(pump)
+            check('numérotation séquentielle',[a['number'] for a in e['page']['annotations']]==[1,2])
+            Q.click(E.to_screen(e,700,700),pump)
+            H.keys(0x2E);pump(.3)
+            e=E.ed(pump)
+            check('renumérotation après suppression',[a['number'] for a in e['page']['annotations']]==[1])
         if tool=='text':
             Q.click(E.to_screen(e,900,800),pump)
             e=E.ed(pump)
