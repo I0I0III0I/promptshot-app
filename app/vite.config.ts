@@ -6,5 +6,5 @@ export default defineConfig({
   server: { port: 1430, strictPort: true },
   clearScreen: false,
   build: { target: 'es2022' },
-  test: { include: ['src/**/*.test.ts'] },
+  test: { include: ['src/**/*.test.ts', 'src/**/*.test.tsx'] },
 });

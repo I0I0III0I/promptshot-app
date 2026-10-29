@@ -6,6 +6,7 @@ import './fonts.css';
 import { PsRoot, ToastProvider } from './ds/components';
 import { routeOf } from './route';
 import { Hub } from './windows/Hub';
+import { SettingsThemeSync } from './settings/SettingsThemeSync';
 import { Overlay } from './capture/Overlay';
 
 const route = routeOf(location.search);
@@ -16,6 +17,7 @@ createRoot(document.getElementById('root')!).render(
     <PsRoot initial="dark" className="ps-overlay-root"><Overlay index={route.index} /></PsRoot>
   ) : (
     <PsRoot initial="system">
+      <SettingsThemeSync />
       <ToastProvider><Hub /></ToastProvider>
     </PsRoot>
   ),
