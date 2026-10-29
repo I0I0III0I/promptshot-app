@@ -2,12 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
-import { Stage, Layer, Group, Image as KImage, Rect as KRect, Transformer } from 'react-konva';
+import { Stage, Layer, Group, Image as KImage, Rect as KRect, Shape as KShape, Transformer } from 'react-konva';
 import type Konva from 'konva';
-import { Divider, FloatingBar, Icon, IconButton, Kbd, PanelSection, TitleBar, Tip } from '../ds/components';
+import { Divider, FloatingBar, Icon, IconButton, Input, Segmented, Kbd, PanelSection, TitleBar, Tip } from '../ds/components';
 import { addAnnotation, createDocument, removeAnnotation, updateAnnotation } from './model/ops';
 import { canRedo, canUndo, createHistory, push, redo, undo, type History } from './model/history';
-import { IDENTITY, type Annotation, type BoxAnnotation, type EditorDocument, type HexColor } from './model/types';
+import { arrowGeometry } from './arrowGeometry';
+import { IDENTITY, type ArrowStyle, type ArrowAnnotation, type LineAnnotation, type Annotation, type BoxAnnotation, type EditorDocument, type HexColor } from './model/types';
 import { AVAILABLE, TOOLS, annotationIcon, annotationName, toolByKey, type ToolId } from './tools';
 import { decompose, fitZoom, nextZoom, rectFrom, translate } from './view';
 import './editor.css';
@@ -54,7 +55,8 @@ export function Editor({ id }: { id: number }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number | null>(null);
   const [view, setView] = useState({ w: 0, h: 0 });
-  const [draft, setDraft] = useState<BoxAnnotation | null>(null);
+  const [draft, setDraft] = useState<BoxAnnotation | LineAnnotation | ArrowAnnotation | null>(null);
+  const [arrowStyle, setArrowStyle] = useState<ArrowStyle>('standard');
   const main = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const tr = useRef<Konva.Transformer>(null);
@@ -153,8 +155,18 @@ export function Editor({ id }: { id: number }) {
     if (!doc || !AVAILABLE.has(tool)) return;
     start.current = toDoc(stage);
   };
-  const box = (stage: Konva.Stage): BoxAnnotation => {
+  const box = (stage: Konva.Stage): BoxAnnotation | LineAnnotation | ArrowAnnotation => {
     const p = toDoc(stage);
+    if (tool === 'arrow') {
+      const s = start.current!;
+      return { id: 'draft', type: 'arrow', transform: IDENTITY, color, thickness: 4, opacity: 1,
+        start: { ...s }, end: p, style: arrowStyle,
+        control: { x: (s.x + p.x) / 2 - (p.y - s.y) / 4, y: (s.y + p.y) / 2 + (p.x - s.x) / 4 } };
+    }
+    if (tool === 'line') return {
+      id: 'draft', type: 'line', transform: IDENTITY, color, thickness: 4, opacity: 1,
+      start: { ...start.current! }, end: p,
+    };
     const r = rectFrom(start.current!.x, start.current!.y, p.x, p.y);
     return { id: 'draft', type: tool === 'rectFill' ? 'rectFill' : tool === 'ellipse' ? 'ellipse' : 'rect', transform: IDENTITY, color, thickness: 4, opacity: 1, ...r };
   };
@@ -165,8 +177,9 @@ export function Editor({ id }: { id: number }) {
   const onUp = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (start.current && doc) {
       const d = box(e.target.getStage()!);
-      if (d.w >= 2 && d.h >= 2) {
-        const a: BoxAnnotation = { ...d, id: newId(), x: Math.round(d.x), y: Math.round(d.y), w: Math.round(d.w), h: Math.round(d.h) };
+      const valid = d.type === 'line' || d.type === 'arrow' ? Math.hypot(d.end.x - d.start.x, d.end.y - d.start.y) >= 2 : d.w >= 2 && d.h >= 2;
+      if (valid) {
+        const a: Annotation = d.type === 'line' || d.type === 'arrow' ? { ...d, id: newId() } : { ...d, id: newId(), x: Math.round(d.x), y: Math.round(d.y), w: Math.round(d.w), h: Math.round(d.h) };
         commit(addAnnotation(doc, a));
         setSelected(a.id);
       }
@@ -206,7 +219,10 @@ export function Editor({ id }: { id: number }) {
     const f = frames.current.slice(1).sort((a, b) => a - b);
     invoke('editor_report', { data: {
       w: doc.w, h: doc.h, zoom: z, stage: [r.left, r.top], origin: [origin.x, origin.y], selected,
-      annotations: doc.annotations, canUndo: hist ? canUndo(hist) : false, canRedo: hist ? canRedo(hist) : false,
+      annotations: doc.annotations, controls: Array.from(document.querySelectorAll('[role="radio"], aside input')).map((el) => {
+        const r = el.getBoundingClientRect();
+        return { label: el.getAttribute('aria-label') ?? el.textContent, rect: [r.x, r.y, r.width, r.height] };
+      }), canUndo: hist ? canUndo(hist) : false, canRedo: hist ? canRedo(hist) : false,
       frames: f.length ? { n: f.length, median: f[Math.floor(f.length / 2)], p95: f[Math.floor(f.length * 0.95)], max: f[f.length - 1] } : null,
     } });
   });
@@ -217,6 +233,25 @@ export function Editor({ id }: { id: number }) {
   const title = info ? `PromptShot ${new Date(info.at).toLocaleString('fr-FR')}` : 'PromptShot';
 
   const renderAnn = (a: Annotation, isDraft = false) => {
+    if (a.type === 'line' || a.type === 'arrow') return <KShape key={a.id} {...decompose(a.transform)}
+      ref={(n) => { if (n && !isDraft) nodes.current.set(a.id, n); }}
+      annId={isDraft ? undefined : a.id} fill={a.color} stroke={a.color} strokeWidth={a.type === 'arrow' ? arrowGeometry(a).strokeWidth : a.thickness} opacity={a.opacity}
+      hitStrokeWidth={Math.max(a.thickness, 12 / z)} draggable={!isDraft} listening={!isDraft}
+      onDragStart={onDragStart} onDragEnd={(e) => { dragging.current = false; onDragEnd(a, e.target); }}
+      sceneFunc={(ctx, shape) => {
+        if (a.type === 'line') {
+          ctx.beginPath(); ctx.moveTo(a.start.x, a.start.y); ctx.lineTo(a.end.x, a.end.y); ctx.strokeShape(shape);
+        } else {
+          const g = arrowGeometry(a);
+          ctx.beginPath(); ctx.moveTo(g.points[0].x, g.points[0].y);
+          g.points.slice(1).forEach((p) => ctx.lineTo(p.x, p.y)); ctx.strokeShape(shape);
+          for (const h of g.heads) {
+            ctx.beginPath(); ctx.moveTo(h.points[0].x, h.points[0].y);
+            ctx.lineTo(h.points[1].x, h.points[1].y); ctx.lineTo(h.points[2].x, h.points[2].y);
+            ctx.closePath(); ctx.fillShape(shape);
+          }
+        }
+      }} />;
     if (a.type !== 'rect' && a.type !== 'rectFill' && a.type !== 'ellipse') return null;
     const t = decompose(a.transform);
     return (
@@ -285,6 +320,23 @@ export function Editor({ id }: { id: number }) {
             </div>
             <p className="t-sm t-3">{sel && 'w' in sel ? `Sélection : ${annotationName(sel)} · ${sel.w} × ${sel.h}` : 'Aucune sélection'}</p>
           </PanelSection>
+          {tool === 'arrow' && <PanelSection title="Style de flèche">
+            <Segmented<ArrowStyle> ariaLabel="Style de flèche" value={sel?.type === 'arrow' ? sel.style : arrowStyle}
+              options={[{ value: 'standard', label: 'Simple' }, { value: 'curved', label: 'Courbe' },
+                { value: 'double', label: 'Double' }, { value: 'thin', label: 'Fine' }]}
+              onChange={(style) => {
+                setArrowStyle(style);
+                if (doc && sel?.type === 'arrow') commit(updateAnnotation(doc, sel.id, { ...sel, style }));
+              }} />
+            {sel?.type === 'arrow' && sel.style === 'curved' && <>
+              <Input type="number" label="Courbure X" value={sel.control.x} onChange={(e) => {
+                const x = Number(e.target.value); if (doc && Number.isFinite(x)) commit(updateAnnotation(doc, sel.id, { ...sel, control: { ...sel.control, x } }));
+              }} />
+              <Input type="number" label="Courbure Y" value={sel.control.y} onChange={(e) => {
+                const y = Number(e.target.value); if (doc && Number.isFinite(y)) commit(updateAnnotation(doc, sel.id, { ...sel, control: { ...sel.control, y } }));
+              }} />
+            </>}
+          </PanelSection>}
           <PanelSection title={`Calques · ${doc?.annotations.length ?? 0}`} last>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               {layers.map((a) => (

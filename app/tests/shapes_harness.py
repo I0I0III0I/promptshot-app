@@ -12,7 +12,7 @@ import editor_harness as E
 def main():
     label = sys.argv[1] if len(sys.argv) > 1 else 'shapes'
     tool = sys.argv[2] if len(sys.argv) > 2 else 'rectFill'
-    key = {'rectFill': 0x46, 'ellipse': 0x45}[tool]
+    key = {'rectFill': 0x46, 'ellipse': 0x45, 'line': 0x4C, 'arrow': 0x41}[tool]
     out = H.OUT / label
     out.mkdir(parents=True, exist_ok=True)
     Q.settings()
@@ -65,6 +65,9 @@ def main():
         red=(255,75,62)
         if tool=='rectFill':
             check('centre opaque de couleur Spectrum rouge',pixel(1300,1050)==red,pixel=pixel(1300,1050))
+        elif tool in ('line', 'arrow'):
+            # Axe du segment diagonal au milieu, loin des poignées.
+            check('segment visible au centre',max(abs(a-b) for a,b in zip(pixel(1300,1050),red))<25,pixel=pixel(1300,1050))
         else:
             check('sommet ellipse rouge',max(abs(a-b) for a,b in zip(pixel(1300,700),red))<25,pixel=pixel(1300,700))
             check('centre non rempli',pixel(1300,1050)!=red,pixel=pixel(1300,1050))
@@ -74,6 +77,46 @@ def main():
         E.keys_ctrl(0x59,pump)
         e=E.ed(pump)
         check('rétablissement restaure la forme',len(e['page']['annotations'])==1 and e['page']['annotations'][0]['type']==tool)
+        if tool=='arrow':
+            Q.click(E.to_screen(e,1300,1050),pump)
+            e=E.ed(pump)
+            for style,name in [('curved','Courbe'),('double','Double'),('thin','Fine')]:
+                controls=e['page'].get('controls',[])
+                control=next((c for c in controls if (c['label'] or '').strip()==name),None)
+                check('contrôle style '+style,control is not None)
+                if control is None: continue
+                rx,ry,rw,rh=control['rect']
+                Q.click((round(e['client'][0]+(rx+rw/2)*e['scale']),round(e['client'][1]+(ry+rh/2)*e['scale'])),pump)
+                e=E.ed(pump)
+                a=e['page']['annotations'][0]
+                check('style modifié '+style,a.get('style')==style)
+                if style=='curved':
+                    p0,p1,c=a['start'],a['end'],a['control']
+                    mx=(p0['x']+2*c['x']+p1['x'])/4
+                    my=(p0['y']+2*c['y']+p1['y'])/4
+                    check('courbe au milieu de Bézier',max(abs(v-w) for v,w in zip(pixel(mx,my),red))<40,pixel=pixel(mx,my))
+                    inputs=[c for c in e['page']['controls'] if not c['label']]
+                    check('champs de courbure disponibles',len(inputs)==2)
+                    if len(inputs)==2:
+                        rx,ry,rw,rh=inputs[0]['rect']
+                        Q.click((round(e['client'][0]+(rx+rw/2)*e['scale']),round(e['client'][1]+(ry+rh/2)*e['scale'])),pump)
+                        H.keys(0x11,0x41)
+                        import ctypes
+                        for char in '900':
+                            arr=(H.KINPUT*2)(H.KINPUT(type=1,ki=H.KEYBDINPUT(0,ord(char),4,0,None)),H.KINPUT(type=1,ki=H.KEYBDINPUT(0,ord(char),6,0,None)))
+                            assert H.u32.SendInput(2,arr,ctypes.sizeof(H.KINPUT))==2
+                            pump(.15)
+                        H.keys(0x09);pump(.3)
+                        e=E.ed(pump)
+                        check('courbure modifiable',e['page']['annotations'][0]['control']['x']==900)
+                elif style=='double':
+                    import math
+                    s,t=a['start'],a['end']; dx=t['x']-s['x'];dy=t['y']-s['y'];length=math.hypot(dx,dy)
+                    for end,sign in [(s,1),(t,-1)]:
+                        # Intérieur de la tête, à l'écart de l'axe : prouve le triangle rempli et non un simple trait.
+                        px=end['x']+sign*dx/length*10-dy/length*3
+                        py=end['y']+sign*dy/length*10+dx/length*3
+                        check('tête double '+str(sign),max(abs(v-w) for v,w in zip(pixel(px,py),red))<50,pixel=pixel(px,py))
         E.close_editors(pump)
     finally:
         mires.close()

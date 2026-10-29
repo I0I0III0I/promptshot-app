@@ -33,6 +33,12 @@
 
 ## Contrôle en cours — étape 7
 
+- Modules des agents intégrés sur `v1` : géométrie des quatre flèches (`a5b18be`, 19 tests ciblés) et rendu Canvas des sept textes (`4c51cf7`, 21 tests ciblés). Le module texte n'est pas encore raccordé à l'interface : il n'est pas une fonctionnalité livrée.
+- Ligne et flèches raccordées à l'éditeur. Style choisi avec le composant Segmented existant ; courbure réglable par les deux coordonnées de contrôle, avec les champs Input existants. Aucun nouveau composant du design system. Ce mode de réglage est à valider par I0I0III0I.
+- Banc natif ligne S11 : 4/4. Banc natif flèches S16 : 15/15 (tracé, annuler/rétablir, changements de styles simple/courbe/double/fine, pixel sur la courbe, triangles des deux têtes, modification du point de contrôle). L'épaisseur fine est contrôlée dans les tests de géométrie ; sa finesse raster n'est pas mesurée par le banc natif.
+- Saisie numérique du banc : Unicode SendInput, pour ne pas dépendre des touches de la rangée numérique AZERTY.
+- Suite intégrée après raccordement : 177 tests Vitest et 13 cas appFlow réussis ; build Tauri release réussi (deux warnings dead_code déjà présents).
+
 - Suite automatique : 137 tests Vitest et 13 cas appFlow réussis.
 - Banc éditeur E14 : 12/13. Les fonctions et le déplacement 4K passent (p95 16,9 ms), mais l'ouverture mesurée vaut 818,9 / 585,4 / 533,5 / 523,2 / 490,3 ms et dépasse le plafond de 500 ms. Ce résultat reste rouge : les mesures antérieures de l'étape 6 ne suffisent pas à fermer le contrôle courant. Refaire la mesure hors compilation des agents, puis diagnostiquer si le dépassement persiste ; ne pas relâcher le seuil.
 - Une exécution S08 a échoué avant l'ouverture (capture non arrivée) ; relance S09 réussie. Ce défaut intermittent du chemin capture/ouverture reste à qualifier.
