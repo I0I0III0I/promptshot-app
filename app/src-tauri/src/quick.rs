@@ -4,7 +4,7 @@ use crate::capture::{Mode, Rect};
 use crate::screen::{self, Monitor};
 use serde::Serialize;
 use serde_json::json;
-use std::{path::PathBuf, sync::{atomic::{AtomicU64, Ordering}, Mutex}, time::{SystemTime, UNIX_EPOCH}};
+use std::{collections::HashMap, path::PathBuf, sync::{atomic::{AtomicU64, Ordering}, Arc, Mutex}, time::{SystemTime, UNIX_EPOCH}};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 pub const LABEL: &str = "quick";
@@ -27,7 +27,7 @@ pub struct Item {
     pub monitor: Monitor,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct ItemInfo { id: u64, w: u32, h: u32, bytes: usize, at: u64, mode: Mode, saved: Option<String>, copied: bool }
 
 impl Item {
@@ -44,7 +44,55 @@ impl Item {
 pub struct QuickState {
     items: Mutex<Vec<Item>>,
     closed: Mutex<Vec<Item>>,
+    /// Sources immuables détenues par les fenêtres, indépendantes de l'historique borné.
+    editors: Mutex<HashMap<String, Arc<EditorSnapshot>>>,
     next: AtomicU64,
+}
+
+pub(crate) struct EditorSnapshot {
+    png: Vec<u8>,
+    thumb: Vec<u8>,
+    info: ItemInfo,
+}
+
+impl QuickState {
+    pub(crate) fn editor_snapshot(&self, id: u64) -> Option<Arc<EditorSnapshot>> {
+        // Même ordre que push : items -> closed. Aucun appel de fenêtre sous ces verrous.
+        let items = self.items.lock().unwrap();
+        let closed = self.closed.lock().unwrap();
+        let editors = self.editors.lock().unwrap();
+        if let Some(snapshot) = editors.values().find(|s| s.info.id == id) {
+            return Some(Arc::clone(snapshot));
+        }
+        let it = items.iter().chain(closed.iter()).find(|i| i.id == id)?;
+        Some(Arc::new(EditorSnapshot { png: it.png.clone(), thumb: it.thumb.clone(), info: it.info() }))
+    }
+
+    pub(crate) fn pin_editor(&self, label: &str, snapshot: Arc<EditorSnapshot>) {
+        self.editors.lock().unwrap().insert(label.to_owned(), snapshot);
+    }
+
+    pub(crate) fn forget_editor(&self, label: &str) {
+        self.editors.lock().unwrap().remove(label);
+    }
+
+    fn image(&self, id: u64, full: bool) -> Option<Vec<u8>> {
+        let pick = |i: &Item| if full { i.png.clone() } else { i.thumb.clone() };
+        let items = self.items.lock().unwrap();
+        let closed = self.closed.lock().unwrap();
+        items.iter().chain(closed.iter()).find(|i| i.id == id).map(pick).or_else(|| {
+            self.editors.lock().unwrap().values().find(|s| s.info.id == id)
+                .map(|s| if full { s.png.clone() } else { s.thumb.clone() })
+        })
+    }
+
+    fn info(&self, id: u64) -> Option<ItemInfo> {
+        let items = self.items.lock().unwrap();
+        let closed = self.closed.lock().unwrap();
+        items.iter().chain(closed.iter()).find(|i| i.id == id).map(Item::info).or_else(|| {
+            self.editors.lock().unwrap().values().find(|s| s.info.id == id).map(|s| s.info.clone())
+        })
+    }
 }
 
 /// Fenêtre créée une fois au démarrage, cachée (même principe que les overlays de capture).
@@ -138,18 +186,13 @@ pub fn thumb(app: &AppHandle, path: &str) -> Option<Vec<u8>> {
     let id: u64 = parts.next()?.parse().ok()?;
     let full = parts.next() == Some("full");
     let st = app.state::<QuickState>();
-    let pick = |i: &Item| if full { i.png.clone() } else { i.thumb.clone() };
-    if let Some(v) = st.items.lock().unwrap().iter().find(|i| i.id == id).map(pick) { return Some(v); }
-    let r = st.closed.lock().unwrap().iter().find(|i| i.id == id).map(pick);
-    r
+    st.image(id, full)
 }
 
 /// Dimensions et date d'une capture (ouverte ou fermée), pour l'éditeur.
 #[tauri::command]
 pub fn quick_info(id: u64, st: State<'_, QuickState>) -> Option<ItemInfo> {
-    if let Some(i) = st.items.lock().unwrap().iter().find(|i| i.id == id) { return Some(i.info()); }
-    let r = st.closed.lock().unwrap().iter().find(|i| i.id == id).map(Item::info);
-    r
+    st.info(id)
 }
 
 #[tauri::command]
@@ -317,5 +360,115 @@ fn abs_rects(v: &serde_json::Value, x: i32, y: i32, k: f64) -> serde_json::Value
             json!([(x as f64 + f(0)).round(), (y as f64 + f(1)).round(), f(2).round(), f(3).round()])
         }
         other => other.clone(),
+    }
+}
+
+#[cfg(test)]
+mod editor_lifetime_tests {
+    use super::*;
+
+    #[test]
+    fn destroyed_window_releases_only_its_own_assets() {
+        let st = QuickState::default();
+        st.items.lock().unwrap().extend([item(1), item(2)]);
+        st.pin_editor("editor-1", st.editor_snapshot(1).unwrap());
+        st.pin_editor("editor-2", st.editor_snapshot(2).unwrap());
+        st.items.lock().unwrap().clear();
+        st.forget_editor("editor-pool");
+        st.forget_editor("editor-1");
+        assert!(st.image(1, true).is_none());
+        assert!(st.image(1, false).is_none());
+        assert!(st.info(1).is_none());
+        assert!(st.editor_snapshot(1).is_none());
+        assert_eq!(st.image(2, true), Some(vec![2; 12]));
+        st.forget_editor("editor-2");
+        assert!(st.info(2).is_none());
+    }
+
+    #[test]
+    fn late_destroy_of_old_owner_does_not_release_reopened_capture() {
+        let st = QuickState::default();
+        st.items.lock().unwrap().push(item(1));
+        let snapshot = st.editor_snapshot(1).unwrap();
+        let weak = Arc::downgrade(&snapshot);
+        st.pin_editor("editor-old", snapshot);
+        let reopened = st.editor_snapshot(1).unwrap();
+        assert!(Arc::ptr_eq(&weak.upgrade().unwrap(), &reopened));
+        st.pin_editor("editor-new", reopened);
+        st.items.lock().unwrap().clear();
+        st.forget_editor("editor-old");
+        st.forget_editor("editor-old");
+        assert_eq!(st.image(1, true), Some(vec![1; 12]));
+        st.forget_editor("editor-new");
+        assert!(weak.upgrade().is_none(), "last owner must free the snapshot");
+        assert!(st.info(1).is_none());
+    }
+
+    #[test]
+    fn failed_open_preparation_does_not_pin_or_remove_history() {
+        let st = QuickState::default();
+        remember_closed(&st, item(1));
+        let prepared = st.editor_snapshot(1).unwrap();
+        let weak = Arc::downgrade(&prepared);
+        drop(prepared); // create() failed, before a window could own it.
+        assert!(weak.upgrade().is_none());
+        assert!(st.editors.lock().unwrap().is_empty());
+        assert_eq!(st.closed.lock().unwrap().len(), 1);
+        assert!(st.editor_snapshot(999).is_none());
+        st.pin_editor("editor-retry", st.editor_snapshot(1).unwrap());
+        st.forget_editor("editor-retry");
+        assert!(st.info(1).is_some(), "closing an editor must not erase restore history");
+        st.closed.lock().unwrap().clear();
+        assert!(st.image(1, true).is_none());
+    }
+
+    #[test]
+    fn multiple_open_captures_outlive_history_and_release_independently() {
+        let st = QuickState::default();
+        for id in 1..=8 {
+            st.items.lock().unwrap().push(item(id));
+            st.pin_editor(&format!("editor-{id}"), st.editor_snapshot(id).unwrap());
+            let it = st.items.lock().unwrap().remove(0);
+            remember_closed(&st, it);
+        }
+        for id in 9..=16 { remember_closed(&st, item(id)); }
+        assert_eq!(st.closed.lock().unwrap().len(), MAX_CLOSED);
+        for id in 1..=8 {
+            assert_eq!(st.image(id, true), Some(vec![id as u8; 12]));
+            assert_eq!(st.image(id, false), Some(vec![id as u8; 3]));
+            assert_eq!(st.info(id).unwrap().id, id);
+            st.forget_editor(&format!("editor-{id}"));
+            assert!(st.image(id, true).is_none());
+            assert!(st.info(id).is_none());
+        }
+        assert!(st.editors.lock().unwrap().is_empty());
+    }
+
+    fn item(id: u64) -> Item {
+        Item {
+            id, png: vec![id as u8; 12], thumb: vec![id as u8; 3],
+            w: 4, h: 3, at: UNIX_EPOCH + std::time::Duration::from_secs(id),
+            mode: Mode::Area, saved: Some(PathBuf::from("capture.png")), copied: true,
+            monitor: Monitor { index: 0, name: "test".into(), primary: true,
+                x: 0, y: 0, w: 4, h: 3, scale: 1.0 },
+        }
+    }
+
+    #[test]
+    fn editor_assets_survive_bounded_history_eviction() {
+        let st = QuickState::default();
+        st.items.lock().unwrap().push(item(1));
+        let snapshot = st.editor_snapshot(1).unwrap();
+        st.pin_editor("editor-1", snapshot);
+        let it = st.items.lock().unwrap().remove(0);
+        remember_closed(&st, it);
+        for id in 2..=12 { remember_closed(&st, item(id)); }
+        assert_eq!(st.closed.lock().unwrap().len(), MAX_CLOSED);
+        assert_eq!(st.image(1, true), Some(vec![1; 12]));
+        assert_eq!(st.image(1, false), Some(vec![1; 3]));
+        assert_eq!(serde_json::to_value(st.info(1).unwrap()).unwrap(), json!({
+            "id": 1, "w": 4, "h": 3, "bytes": 12, "at": 1000,
+            "mode": "area", "saved": "capture.png", "copied": true,
+        }));
     }
 }

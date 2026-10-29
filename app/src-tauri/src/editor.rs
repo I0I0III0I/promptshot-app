@@ -66,14 +66,28 @@ pub fn open(app: &AppHandle, id: u64) -> Result<(), String> {
         let _ = w.set_focus();
         return Ok(());
     }
+    // Une seule copie des octets à l'ouverture ; les réouvertures partagent le snapshot.
+    // Le conserver localement avant de créer la fenêtre protège aussi de l'éviction concurrente.
+    let quick = app.state::<crate::quick::QuickState>();
+    let snapshot = quick.editor_snapshot(id).ok_or("capture introuvable")?;
     let t = Instant::now();
     let pooled = st.pool.lock().unwrap().take().filter(|l| app.get_webview_window(l).is_some());
     let l = match pooled { Some(l) => l, None => create(app)? };
-    st.opening.lock().unwrap().insert(l.clone(), t);
-    st.by_id.lock().unwrap().insert(id, l.clone());
+    {
+        // Sérialise l'attribution avec Destroyed/forget, sans création ni destruction sous verrou.
+        let mut owners = st.by_id.lock().unwrap();
+        if app.get_webview_window(&l).is_none() { return Err("fenêtre absente".into()); }
+        quick.pin_editor(&l, snapshot);
+        st.opening.lock().unwrap().insert(l.clone(), t);
+        owners.insert(id, l.clone());
+    }
     // La page reçoit la capture à afficher ; si elle n'est pas encore chargée, elle la demandera par
     // editor_pending au démarrage.
-    let _ = app.emit_to(&l, "editor-load", id);
+    if let Err(e) = app.emit_to(&l, "editor-load", id) {
+        forget(app, &l);
+        if let Some(w) = app.get_webview_window(&l) { let _ = w.destroy(); }
+        return Err(e.to_string());
+    }
     Ok(())
 }
 
@@ -88,8 +102,11 @@ pub fn editor_pending(app: AppHandle, window: tauri::WebviewWindow) -> Option<u6
 /// Fenêtre fermée : on oublie son attribution.
 pub fn forget(app: &AppHandle, label: &str) {
     let st = app.state::<EditorState>();
-    st.by_id.lock().unwrap().retain(|_, l| l != label);
+    let mut owners = st.by_id.lock().unwrap();
+    owners.retain(|_, l| l != label);
+    app.state::<crate::quick::QuickState>().forget_editor(label);
     st.opening.lock().unwrap().remove(label);
+    drop(owners);
     let mut pool = st.pool.lock().unwrap();
     if pool.as_deref() == Some(label) { *pool = None; }
 }
