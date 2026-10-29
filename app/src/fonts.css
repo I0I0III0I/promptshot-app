@@ -1,0 +1,6 @@
+/* README du design system, étape 4 : noms de famille fontsource. */
+.ps {
+  --ps-font: 'Geist Variable', 'Segoe UI Variable Text', system-ui, sans-serif;
+  --ps-mono: 'Geist Mono Variable', 'Cascadia Mono', ui-monospace, monospace;
+}
+html, body, #root { margin: 0; height: 100%; }

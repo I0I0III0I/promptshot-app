@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PromptShot",
+  "version": "0.1.0",
+  "identifier": "dev.promptshot.app",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:1430",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "hub",
+        "url": "index.html?w=hub",
+        "visible": false,
+        "skipTaskbar": true,
+        "decorations": false,
+        "width": 1,
+        "height": 1
+      }
+    ],
+    "security": { "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' data: blob: http://frozen.localhost http://asset.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:" }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico", "icons/icon.png"] }
+}
