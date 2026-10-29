@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { Button, FloatingBar, Divider, Icon, Kbd } from '../ds/components';
 import { captureApi, type Monitor } from './api';
 import { move, nudge, rectFrom, resize, toPhys, type Handle, type Pt, type Rect } from './geometry';
+import { Loupe, Crosshair } from './Loupe';
 
 /**
  * Overlay de sélection d'UN écran (écran « Sélection de zone » du prototype).
@@ -27,6 +28,8 @@ export function Overlay({ index }: { index: number }) {
   const shift = useRef(false);
   const space = useRef<{ from: Pt; start: Rect } | null>(null);
   const last = useRef<Pt>([0, 0]);
+  const [hover, setHover] = useState<{ p: Pt; css: [number, number] } | null>(null);
+  const [overHud, setOverHud] = useState(false);
   const dpr = window.devicePixelRatio;
 
   useEffect(() => { captureApi.monitor(index).then(setMon); }, [index]);
@@ -34,7 +37,7 @@ export function Overlay({ index }: { index: number }) {
   // Nouvelle session de capture : on repart d'une sélection vide.
   useEffect(() => {
     const un = listen('capture-start', () => {
-      setSel(null); drag.current = null; space.current = null; setActive(true);
+      setSel(null); drag.current = null; space.current = null; setHover(null); setActive(true);
       captureApi.monitor(index).then(setMon);
       requestAnimationFrame(() => requestAnimationFrame(() =>
         captureApi.painted(index, window.devicePixelRatio, window.innerWidth, window.innerHeight)));
@@ -90,8 +93,10 @@ export function Overlay({ index }: { index: number }) {
     else { drag.current = { kind: 'new', a: p }; setSel(rectFrom(p, p)); }
   };
   const onMove = (e: RPointerEvent<HTMLDivElement>) => {
+    const p = phys(e);
+    setHover({ p, css: [e.clientX, e.clientY] });
     const d = drag.current; if (!d) return;
-    const p = phys(e); last.current = p;
+    last.current = p;
     if (space.current) {
       setSel(move(space.current.start, p[0] - space.current.from[0], p[1] - space.current.from[1], W, H));
     } else if (d.kind === 'new') setSel(rectFrom(d.a, p, e.shiftKey));
@@ -109,7 +114,7 @@ export function Overlay({ index }: { index: number }) {
   const css = (v: number) => v / dpr;
   return (
     <div
-      onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
+      onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => setHover(null)}
       style={{ position: 'fixed', inset: 0, cursor: 'crosshair', userSelect: 'none', overflow: 'hidden' }}
     >
       {sel ? (
@@ -123,25 +128,43 @@ export function Overlay({ index }: { index: number }) {
               left: css(sel.x + fx * sel.w), top: css(sel.y + fy * sel.h), cursor: CURSOR[h],
             }} />
           ))}
-          <span className="ps-badge t-mono" style={{
-            position: 'absolute', left: css(sel.x), top: css(sel.y + sel.h) + 12, pointerEvents: 'none',
-          }}>{sel.w} × {sel.h}</span>
+          <span style={{
+            position: 'absolute', left: css(sel.x), top: `calc(${css(sel.y + sel.h)}px + var(--ps-s-3))`,
+            display: 'flex', gap: 'var(--ps-s-1)', pointerEvents: 'none',
+          }}>
+            <span className="ps-badge t-mono" style={{ background: 'var(--pri-bg)', color: 'var(--pri-tx)' }}>
+              {Math.round(sel.w / dpr)} × {Math.round(sel.h / dpr)}
+            </span>
+            {dpr !== 1 && (
+              <span className="ps-badge t-mono">@{Math.round(dpr * 100)} % · {sel.w} × {sel.h} px</span>
+            )}
+          </span>
         </>
       ) : (
         <div style={{ position: 'absolute', inset: 0, background: 'var(--scrim)' }} />
       )}
-      <div onPointerDown={(e) => e.stopPropagation()} style={{ position: 'absolute', left: '50%', top: 'var(--ps-s-5)', transform: 'translateX(-50%)', cursor: 'default' }}>
-        <FloatingBar ariaLabel="Sélection de zone" style={{ gap: 12, padding: '0 6px 0 12px' }}>
-          <span className="t-sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--sel)', fontWeight: 500 }}>
+      {hover && !overHud && (
+        <>
+          <Crosshair p={hover.p} dpr={dpr} />
+          <Loupe index={index} p={hover.p} cursorCss={hover.css} />
+        </>
+      )}
+      <div
+        onPointerDown={(e) => e.stopPropagation()}
+        onPointerEnter={() => setOverHud(true)} onPointerLeave={() => setOverHud(false)}
+        style={{ position: 'absolute', left: '50%', top: 'var(--ps-s-5)', transform: 'translateX(-50%)', cursor: 'default' }}
+      >
+        <FloatingBar ariaLabel="Sélection de zone" style={{ gap: 'var(--ps-s-3)', padding: '0 var(--ps-s-2) 0 var(--ps-s-3)' }}>
+          <span className="t-sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-s-2)', color: 'var(--sel)', fontWeight: 500 }}>
             <Icon name="freeze" size={14} />Écran figé
           </span>
           <Divider />
-          <span className="t-sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 500 }}>
+          <span className="t-sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-s-2)', fontWeight: 500 }}>
             <Icon name="area" size={14} />Zone
           </span>
           <Divider />
-          <span className="t-sm t-2" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Kbd keys="Maj" />carré</span>
-          <span className="t-sm t-2" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Kbd keys="Espace" />déplacer</span>
+          <span className="t-sm t-2" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-s-2)' }}><Kbd keys="Maj" />carré</span>
+          <span className="t-sm t-2" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-s-2)' }}><Kbd keys="Espace" />déplacer</span>
           <Button variant="ghost" size="sm" onClick={cancel}>Annuler</Button>
           <Button variant="primary" size="sm" disabled={!sel} onClick={() => confirm(sel)}>Capturer</Button>
         </FloatingBar>

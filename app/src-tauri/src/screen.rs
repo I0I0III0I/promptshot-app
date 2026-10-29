@@ -120,6 +120,26 @@ pub fn place(hwnd: HWND, m: &Monitor, show: bool) {
     unsafe { SetWindowPos(hwnd, HWND_TOPMOST, m.x, m.y, m.w, m.h, flags) };
 }
 
+/// Donne le clavier à une fenêtre de l'app alors qu'une autre application est au premier plan.
+/// Windows refuse SetForegroundWindow à un processus en arrière-plan : on rattache temporairement
+/// notre fil d'entrée à celui de la fenêtre active (méthode documentée AttachThreadInput).
+pub fn force_foreground(hwnd: HWND) -> bool {
+    use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg == hwnd { return true; }
+        let me = GetCurrentThreadId();
+        let other = if fg.is_null() { 0 } else { GetWindowThreadProcessId(fg, null_mut()) };
+        let attached = other != 0 && other != me && AttachThreadInput(other, me, 1) != 0;
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+        SetFocus(hwnd);
+        if attached { AttachThreadInput(other, me, 0); }
+        GetForegroundWindow() == hwnd
+    }
+}
+
 pub fn hide(hwnd: HWND) {
     unsafe { ShowWindow(hwnd, SW_HIDE) };
 }

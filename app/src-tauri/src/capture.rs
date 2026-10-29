@@ -16,6 +16,8 @@ struct Session {
     t0: Instant,
     timings: BTreeMap<String, f64>,
     painted: Vec<serde_json::Value>,
+    /// Écran du curseur : son overlay reçoit le clavier.
+    active: usize,
 }
 
 #[derive(Default)]
@@ -114,7 +116,7 @@ fn begin_area(app: &AppHandle, t0: Instant) {
     // 2. Image figée affichée par des fenêtres natives : c'est « l'écran figé » perçu.
     frozen::show(&frames);
     timings.insert("ecran_fige_ms".into(), ms(t0));
-    *st.session.lock().unwrap() = Some(Session { frames, t0, timings, painted: vec![] });
+    *st.session.lock().unwrap() = Some(Session { frames, t0, timings, painted: vec![], active: 0 });
     // 3. Interface de sélection au-dessus.
     if let Err(e) = prepare_overlays(app, &mons) { eprintln!("overlays : {e}"); }
     let (cx, cy) = screen::cursor();
@@ -128,9 +130,9 @@ fn begin_area(app: &AppHandle, t0: Instant) {
             }
         }
     }
-    if let Some(w) = app.get_webview_window(&label(active)) { let _ = w.set_focus(); }
     let _ = app.emit("capture-start", json!({ "active": active }));
     if let Some(s) = st.session.lock().unwrap().as_mut() { s.timings.insert("overlays_affiches_ms".into(), ms(t0)); }
+    if let Some(s) = st.session.lock().unwrap().as_mut() { s.active = active; }
     flow(app, json!({ "type": "START", "mode": "area" }));
 }
 
@@ -165,8 +167,50 @@ pub fn overlay_painted(app: AppHandle, index: usize, dpr: f64, inner_w: f64, inn
     s.painted.push(json!({ "index": index, "dpr": dpr, "window_rect": rect, "covers_monitor": covers, "ms": ms(s.t0) }));
     if s.painted.len() == s.frames.len() {
         s.timings.insert("selection_prete_ms".into(), ms(s.t0));
+        // Clavier (Échap, Entrée, flèches, Maj, Espace) sur l'overlay de l'écran du curseur, sans clic préalable.
+        // Après l'affichage : l'activation bloque le fil principal ~100 ms sans rien changer à l'écran.
+        let active = s.active;
+        drop(g);
+        let fg = app.get_webview_window(&label(active)).map(|w| {
+            let ok = w.hwnd().map(|h| screen::force_foreground(h.0 as _)).unwrap_or(false);
+            let _ = w.set_focus();
+            ok
+        }).unwrap_or(false);
+        let mut g = st.session.lock().unwrap();
+        let Some(s) = g.as_mut() else { return };
+        s.timings.insert("clavier_obtenu".into(), if fg { 1.0 } else { 0.0 });
+        s.timings.insert("clavier_ms".into(), ms(s.t0));
         test_hook(&app, "ready.json", &json!({ "timings": s.timings, "overlays": s.painted }));
     }
+}
+
+/// Côté de la grille de la loupe (design « Zone + loupe » : 11 × 11 pixels).
+pub const LOUPE: i32 = 11;
+
+/// Pixels de l'image FIGÉE autour du pixel (x, y) local à l'écran : 121 couleurs 0xRRGGBB, -1 hors écran.
+#[tauri::command]
+pub fn magnifier(app: AppHandle, index: usize, x: i32, y: i32, st: State<'_, CaptureState>) -> Vec<i32> {
+    let g = st.session.lock().unwrap();
+    let Some(f) = g.as_ref().and_then(|s| s.frames.get(index)) else { return vec![] };
+    let m = &f.mon;
+    let r = LOUPE / 2;
+    let (x0, y0) = ((x - r).max(0), (y - r).max(0));
+    let (x1, y1) = ((x + r + 1).min(m.w), (y + r + 1).min(m.h));
+    let mut out = vec![-1i32; (LOUPE * LOUPE) as usize];
+    if x1 > x0 && y1 > y0 {
+        let px = f.read(x0, y0, x1 - x0, y1 - y0);
+        for yy in y0..y1 {
+            for xx in x0..x1 {
+                let i = (((yy - y0) * (x1 - x0) + (xx - x0)) * 4) as usize;
+                let rgb = ((px[i + 2] as i32) << 16) | ((px[i + 1] as i32) << 8) | px[i] as i32;
+                out[((yy - y + r) * LOUPE + (xx - x + r)) as usize] = rgb;
+            }
+        }
+    }
+    let (mx, my) = (m.x, m.y);
+    drop(g);
+    test_hook(&app, "loupe.json", &json!({ "index": index, "x": x, "y": y, "abs": [x + mx, y + my], "grid": out }));
+    out
 }
 
 #[tauri::command]

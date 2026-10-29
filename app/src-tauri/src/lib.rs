@@ -40,6 +40,7 @@ pub fn run() {
             capture::overlay_monitor,
             capture::overlay_painted,
             capture::finish_area,
+            capture::magnifier,
             capture::cancel_capture,
         ])
         .setup(|app| {
