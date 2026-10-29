@@ -4,3 +4,5 @@
   --ps-mono: 'Geist Mono Variable', 'Cascadia Mono', ui-monospace, monospace;
 }
 html, body, #root { margin: 0; height: 100%; }
+/* Fenêtre d'overlay transparente : l'image figée est dessous (fenêtre native). */
+.ps-overlay-root { background: transparent; }

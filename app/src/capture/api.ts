@@ -1,0 +1,13 @@
+import { invoke } from '@tauri-apps/api/core';
+import type { Rect } from './geometry';
+
+export interface Monitor { index: number; name: string; primary: boolean; x: number; y: number; w: number; h: number; scale: number }
+
+export const captureApi = {
+  monitor: (index: number) => invoke<Monitor | null>('overlay_monitor', { index }),
+  painted: (index: number, dpr: number, innerW: number, innerH: number) =>
+    invoke<void>('overlay_painted', { index, dpr, innerW, innerH }),
+  /** Rectangle en pixels physiques ABSOLUS (bureau virtuel). */
+  finish: (index: number, rect: Rect) => invoke<void>('finish_area', { index, rect }),
+  cancel: () => invoke<void>('cancel_capture'),
+};

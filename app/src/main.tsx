@@ -6,13 +6,17 @@ import './fonts.css';
 import { PsRoot, ToastProvider } from './ds/components';
 import { routeOf } from './route';
 import { Hub } from './windows/Hub';
+import { Overlay } from './capture/Overlay';
 
 const route = routeOf(location.search);
 
 createRoot(document.getElementById('root')!).render(
-  <PsRoot initial="system">
-    <ToastProvider>
-      {route.kind === 'hub' && <Hub />}
-    </ToastProvider>
-  </PsRoot>,
+  route.kind === 'overlay' ? (
+    // L'overlay de capture est toujours en thème sombre (prototype : écran figé + HUD sombre).
+    <PsRoot initial="dark" className="ps-overlay-root"><Overlay index={route.index} /></PsRoot>
+  ) : (
+    <PsRoot initial="system">
+      <ToastProvider><Hub /></ToastProvider>
+    </PsRoot>
+  ),
 );

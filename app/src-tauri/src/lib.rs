@@ -1,4 +1,7 @@
-//! PromptShot : socle de l'application (zone de notification, raccourci global, fenêtre centrale).
+//! PromptShot : socle de l'application (zone de notification, raccourci global, navigation).
+mod capture;
+mod frozen;
+mod screen;
 mod tray;
 
 use tauri::{AppHandle, Emitter};
@@ -9,31 +12,41 @@ pub fn flow(app: &AppHandle, event: serde_json::Value) {
     let _ = app.emit_to("hub", "flow", event);
 }
 
-/// Raccourci All-In-One par défaut (cahier des charges §4) : Ctrl+Maj+S.
+/// Raccourci par défaut (cahier des charges §4) : Ctrl+Maj+S. En V1, il lance la capture de zone ;
+/// il ouvrira le mode All-In-One en V2.
 pub fn default_shortcut() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyS)
 }
 
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            flow(app, serde_json::json!({ "type": "HOTKEY_ALL_IN_ONE" }));
-        }))
+        .manage(capture::CaptureState::default())
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| capture::trigger(app, 0)))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, sc, ev| {
                     if ev.state() == ShortcutState::Pressed && *sc == default_shortcut() {
-                        flow(app, serde_json::json!({ "type": "HOTKEY_ALL_IN_ONE" }));
+                        capture::trigger(app, 0);
                     }
                 })
                 .build(),
         )
+        .invoke_handler(tauri::generate_handler![
+            capture::overlay_monitor,
+            capture::overlay_painted,
+            capture::finish_area,
+            capture::cancel_capture,
+        ])
         .setup(|app| {
+            capture::trace("setup: début");
             tray::install(app.handle())?;
             if let Err(e) = app.global_shortcut().register(default_shortcut()) {
                 // Conflit (autre application) : l'app reste utilisable depuis la zone de notification.
                 eprintln!("raccourci Ctrl+Maj+S indisponible : {e}");
             }
+            capture::trace("setup: tray + raccourci ok");
+            capture::prepare_overlays(app.handle(), &screen::monitors())?;
+            capture::trace("setup: fin");
             Ok(())
         })
         .run(tauri::generate_context!())
