@@ -36,6 +36,21 @@ pub fn trace(msg: &str) {
     }
 }
 
+/// Mémoire des overlays cachés (cahier des charges §4 : < 150 Mo au repos). WebView2 réduit sa
+/// mémoire en niveau « bas » (pages et caches déchargés) ; on repasse en « normal » avant d'afficher.
+fn webview_memory(w: &tauri::WebviewWindow, low: bool) {
+    let _ = w.with_webview(move |wv| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::*;
+        use windows_core::Interface;
+        if let Ok(core) = wv.controller().CoreWebView2() {
+            if let Ok(c19) = core.cast::<ICoreWebView2_19>() {
+                let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+                let _ = c19.SetMemoryUsageTargetLevel(level);
+            }
+        }
+    });
+}
+
 fn ms(t0: Instant) -> f64 { (t0.elapsed().as_secs_f64() * 10_000.0).round() / 10.0 }
 fn label(i: usize) -> String { format!("overlay-{i}") }
 
@@ -62,9 +77,13 @@ pub fn prepare_overlays(app: &AppHandle, mons: &[Monitor]) -> tauri::Result<()> 
             .skip_taskbar(true)
             .focused(false)
             .visible(false)
+            // Mêmes arguments que la fenêtre hub (tauri.conf.json) : toutes les WebView partagent un
+            // seul environnement WebView2, qui exige des arguments identiques.
+            .additional_browser_args(crate::WEBVIEW_ARGS)
             .build()?;
         trace(&format!("overlay {} construit", m.index));
         screen::place(w.hwnd()?.0 as _, m, false);
+        webview_memory(&w, true);
         trace(&format!("overlay {} placé", m.index));
     }
     Ok(())
@@ -102,6 +121,7 @@ fn begin_area(app: &AppHandle, t0: Instant) {
     let active = mons.iter().position(|m| m.contains(cx, cy)).unwrap_or(0);
     for m in &mons {
         if let Some(w) = app.get_webview_window(&label(m.index)) {
+            webview_memory(&w, false);
             if let Ok(h) = w.hwnd() {
                 screen::place(h.0 as _, m, true);
                 if screen::window_rect(h.0 as _) != (m.x, m.y, m.w, m.h) { screen::place(h.0 as _, m, true); }
@@ -116,7 +136,12 @@ fn begin_area(app: &AppHandle, t0: Instant) {
 
 fn end_session(app: &AppHandle) -> Option<Session> {
     let st = app.state::<CaptureState>();
-    for (l, w) in app.webview_windows() { if l.starts_with("overlay-") { if let Ok(h) = w.hwnd() { screen::hide(h.0 as _); } } }
+    for (l, w) in app.webview_windows() {
+        if l.starts_with("overlay-") {
+            if let Ok(h) = w.hwnd() { screen::hide(h.0 as _); }
+            webview_memory(&w, true);
+        }
+    }
     frozen::close_all();
     let s = st.session.lock().unwrap().take();
     s

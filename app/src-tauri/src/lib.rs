@@ -7,6 +7,11 @@ mod tray;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
+/// Arguments WebView2 communs (identiques à « additionalBrowserArgs » dans tauri.conf.json).
+/// Valeurs par défaut de Tauri + `--in-process-gpu` : le rendu GPU reste actif mais sans processus GPU
+/// séparé (~100 Mo de moins au repos ; cahier des charges §4 : < 150 Mo).
+pub const WEBVIEW_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --in-process-gpu";
+
 /// Événement de navigation envoyé au reducer appFlow porté par la fenêtre « hub ».
 pub fn flow(app: &AppHandle, event: serde_json::Value) {
     let _ = app.emit_to("hub", "flow", event);
