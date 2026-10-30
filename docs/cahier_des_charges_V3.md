@@ -67,7 +67,7 @@ Un équivalent Windows de CleanShot X : capturer, annoter, partager vite, avec u
 |---|---|---|
 | **Étape 0** | Prototype jetable : capture exacte sur 1 puis 2 écrans, à 100 % et 150 % | Risque n°1 (DPI, multi-écrans). Décide Tauri ou repli. |
 | **V1 : Capturer et annoter** | Zone, plein écran, fenêtre, minuteur, crosshair, loupe, gel de l'écran ; overlay complet ; éditeur avec tous les outils retenus, palette, rotation/retournement, redimensionnement, combinaison d'images ; **fichier de projet éditable (.pshot)** ; copie, enregistrement, glisser-déposer ; thèmes clair/sombre ; icône de notification, raccourcis, réglages de base | Le cœur du produit. Le format de projet doit être pensé dès le début : chaque annotation est un objet JSON. |
-| **V2 : Présenter et retrouver** | Background tool, fenêtre avec arrière-plan/transparente, All-In-One, **historique 30 jours**, **OCR anglais** + QR codes | Valorise les captures, sans bloquer la V1. |
+| **V2 : Présenter et retrouver** | Background tool, fenêtre avec arrière-plan/transparente, All-In-One, **historique 30 jours**, **OCR anglais et français** + QR codes | Valorise les captures, sans bloquer la V1. |
 | **V3 : Avancé** | Captures flottantes, capture défilante verticale puis horizontale | Techniquement les plus risquées. |
 
 Chaque version se termine par une validation de I0I0III0I. Pas de fonction hors de cette liste. Un changement à la fois, un test après chaque étape.
@@ -77,7 +77,7 @@ Chaque version se termine par une validation de I0I0III0I. Pas de fonction hors 
 - Image capturée en résolution physique.
 - Raccourci → écran figé < 300 ms ; ouverture de l'éditeur < 500 ms ; édition fluide jusqu'en 4K ; mémoire au repos < 150 Mo.
 - Aucun appel réseau. Les données restent sur la machine.
-- OCR : moteur local en anglais uniquement (OCR Windows intégré ou Tesseract `eng`, à valider à l'étape correspondante).
+- OCR V2 : moteur local prenant en charge l'anglais et le français, accents compris (OCR Windows intégré ou Tesseract `eng` + `fra`, choix à valider à l'étape correspondante). Périmètre bilingue demandé par I0I0III0I ; aucune implémentation OCR en V1.
 - Fichier `.pshot` : versionné (champ `version`), contient image d'origine + liste d'annotations (type, position, taille, style) + paramètres d'arrière-plan éventuels ; doit rester lisible par les versions futures.
 - Raccourcis modifiables ; vérifier les conflits avec Raycast et PowerToys (`Win+Maj+S` est pris par Windows ; défaut proposé : `Ctrl+Maj+S`).
 
@@ -110,7 +110,7 @@ Règles de design (issues du système) :
 1. Capture exacte sur 2 écrans d'échelles différentes.
 2. Annoter une capture réelle avec chaque outil retenu, copier et coller dans un chat IA.
 3. Enregistrer un `.pshot`, redémarrer Windows, le rouvrir et modifier une annotation.
-4. OCR : une image de texte anglais est copiée correctement ; un texte en français n'est pas un critère.
+4. OCR V2 : les images de texte anglais et de texte français, accents compris, sont transcrites et copiées correctement ; les deux langues sont des critères d'acceptation.
 5. Historique : une capture datée de plus de 30 jours est supprimée automatiquement ; un `.pshot` n'est pas supprimé.
 6. Glisser-déposer de l'overlay vers 3 applications différentes.
 7. Aucun appel réseau détecté.
