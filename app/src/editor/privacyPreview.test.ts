@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { redactPreview } from './privacyPreview';
+import { privacyRect, redactPreview } from './privacyPreview';
 import { blur, type RasterImage } from './raster';
 import { IDENTITY, type BlurAnnotation } from './model/types';
 import { randomPixelate } from './raster/randomPixelate';
@@ -32,5 +32,21 @@ describe('document-coordinate destructive privacy preview',()=>{
   });
   it('leaves source unchanged when no privacy annotation exists',()=>{
     const s=source();expect(redactPreview(s,[])).toBe(s);
+  });
+  it('composes overlapping blur and random pixelation in annotation order',()=>{
+    const s=source(),snapshot=s.data.slice();
+    const pixel={...mark,type:'pixelate' as const,blockSize:8,seed:42,x:20,y:20};
+    const expected=randomPixelate(blur(s,{x:10,y:12,width:24,height:20},16),{x:20,y:20,width:24,height:20},8,42);
+    expect(redactPreview(s,[mark,pixel])).toEqual(expected);
+    expect(s.data).toEqual(snapshot);
+  });
+  it('uses outward integer bounds for a rotated fractional rectangle',()=>{
+    const rotated={...mark,transform:[0,1,-1,0,39.5,2.25] as const};
+    expect(privacyRect(rotated)).toEqual({x:7,y:12,width:21,height:25});
+  });
+  it('ignores ordinary vector annotations in both the clip and the raster',()=>{
+    const s=source(),ordinary={...mark,type:'rectFill' as const};
+    expect(privacyRect(ordinary)).toBeNull();
+    expect(redactPreview(s,[ordinary])).toBe(s);
   });
 });
