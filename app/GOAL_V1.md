@@ -47,4 +47,11 @@ de la réussite des tests fonctionnels ou de l'utilisation des composants du DS.
 
 Les étapes 4 à 12 sont commitées, chacune avec son test de sortie réussi. Une passe finale de non-régression est
 faite (capture, loupe, clavier, mémoire, délais). Le rapport `app/RAPPORT_V1.md` contient ce qui a été vérifié,
-les écarts, les décisions à valider et ce qui n'a pas été vérifié. Ne pas commencer la V2.
+les écarts, les décisions à valider et ce qui n'a pas été vérifié. Ne pas commencer la V2 avant cette clôture.
+
+## Mandat suivant autorisé par I0I0III0I
+I0I0III0I autorise explicitement l'enchaînement de la V2 sans nouvelle demande d'autorisation **une fois la V1
+réellement terminée et vérifiée**, rapport final et recette UI/UX compris. Cela remplace l'ancienne interdiction
+absolue de commencer la V2, mais ne réduit aucune condition de fin V1 et n'autorise pas la V3.
+Pour la V2, l'OCR reste local et doit prendre en charge l'anglais **et** le français, conformément au cahier
+des charges mis à jour. Les autres limites de sécurité, de design et de publication restent applicables.

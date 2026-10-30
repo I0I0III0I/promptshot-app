@@ -31,6 +31,13 @@
 | 27 | 6 | Banc Quick Access : Chrome lancé en instance isolée (profil temporaire), Edge en session invité ; les fenêtres déjà ouvertes par l'utilisateur sont ignorées | Une fenêtre Chrome personnelle ouverte captait le dépôt | Technique |
 | 28 | 7 (partiel) | Rectangle plein et ellipse activés, mêmes coordonnées physiques et historique que le rectangle. Rendu contrôlé par pixels écran sur mire synthétique (S09 : 4/4, S07 : 5/5). Les poignées sont masquées avant de contrôler le sommet de l'ellipse. | Livraison outil par outil, sans changer le design system | Technique |
 
+## Recette UI/UX — Quick Access : erreurs et focus clavier
+
+- Intégration `213f57b` (agent `d683d77`) : échecs des actions et fermeture automatique rendus dans un toast DS persistant avec reprise, verrou synchrone des actions, état En cours, décompte suspendu pendant traitement/erreur et focus clavier (y compris passage entre boutons). Succès affiché uniquement à partir de l'état natif observé. Les appels natifs ne sont plus exécutés dans un updater React.
+- **18 tests Quick Access**, suite **422 tests Vitest + 13 scénarios appFlow**, build Tauri réussis dans le principal. Banc natif Q16_FEEDBACK **10/10**, copie pixel pour pixel, PNG écrit exact, infos/fermer/restaurer, pile bornée, position/taille et fermeture automatique. Un seul écran physique : le contrôle nommé multi-écrans parcourt ici un seul écran, aucune couverture supplémentaire revendiquée. Dépôt omis explicitement par `--no-drag`.
+- Restent à qualifier nativement : message d'erreur et focus clavier temporisé, fidélité visuelle du toast. Choisir un dossier est réservé au raccord réglages étape 12 ; Réessayer le glisser demande de refaire le geste, pas de drag artificiel sans bouton maintenu. Les erreurs natives tardives seulement journalisées ne sont pas revendiquées couvertes par les rejets IPC.
+- Mandat suivant mis à jour dans GOAL_V1 : I0I0III0I autorise la V2 sans nouvelle autorisation **après** clôture vérifiée V1, rapport et recette UI/UX compris. Aucune V2 démarrée et aucune condition de fin V1 réduite.
+
 ## Étape 10 — projet éditable intégré, association à qualifier
 
 ### Complément : ouverture par association Windows et bundle préparé
