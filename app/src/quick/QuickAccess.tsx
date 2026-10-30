@@ -2,8 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Pointer
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { Badge, GooeyButton, IconButton, Icon, ToastProvider, useToast } from '../ds/components';
-import { getSettings } from '../settings/api';
-import { migrateSettings, type Settings } from '../settings/model';
+import { observeSettings } from '../settings/observe';
+import { defaults, type Settings } from '../settings/model';
 import { CARD_WIDTH, formatAgo, formatBytes, formatMeta, thumbHeight, type CardSize } from './format';
 import './quick.css';
 
@@ -25,14 +25,17 @@ const MODE_LABEL: Record<string, string> = { area: 'Zone', window: 'Fenêtre', s
 export function QuickAccess() {
   const [items, setItems] = useState<Item[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [settingsError, setSettingsError] = useState('');
   const stack = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    api.list().then(setItems);
-    getSettings().then(setSettings).catch(() => {});
-    const a = listen<Item[]>('quick-changed', (e) => setItems(e.payload));
-    const b = listen<unknown>('settings-changed', (e) => { try { setSettings(migrateSettings(e.payload)); } catch { /* ignoré */ } });
-    return () => { a.then((f) => f()); b.then((f) => f()); };
+    let live = true, revision = 0;
+    const a = listen<Item[]>('quick-changed', (e) => { if (live) { revision++; setItems(e.payload); } });
+    a.then(async () => { const at = revision; const list = await api.list(); if (live && at === revision) setItems(list); }).catch(console.error);
+    const stop = observeSettings(s => { setSettings(s); setSettingsError(''); }, error => {
+      setSettings(s => s ?? defaults()); setSettingsError(`Réglages indisponibles : ${String(error)}`);
+    });
+    return () => { live = false; stop(); a.then((f) => f()).catch(() => {}); };
   }, []);
 
   // Taille de la fenêtre = taille de la pile ; rectangles des boutons transmis pour les bancs de test.
@@ -60,6 +63,7 @@ export function QuickAccess() {
   const size = settings.quickAccessSize as CardSize;
   return (
     <div ref={stack} className="qa-stack" style={{ width: CARD_WIDTH[size] }}>
+      {settingsError && <p role="alert" className="t-sm" style={{ color: 'var(--danger)' }}>{settingsError}</p>}
       {items.map((it, i) => (
         <div key={it.id} className="qa-entry"><ToastProvider>
           <Card item={it} size={size} newest={i === items.length - 1} autoClose={settings.quickAccessSeconds} />

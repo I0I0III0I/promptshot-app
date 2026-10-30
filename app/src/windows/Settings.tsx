@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { invoke } from '@tauri-apps/api/core';
 import { Button, Input, Segmented, Toggle, SettingRow, TitleBar, PanelSection, Skeleton, useTheme, type IconName } from '../ds/components';
 import { getSettings, setSettings } from '../settings/api';
 import { validateSettings, type Settings as SettingsModel } from '../settings/model';
@@ -9,16 +10,28 @@ const tabs = ['Général', 'Raccourcis', 'Capture', 'Quick Access', 'Éditeur', 
 type Tab = typeof tabs[number];
 const icons: Record<Tab, IconName> = { Général: 'settings', Raccourcis: 'keyboard', Capture: 'area', 'Quick Access': 'layers', Éditeur: 'annotate', 'À propos': 'info' };
 
-/** Export only: the integrator owns window creation and routing. Must be under PsRoot. */
+/** Settings are a draft until explicitly saved. Must be under PsRoot. */
 export function Settings({ initialSettings, initialTab = 'Général' }: { initialSettings?: SettingsModel; initialTab?: Tab }) {
   const [settings, update] = useState<SettingsModel | null>(initialSettings ?? null);
   const [saved, setSaved] = useState<SettingsModel | null>(initialSettings ?? null);
   const [tab, setTab] = useState<Tab>(initialTab);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [editingDirectory, setEditingDirectory] = useState(false);
+
   const { setPref } = useTheme();
   const dirty = JSON.stringify(settings) !== JSON.stringify(saved);
+  const closeGuard = useRef({ dirty, busy });
+  closeGuard.current = { dirty, busy };
+  useEffect(() => {
+    const un = getCurrentWindow().onCloseRequested(event => {
+      if (closeGuard.current.dirty || closeGuard.current.busy) {
+        event.preventDefault();
+        setError(closeGuard.current.busy ? 'Veuillez attendre la fin de l’opération.' : 'Enregistrez ou annulez vos modifications avant de fermer.');
+      }
+    });
+    un.catch(e => setError(String(e)));
+    return () => { un.then(f => f()).catch(() => {}); };
+  }, []);
   useEffect(() => {
     if (initialSettings) return;
     let live = true;
@@ -40,7 +53,16 @@ export function Settings({ initialSettings, initialTab = 'Général' }: { initia
     finally { setBusy(false); }
   }
   function reset() { if (saved) { update(saved); setError(''); } }
+  async function chooseDirectory() {
+    setBusy(true); setError('');
+    try {
+      const directory = await invoke<string | null>('choose_save_directory', { directory: settings?.saveDirectory ?? '' });
+      if (directory !== null) update(s => s && ({ ...s, saveDirectory: directory }));
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
   function close() {
+    if (busy) { setError('Veuillez attendre la fin de l’opération.'); return; }
     if (dirty) { setError('Enregistrez ou annulez vos modifications avant de fermer.'); return; }
     getCurrentWindow().close().catch(e => setError(String(e)));
   }
@@ -61,9 +83,8 @@ export function Settings({ initialSettings, initialTab = 'Général' }: { initia
               <SettingRow label="Lancer au démarrage de Windows" description="L’icône reste dans la zone de notification."><Toggle label="Lancer au démarrage" checked={settings.launchAtStartup} onChange={v => change('launchAtStartup', v)} /></SettingRow>
             </PanelSection>
             <PanelSection title="Enregistrement">
-              <SettingRow label="Dossier" description={<span className="t-mono t-trunc" title={settings.saveDirectory}>{settings.saveDirectory || 'Images / PromptShot'}</span>}><Button variant="secondary" size="sm" icon="folder" onClick={() => setEditingDirectory(v => !v)}>Changer…</Button></SettingRow>
-              {editingDirectory && <Input label="Chemin absolu du dossier" mono value={settings.saveDirectory} onChange={e => change('saveDirectory', e.target.value)} help="Exemple : C:\Captures. Le dossier sera utilisé par les sorties image." />}
-              <SettingRow label="Format"><Segmented ariaLabel="Format" value={settings.imageFormat} options={[{ value: 'png', label: 'PNG' }, { value: 'jpg', label: 'JPG' }]} onChange={v => change('imageFormat', v)} /></SettingRow>
+              <SettingRow label="Dossier" description={<span className="t-mono t-trunc" title={settings.saveDirectory}>{settings.saveDirectory || 'Images / PromptShot'}</span>}><Button variant="secondary" size="sm" icon="folder" onClick={() => void chooseDirectory()}>Changer…</Button></SettingRow>
+              <SettingRow label="Format" description="Sauvegarde rapide uniquement. L’export de l’éditeur et les glissers restent en PNG."><Segmented ariaLabel="Format" value={settings.imageFormat} options={[{ value: 'png', label: 'PNG' }, { value: 'jpg', label: 'JPG' }]} onChange={v => change('imageFormat', v)} /></SettingRow>
             </PanelSection>
           </>}
           {tab === 'Raccourcis' && <PanelSection title="Capture de zone">

@@ -21,7 +21,7 @@ const HANDLES: Array<[Handle, number, number]> = [
 const CURSOR: Record<Handle, string> = { n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', ne: 'nesw-resize', sw: 'nesw-resize', nw: 'nwse-resize', se: 'nwse-resize' };
 
 /** Sélection de zone (écran « Zone + loupe »). Remontée à chaque session (clé), donc état neuf. */
-export function AreaSelect({ index, mon, onEnd }: { index: number; mon: Monitor; onEnd: () => void }) {
+export function AreaSelect({ index, mon, onEnd, showMagnifier = true, showCrosshair = true }: { index: number; mon: Monitor; onEnd: () => void; showMagnifier?: boolean; showCrosshair?: boolean }) {
   const [sel, setSel] = useState<Rect | null>(null);
   const drag = useRef<Drag | null>(null);
   const shift = useRef(false);
@@ -135,8 +135,8 @@ export function AreaSelect({ index, mon, onEnd }: { index: number; mon: Monitor;
       )}
       {hover && !overHud && (
         <>
-          <Crosshair p={hover.p} dpr={dpr} />
-          <Loupe index={index} p={hover.p} cursorCss={hover.css} />
+          {showCrosshair && <Crosshair p={hover.p} dpr={dpr} />}
+          {showMagnifier && <Loupe index={index} p={hover.p} cursorCss={hover.css} />}
         </>
       )}
       <div

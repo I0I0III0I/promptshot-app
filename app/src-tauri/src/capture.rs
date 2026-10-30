@@ -19,8 +19,12 @@ impl Mode {
     }
 }
 
-/// Durée du minuteur (design system : TIMER_SECONDS = 3).
-pub const TIMER_SECONDS: u32 = 3;
+/// One immutable preferences snapshot per capture; shared by every monitor's overlay.
+pub(crate) fn start_payload(mode: Mode, active: usize, windows: serde_json::Value, settings: &crate::settings::Settings) -> serde_json::Value {
+    json!({ "mode": mode, "active": active, "windows": windows,
+        "seconds": settings.timer_seconds,
+        "showMagnifier": settings.show_magnifier, "showCrosshair": settings.show_crosshair })
+}
 
 
 struct Session {
@@ -131,6 +135,7 @@ fn begin(app: &AppHandle, mode: Mode, t0: Instant) {
     trace("begin");
     let st = app.state::<CaptureState>();
     if st.session.lock().unwrap().is_some() { return; } // raccourci ignoré pendant une capture
+    let settings = crate::settings::snapshot(app);
     let mut timings = BTreeMap::new();
     timings.insert("file_attente_ms".into(), ms(t0));
     let mons = screen::monitors();
@@ -153,7 +158,7 @@ fn begin(app: &AppHandle, mode: Mode, t0: Instant) {
             });
             if let Err(e) = prepare_overlays(app, &mons) { eprintln!("overlays : {e}"); }
             show_overlay(app, &mons[active]);
-            let _ = app.emit("capture-start", json!({ "mode": "timer", "active": active, "seconds": TIMER_SECONDS }));
+            let _ = app.emit("capture-start", start_payload(mode, active, json!([]), &settings));
             flow(app, json!({ "type": "START", "mode": "screen", "withTimer": true }));
         }
         Mode::Area | Mode::Window => {
@@ -172,9 +177,7 @@ fn begin(app: &AppHandle, mode: Mode, t0: Instant) {
             // 3. Interface de sélection au-dessus.
             if let Err(e) = prepare_overlays(app, &mons) { eprintln!("overlays : {e}"); }
             for m in &mons { show_overlay(app, m); }
-            let _ = app.emit("capture-start", json!({
-                "mode": if mode == Mode::Window { "window" } else { "area" }, "active": active, "windows": windows,
-            }));
+            let _ = app.emit("capture-start", start_payload(mode, active, json!(windows), &settings));
             if let Some(s) = st.session.lock().unwrap().as_mut() { s.timings.insert("overlays_affiches_ms".into(), ms(t0)); }
             flow(app, json!({ "type": "START", "mode": if mode == Mode::Window { "window" } else { "area" } }));
         }

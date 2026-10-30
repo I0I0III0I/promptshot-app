@@ -48,6 +48,23 @@ describe('Quick Access — composants réels, frontière Tauri simulée', () => 
     } finally { measure.mockRestore(); width.mockRestore(); height.mockRestore(); }
   });
 
+  it('ne perd pas les changements de préférences pendant une lecture initiale lente', async () => {
+    let resolve!: (value: unknown) => void;
+    const pending = new Promise(r => { resolve = r; });
+    let preferences!: (event: { payload: unknown }) => void;
+    const original = native.invoke.getMockImplementation()!;
+    native.invoke.mockImplementation((name, args) => name === 'get_settings' ? pending : original(name, args));
+    native.listen.mockImplementation(async (name, fn) => {
+      if (name === 'settings-changed') preferences = fn;
+      if (name === 'quick-changed') changed = fn;
+      return () => {};
+    });
+    await mount();
+    await act(async () => preferences({ payload: { ...defaults(), quickAccessSize: 'large', quickAccessSeconds: 0 } }));
+    await act(async () => resolve({ ...defaults(), quickAccessSize: 'small', quickAccessSeconds: 1 }));
+    expect((host.querySelector('.qa-stack') as HTMLElement).style.width).toBe('336px');
+    await tick(2000); expect(calls('quick_close')).toHaveLength(0);
+  });
   it('conserve la pause survol/infos et le délai restant à la reprise', async () => {
     await mount(); await tick(400);
     const card = host.querySelector('[data-testid="qa-card"]')!;

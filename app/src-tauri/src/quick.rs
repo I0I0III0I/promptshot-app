@@ -242,16 +242,22 @@ fn encode(png: &[u8], jpg: bool) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+fn save_capture(s: &crate::settings::Settings, png: &[u8], at: SystemTime) -> Result<PathBuf, String> {
+    s.validate()?;
+    let jpg = s.image_format == "jpg";
+    let dir = PathBuf::from(&s.save_directory);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("dossier {} : {e}", dir.display()))?;
+    let path = unique(&dir, &file_name(at, if jpg { "jpg" } else { "png" }));
+    std::fs::write(&path, encode(png, jpg)?).map_err(|e| format!("écriture : {e}"))?;
+    Ok(path)
+}
+
 /// Enregistre dans le dossier et au format des réglages ; renvoie le chemin.
 #[tauri::command]
 pub fn quick_save(app: AppHandle, id: u64, st: State<'_, QuickState>) -> Result<String, String> {
     let s = crate::settings::get_settings(app.clone())?;
-    let jpg = s.image_format == "jpg";
     let (png, at) = with_item(&st, id, |i| (i.png.clone(), i.at))?;
-    let dir = PathBuf::from(&s.save_directory);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("dossier {} : {e}", dir.display()))?;
-    let path = unique(&dir, &file_name(at, if jpg { "jpg" } else { "png" }));
-    std::fs::write(&path, encode(&png, jpg)?).map_err(|e| format!("écriture : {e}"))?;
+    let path = save_capture(&s, &png, at)?;
     with_item(&st, id, |i| i.saved = Some(path.clone()))?;
     changed(&app);
     Ok(path.to_string_lossy().into_owned())
@@ -292,22 +298,20 @@ pub fn annotate_last(app: &AppHandle) {
     if let Some(id) = id { let _ = quick_annotate(app.clone(), id); }
 }
 
-/// Glisser-déposer vers une autre application : un vrai fichier PNG (dossier temporaire, ou le fichier
-/// déjà enregistré), avec la vignette comme image de glisser. Appelé pendant que le bouton est enfoncé.
+fn write_drag_png(dir: &std::path::Path, png: &[u8], at: SystemTime) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let path = unique(dir, &file_name(at, "png"));
+    std::fs::write(&path, png).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// Drag always gets a fresh PNG, independent of a saved JPG or externally modified file.
+/// Files remain available for delayed OLE readers. Called while the mouse button is held.
 #[tauri::command]
 pub fn quick_drag(app: AppHandle, id: u64, st: State<'_, QuickState>) -> Result<(), String> {
     let drag_guard=app.state::<crate::export::ExportState>().enter_drag()?;
-    let (png, thumb, at, saved) = with_item(&st, id, |i| (i.png.clone(), i.thumb.clone(), i.at, i.saved.clone()))?;
-    let path = match saved {
-        Some(p) if p.exists() => p,
-        _ => {
-            let dir = std::env::temp_dir().join("PromptShot");
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let p = dir.join(file_name(at, "png"));
-            std::fs::write(&p, &png).map_err(|e| e.to_string())?;
-            p
-        }
-    };
+    let (png, thumb, at) = with_item(&st, id, |i| (i.png.clone(), i.thumb.clone(), i.at))?;
+    let path = write_drag_png(&std::env::temp_dir().join("PromptShot"), &png, at)?;
     let a = app.clone();
     app.run_on_main_thread(move || {
         let _drag_guard=drag_guard;
@@ -337,13 +341,11 @@ pub fn quick_annotate(app: AppHandle, id: u64) -> Result<(), String> {
 #[tauri::command]
 pub fn quick_layout(app: AppHandle, w: f64, h: f64, rects: Option<serde_json::Value>, st: State<'_, QuickState>) -> Result<(), String> {
     let Some(mon) = st.items.lock().unwrap().last().map(|i| i.monitor.clone()) else { hide(&app); return Ok(()) };
-    if w <= 0.0 || h <= 0.0 { return Ok(()); }
-    let right = crate::settings::get_settings(app.clone()).map(|s| s.quick_access_position == "bottom-right").unwrap_or(false);
+    let settings = crate::settings::snapshot(&app);
+    let right = settings.quick_access_position == "bottom-right";
     let (wl, wt, wr, wb) = screen::work_area(&mon);
     let k = mon.scale;
-    let (pw, ph, margin) = ((w * k).round() as i32, (h * k).round() as i32, (24.0 * k).round() as i32);
-    let x = if right { wr - margin - pw } else { wl + margin };
-    let y = (wb - margin - ph).max(wt);
+    let Some((x,y,pw,ph)) = layout_rect((wl,wt,wr,wb), k, w, h, &settings) else { return Ok(()) };
     let win = app.get_webview_window(LABEL).ok_or("fenêtre absente")?;
     crate::capture::webview_memory(&win, false);
     let hwnd = win.hwnd().map_err(|e| e.to_string())?.0 as _;
@@ -355,6 +357,13 @@ pub fn quick_layout(app: AppHandle, w: f64, h: f64, rects: Option<serde_json::Va
         "position": if right { "bottom-right" } else { "bottom-left" }, "items": list(&app), "rects": abs,
     }));
     Ok(())
+}
+
+fn layout_rect((wl,wt,wr,wb): (i32,i32,i32,i32), k: f64, w: f64, h: f64, settings: &crate::settings::Settings) -> Option<(i32,i32,i32,i32)> {
+    if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 { return None; }
+    let (pw, ph, margin) = ((w * k).round() as i32, (h * k).round() as i32, (24.0 * k).round() as i32);
+    let x = if settings.quick_access_position == "bottom-right" { wr - margin - pw } else { wl + margin };
+    Some((x, (wb - margin - ph).max(wt), pw, ph))
 }
 
 fn abs_rects(v: &serde_json::Value, x: i32, y: i32, k: f64) -> serde_json::Value {
@@ -371,6 +380,58 @@ fn abs_rects(v: &serde_json::Value, x: i32, y: i32, k: f64) -> serde_json::Value
 #[cfg(test)]
 mod editor_lifetime_tests {
     use super::*;
+
+    #[test]
+    fn quick_formats_are_real_codecs_and_drag_is_always_fresh_png() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = image::RgbImage::from_pixel(8, 5, image::Rgb([220, 30, 80]));
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        let png = bytes.into_inner();
+        assert_eq!(encode(&png, false).unwrap(), png);
+        let jpg = encode(&png, true).unwrap();
+        assert_eq!(image::guess_format(&jpg).unwrap(), image::ImageFormat::Jpeg);
+        let decoded = image::load_from_memory(&jpg).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (8,5));
+        std::fs::write(dir.path().join("saved.jpg"), &jpg).unwrap();
+        let drag = write_drag_png(dir.path(), &png, UNIX_EPOCH).unwrap();
+        assert_eq!(drag.extension().unwrap(), "png");
+        assert_eq!(std::fs::read(drag).unwrap(), png);
+    }
+
+    #[test]
+    fn quick_save_consumes_directory_and_codec_without_overwriting() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = crate::settings::Settings::default();
+        s.save_directory = dir.path().join("chosen").to_string_lossy().into_owned();
+        let image = image::RgbImage::from_pixel(7, 4, image::Rgb([120, 80, 60]));
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        let png = bytes.into_inner();
+        for (format, codec) in [("png", image::ImageFormat::Png), ("jpg", image::ImageFormat::Jpeg)] {
+            s.image_format = format.into();
+            let path = save_capture(&s, &png, UNIX_EPOCH).unwrap();
+            assert_eq!(path.parent().unwrap(), std::path::Path::new(&s.save_directory));
+            assert_eq!(path.extension().unwrap(), format);
+            let bytes = std::fs::read(&path).unwrap();
+            assert_eq!(image::guess_format(&bytes).unwrap(), codec);
+            let decoded = image::load_from_memory(&bytes).unwrap();
+            assert_eq!((decoded.width(), decoded.height()), (7,4));
+            let again = save_capture(&s, &png, UNIX_EPOCH).unwrap();
+            assert_ne!(path, again); assert_eq!(std::fs::read(path).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn quick_layout_consumes_position_on_negative_scaled_monitor() {
+        let mut s = crate::settings::Settings::default();
+        let area = (-1920, -100, 0, 980);
+        let (x,y,w,h) = layout_rect(area, 1.5, 272.0, 200.0, &s).unwrap();
+        assert_eq!((x,y,w,h), (-1920+36, 980-36-300, 408, 300));
+        s.quick_access_position = "bottom-right".into();
+        assert_eq!(layout_rect(area, 1.5, 272.0, 200.0, &s).unwrap(), (-36-408, y, w, h));
+        assert!(layout_rect(area, 1.5, f64::NAN, 200.0, &s).is_none());
+    }
 
     #[test]
     fn destroyed_window_releases_only_its_own_assets() {

@@ -12,7 +12,7 @@ mod tray;
 mod test_fixture;
 
 use tauri::{AppHandle, Emitter};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
 
 /// Arguments WebView2 communs (identiques à « additionalBrowserArgs » dans tauri.conf.json).
 /// Valeurs par défaut de Tauri + `--in-process-gpu` : le rendu GPU reste actif mais sans processus GPU
@@ -24,11 +24,6 @@ pub fn flow(app: &AppHandle, event: serde_json::Value) {
     let _ = app.emit_to("hub", "flow", event);
 }
 
-/// Raccourci par défaut (cahier des charges §4) : Ctrl+Maj+S. En V1, il lance la capture de zone ;
-/// il ouvrira le mode All-In-One en V2.
-pub fn default_shortcut() -> Shortcut {
-    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyS)
-}
 
 pub fn run() {
     tauri::Builder::default()
@@ -37,6 +32,7 @@ pub fn run() {
         .manage(editor::EditorState::default())
         .manage(project::ProjectState::default())
         .manage(export::ExportState::default())
+        .manage(settings::RuntimeSettings::default())
         // Vignettes de la pile d'accès rapide : http://quick.localhost/<id>
         .register_uri_scheme_protocol("quick", |ctx, req| {
             let started=std::time::Instant::now();
@@ -69,15 +65,8 @@ pub fn run() {
                 .and_then(|i| args.get(i + 1)).and_then(|m| capture::Mode::parse(m)).unwrap_or(capture::Mode::Area);
             capture::trigger(app, mode, 0);
         }))
-        .plugin(
-            tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, sc, ev| {
-                    if ev.state() == ShortcutState::Pressed && *sc == default_shortcut() {
-                        capture::trigger(app, capture::Mode::Area, 0);
-                    }
-                })
-                .build(),
-        )
+        // A single shortcut-specific callback in settings owns dispatch (including the default).
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .on_window_event(|w, ev| {
             if matches!(ev, tauri::WindowEvent::Destroyed) && w.label().starts_with("editor-") {
                 palette::cancel_owner(w.label());
@@ -97,6 +86,8 @@ pub fn run() {
             settings::get_settings,
             settings::set_settings,
             settings::set_favorite_color,
+            settings::open_settings,
+            settings::choose_save_directory,
             capture::overlay_monitor,
             capture::overlay_painted,
             capture::finish_area,
@@ -120,9 +111,9 @@ pub fn run() {
         .setup(|app| {
             capture::trace("setup: début");
             tray::install(app.handle())?;
-            if let Err(e) = app.global_shortcut().register(default_shortcut()) {
-                // Conflit (autre application) : l'app reste utilisable depuis la zone de notification.
-                eprintln!("raccourci Ctrl+Maj+S indisponible : {e}");
+            if let Err(e) = settings::initialize(app.handle()) {
+                settings::report_error(&e);
+                if let Err(e) = settings::show(app.handle()) { settings::report_error(&e); }
             }
             capture::trace("setup: tray + raccourci ok");
             capture::prepare_overlays(app.handle(), &screen::monitors())?;

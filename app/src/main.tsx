@@ -7,6 +7,7 @@ import './fonts.css';
 import { PsRoot, ToastProvider } from './ds/components';
 import { routeOf } from './route';
 import { Hub } from './windows/Hub';
+import { Settings } from './windows/Settings';
 import { SettingsThemeSync } from './settings/SettingsThemeSync';
 import { Overlay } from './capture/Overlay';
 import { QuickAccess } from './quick/QuickAccess';
@@ -19,6 +20,8 @@ createRoot(document.getElementById('root')!).render(
   route.kind === 'overlay' ? (
     // L'overlay de capture est toujours en thème sombre (prototype : écran figé + HUD sombre).
     <PsRoot initial="dark" className="ps-overlay-root"><Overlay index={route.index} /></PsRoot>
+  ) : route.kind === 'settings' ? (
+    <PsRoot initial="system"><SettingsThemeSync /><Settings /></PsRoot>
   ) : route.kind === 'editor' ? (
     <PsRoot initial="system">
       <SettingsThemeSync />
