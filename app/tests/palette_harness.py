@@ -48,10 +48,11 @@ def main():
         assert Q.shot('screen',pump)
         for file in ('editor_open.json','editor.json'):
             (H.LIVE/file).unlink(missing_ok=True)
-        # Leave the coordinate mires behind the editor, not above it.
-        for w in mires.wins:
-            w.attributes('-topmost',False)
-            w.lower()
+        # Keep a small topmost SYNTH target outside the centered editor.
+        # Lowering a full-screen mire places it behind unrelated desktop apps,
+        # so its expected pixels would not actually be visible to the pipette.
+        for w,m in zip(mires.wins,mons):
+            w.geometry(f"96x96+{m['x']}+{m['y']}")
             w.bind('<ButtonPress-1>',lambda event:clicks.append('down'))
             w.bind('<ButtonRelease-1>',lambda event:clicks.append('up'))
         subprocess.Popen([str(H.EXE),'--annotate'])

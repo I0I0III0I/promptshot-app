@@ -31,6 +31,14 @@
 | 27 | 6 | Banc Quick Access : Chrome lancé en instance isolée (profil temporaire), Edge en session invité ; les fenêtres déjà ouvertes par l'utilisateur sont ignorées | Une fenêtre Chrome personnelle ouverte captait le dépôt | Technique |
 | 28 | 7 (partiel) | Rectangle plein et ellipse activés, mêmes coordonnées physiques et historique que le rectangle. Rendu contrôlé par pixels écran sur mire synthétique (S09 : 4/4, S07 : 5/5). Les poignées sont masquées avant de contrôler le sommet de l'ellipse. | Livraison outil par outil, sans changer le design system | Technique |
 
+## Étape 8 — palette intégrée et test de sortie réussi
+
+- Intégration `8ac2bf4` (agent `277d453`) : Spectrum reprend les huit variables du DS, couleur appliquée à la sélection avec historique et aux prochains tracés, favoris dans le settings.json natif existant, sans stockage navigateur divergent. Pipette GDI sur écrans figés, clics interceptés par fenêtres natives ; annulation bornée au couple éditeur/jeton.
+- Arbitrages **à valider par I0I0III0I** : 64 favoris au maximum, RGB opaque canonique, favoris globaux entre éditeurs, couleur active non persistée, prélèvement au relâchement sur écran figé avec croix native sans nouvelle loupe spécifique.
+- `npm ci`, **296 tests Vitest**, **13 scénarios appFlow**, **16 tests Rust** et build Tauri réussis dans le dépôt principal. Six vulnérabilités de dépendances de développement signalées par npm ; aucune mise à niveau majeure hors périmètre effectuée.
+- P08_PALETTE échoue avant prélèvement : aucune mire visible car le banc la descendait derrière les autres applications. Oracle inchangé ; banc corrigé pour garder une petite cible synthétique topmost hors éditeur. P09_PALETTE passe : pixel physique (32,32), attendu et prélevé **#202000**, aucun clic transmis à la mire, fenêtres natives libérées, nouvelle sélection possible et Échap conserve la couleur. Configuration écran inchangée (portable 1920 × 1200 à 150 %). Origines négatives couvertes par tests unitaires, pas par ce passage natif.
+- Non-régression A12_POST_PALETTE : **10/10 captures exactes**, écran figé maximum **36,3 ms**, sélection prête maximum **85,7 ms**. Mémoire privée totale au repos **100,3 Mo** sur huit processus, sous 150 Mo. Aucun écran reconfiguré. Passage à l'étape 9 ; V1 non terminée.
+
 ## Qualification 4K synthétique — étapes 6 et 7
 
 ### Non-régression après ajout de la fixture (2316fae)
