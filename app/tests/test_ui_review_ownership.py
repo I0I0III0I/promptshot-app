@@ -136,10 +136,12 @@ class ReviewOwnerTests(unittest.TestCase):
             exec(code, namespace)
         self.assertEqual(calls, [])
 
-    def test_owned_editor_resize_keeps_original_dimensions(self):
+    def test_owned_editor_resize_preserves_position_and_dimensions(self):
         code, namespace, calls = self.execute_window_call('SetWindowPos', False)
         exec(code, namespace)
-        self.assertEqual(calls, [(2000, 0, 80, 80, 1096, 760, 0x0014)])
+        # Moving across monitors changes DPI and invalidates the border/scale just measured.
+        # SWP_NOMOVE keeps the test on its original monitor without changing display settings.
+        self.assertEqual(calls, [(2000, 0, 0, 0, 1096, 760, 0x0016)])
 
     def test_window_reads_reject_foreign_identity_and_accept_owned_identity(self):
         for attribute in ['GetWindowRect', 'GetClientRect', 'ClientToScreen']:

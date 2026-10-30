@@ -76,7 +76,8 @@ def main():
                 assert owned_window_call(owner,hwnd,Q.u32.GetClientRect,ctypes.byref(client))
                 border_w=outer.right-outer.left-client.right
                 border_h=outer.bottom-outer.top-client.bottom
-                assert owned_window_call(owner,hwnd,Q.u32.SetWindowPos,0,80,80,round(720*scale)+border_w,round(480*scale)+border_h,0x0014)
+                # Keep the measured monitor/DPI: moving to (80,80) can trigger WM_DPICHANGED.
+                assert owned_window_call(owner,hwnd,Q.u32.SetWindowPos,0,0,0,round(720*scale)+border_w,round(480*scale)+border_h,0x0016)
                 pump(.8)
             state=E.ed(pump)
             assert state and state['page']['w']==640
