@@ -42,15 +42,20 @@ function cssVar(el: Element | null, name: string): string {
 
 let seq = 0;
 const newId = () => `a${Date.now().toString(36)}${(seq++).toString(36)}`;
+const startupMarks: Record<string,number> = { module_loaded: performance.now() };
 
 /** Fenêtre d'éditeur : préparée à l'avance, elle attend la capture à afficher. */
 export function EditorWindow() {
   const [id, setId] = useState<number | null>(null);
   useEffect(() => {
     return receiveAssignment(
-      (receive) => listen<number>('editor-load', (e) => receive(e.payload)),
-      () => invoke<number | null>('editor_pending'),
-      (id) => setId((cur) => cur ?? id),
+      (receive) => listen<number>('editor-load', (e) => receive(e.payload)).then(unlisten=>{
+        startupMarks.listener_ready=performance.now();return unlisten;
+      }),
+      () => { startupMarks.pending_begin=performance.now();return invoke<number | null>('editor_pending').then(id=>{
+        startupMarks.pending_done=performance.now();return id;
+      }); },
+      (id) => { startupMarks.assignment_received=performance.now();setId((cur) => cur ?? id); },
       (error) => console.error('Affectation éditeur impossible', error),
     );
   }, []);
@@ -94,23 +99,29 @@ export function Editor({ id }: { id: number }) {
     ctx.putImageData(new ImageData(new Uint8ClampedArray(raster.data),raster.width,raster.height),0,0);
     return canvas;
   }, [img, privacyKey, doc?.image, doc?.w, doc?.h]);
-  const marks = useRef<Record<string, number>>({ script: performance.now() });
+  const marks = useRef<Record<string, number>>({ ...startupMarks, script: performance.now(), editor_render: performance.now() });
 
   // Chargement : infos + image d'origine (PNG plein format).
   useEffect(() => {
     // Infos et image demandées en parallèle ; l'image est décodée avant d'être montrée.
     const im = new window.Image();
     im.crossOrigin = 'anonymous';
+    marks.current.image_request=performance.now();
     im.src = `http://quick.localhost/${id}/full`;
-    const decoded = im.decode().then(() => { marks.current.image = performance.now(); });
-    Promise.all([invoke<Info | null>('quick_info', { id }), decoded]).then(([i]) => {
+    const decoded = im.decode().then(() => {
+      marks.current.image = performance.now();marks.current.decoded_width=im.naturalWidth;marks.current.decoded_height=im.naturalHeight;
+    });
+    marks.current.info_request=performance.now();
+    const infoPromise=invoke<Info | null>('quick_info', { id }).then(i=>{marks.current.info_received=performance.now();return i;});
+    Promise.all([infoPromise, decoded]).then(([i]) => {
       if (!i) return;
       marks.current.info = performance.now();
       setInfo(i);
       // Même source Canvas pour l'affichage et les effets : évite le changement
       // de rééchantillonnage GPU de l'élément Image après sa première lecture raster.
+      marks.current.source_canvas_begin=performance.now();
       const source=document.createElement('canvas');source.width=i.w;source.height=i.h;
-      source.getContext('2d')!.drawImage(im,0,0);setImg(source);
+      source.getContext('2d')!.drawImage(im,0,0);marks.current.source_canvas_done=performance.now();setImg(source);
 
       dispatch({ type: 'init', doc: createDocument({ w: i.w, h: i.h, ref: `capture:${i.id}` }) });
     });
@@ -134,10 +145,14 @@ export function Editor({ id }: { id: number }) {
   useEffect(() => {
     if (!img || !doc || !view.w || shown.current) return;
     shown.current = true;
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      marks.current.painted = performance.now();
-      invoke('editor_ready', { marks: marks.current });
-    }));
+    marks.current.ready_effect=performance.now();marks.current.page_hidden=document.hidden?1:0;
+    requestAnimationFrame(() => {
+      marks.current.raf_1=performance.now();
+      requestAnimationFrame(() => {
+        marks.current.painted = performance.now();
+        invoke('editor_ready', { marks: marks.current });
+      });
+    });
   }, [img, doc, view.w]);
 
   // Poignées de transformation sur la sélection.

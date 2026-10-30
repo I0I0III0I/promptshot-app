@@ -10,10 +10,18 @@ use serde_json::json;
 use std::{collections::HashMap, sync::Mutex, time::Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
+struct Opening {
+    started: Instant,
+    request_started: Instant,
+    snapshot_ms: f64,
+    capture_id: u64,
+    pooled: bool,
+}
+
 #[derive(Default)]
 pub struct EditorState {
     /// Heure de la demande d'ouverture, par fenêtre : mesure « Annoter -> éditeur prêt ».
-    opening: Mutex<HashMap<String, Instant>>,
+    opening: Mutex<HashMap<String, Opening>>,
     /// Fenêtre préparée, cachée, pas encore attribuée à une capture.
     pool: Mutex<Option<String>>,
     /// Capture -> fenêtre d'éditeur.
@@ -59,6 +67,7 @@ pub fn release_pool(app: &AppHandle) {
 }
 
 pub fn open(app: &AppHandle, id: u64) -> Result<(), String> {
+    let request_started = Instant::now();
     let st = app.state::<EditorState>();
     let existing = st.by_id.lock().unwrap().get(&id).cloned();
     if let Some(w) = existing.and_then(|l| app.get_webview_window(&l)) {
@@ -70,15 +79,17 @@ pub fn open(app: &AppHandle, id: u64) -> Result<(), String> {
     // Le conserver localement avant de créer la fenêtre protège aussi de l'éviction concurrente.
     let quick = app.state::<crate::quick::QuickState>();
     let snapshot = quick.editor_snapshot(id).ok_or("capture introuvable")?;
+    let snapshot_ms=request_started.elapsed().as_secs_f64()*1000.0;
     let t = Instant::now();
     let pooled = st.pool.lock().unwrap().take().filter(|l| app.get_webview_window(l).is_some());
+    let used_pool=pooled.is_some();
     let l = match pooled { Some(l) => l, None => create(app)? };
     {
         // Sérialise l'attribution avec Destroyed/forget, sans création ni destruction sous verrou.
         let mut owners = st.by_id.lock().unwrap();
         if app.get_webview_window(&l).is_none() { return Err("fenêtre absente".into()); }
         quick.pin_editor(&l, snapshot);
-        st.opening.lock().unwrap().insert(l.clone(), t);
+        st.opening.lock().unwrap().insert(l.clone(), Opening { started:t,request_started,snapshot_ms,capture_id:id,pooled:used_pool });
         owners.insert(id, l.clone());
     }
     // La page reçoit la capture à afficher ; si elle n'est pas encore chargée, elle la demandera par
@@ -116,7 +127,8 @@ pub fn forget(app: &AppHandle, label: &str) {
 #[tauri::command]
 pub fn editor_ready(app: AppHandle, window: tauri::WebviewWindow, marks: Option<serde_json::Value>) -> Result<(), String> {
     let t = app.state::<EditorState>().opening.lock().unwrap().remove(window.label());
-    let Some(t) = t else { let _ = window.set_focus(); return Ok(()); };
+    let Some(opening) = t else { let _ = window.set_focus(); return Ok(()); };
+    let t=opening.started;
     let page_ready_ms=t.elapsed().as_secs_f64()*1000.0;
     let mons = screen::monitors();
     let (cx, cy) = screen::cursor();
@@ -132,10 +144,15 @@ pub fn editor_ready(app: AppHandle, window: tauri::WebviewWindow, marks: Option<
         use windows_sys::Win32::UI::WindowsAndMessaging::*;
         SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
+    let topmost_cleared_ms=t.elapsed().as_secs_f64()*1000.0;
     screen::force_foreground(hwnd);
+    let foreground_ms=t.elapsed().as_secs_f64()*1000.0;
     let _ = window.set_focus();
     crate::capture::test_hook_pub("editor_open.json", &json!({
         "label": window.label(), "page_marks_ms": marks, "page_ready_ms":page_ready_ms,"placed_ms":placed_ms,
+        "capture_id":opening.capture_id,"used_pool":opening.pooled,"snapshot_ms":opening.snapshot_ms,
+        "topmost_cleared_ms":topmost_cleared_ms,"foreground_ms":foreground_ms,
+        "request_ms":opening.request_started.elapsed().as_secs_f64()*1000.0,
         "open_ms": (t.elapsed().as_secs_f64() * 10000.0).round() / 10.0,
     }));
     Ok(())

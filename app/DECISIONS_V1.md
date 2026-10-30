@@ -33,6 +33,13 @@
 
 ## Contrôle en cours — étape 7
 
+### Mesures d'ouverture segmentées (diagnostic, pas correction de performance)
+
+- E24_SPANS : 18/19 ; cinq traces cohérentes, mais précondition 4K absente (source 1920 × 1200). Les traces conservent `open_ms` historique et ajoutent `request_ms` depuis l'entrée `editor::open`, avant le snapshot. Ce second chrono inclut le snapshot, mais pas le temps d'acheminement du clic/CLI vers la commande.
+- Marques séparées : module chargé, abonnement prêt, snapshot d'affectation, réception d'affectation, demande/décodage image et dimensions décodées, requête/réponse `quick_info`, début/fin Canvas source, attente RAF. Côté Rust : snapshot, origine pool, protocole PNG (octets/durée handler), entrée ready, placement, retrait topmost et retour de force_foreground. Horloges JS/Rust non soustraites entre elles ; `painted` reste un callback RAF, pas une preuve de présentation OS.
+- E24 sur portable : médianes snapshot 0,35 ms, IPC infos 66,2 ms, demande image → décodage 76,0 ms, Canvas source 7,8 ms, attente deux RAF 6,6 ms, request_ms 169,49 ms. Ces segments se chevauchent ; ne pas en additionner les médianes ni extrapoler à la 4K. Cinq traces protocoles persistées à côté des cinq traces d'ouverture.
+- Build natif, 245 tests Vitest, 13 scénarios appFlow et 7 tests Rust réussis. P1 et qualification 4K restent ouverts.
+
 ### Revue indépendante : deux défauts, correction du suivi en direct
 
 - P1 reproduit sur la vraie application par `tests/mask_layers_harness.py` : P01_BLUR_LAYERS_RED et P02_PIXEL_LAYERS_RED échouent chacun sur le rendu masqué (4/5). Les 230 pixels rouges du texte initial restent à 236/231 après masque, au lieu d'être réduits sous 25 % ; annuler/rétablir fonctionne. PNG de contrôle et configuration sont conservés dans leurs dossiers de résultats. Ce test rouge est ajouté avant intégration du compositeur.

@@ -33,7 +33,17 @@ pub fn run() {
         .manage(editor::EditorState::default())
         // Vignettes de la pile d'accès rapide : http://quick.localhost/<id>
         .register_uri_scheme_protocol("quick", |ctx, req| {
-            match quick::thumb(ctx.app_handle(), req.uri().path()) {
+            let started=std::time::Instant::now();
+            let png=quick::thumb(ctx.app_handle(), req.uri().path());
+            if std::env::var("PROMPTSHOT_TEST_OUT").is_ok() && req.uri().path().ends_with("/full") {
+                if let Some(id)=req.uri().path().trim_start_matches('/').split('/').next().and_then(|s|s.parse::<u64>().ok()) {
+                    capture::test_hook_pub(&format!("image_{id}.json"),&serde_json::json!({
+                        "capture_id":id,"handler_ms":started.elapsed().as_secs_f64()*1000.0,
+                        "encoded_bytes":png.as_ref().map(|p|p.len()),"found":png.is_some()
+                    }));
+                }
+            }
+            match png {
                 // CORS : l'éditeur dessine l'image dans un canevas qu'il doit pouvoir relire (export).
                 Some(png) => tauri::http::Response::builder().header("Content-Type", "image/png")
                     .header("Access-Control-Allow-Origin", "*").body(png).unwrap(),

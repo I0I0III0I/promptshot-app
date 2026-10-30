@@ -78,6 +78,14 @@ def main():
             o = json.loads((H.LIVE / "editor_open.json").read_text(encoding="utf-8"))
             diagnostic=H.OUT/label;diagnostic.mkdir(parents=True,exist_ok=True)
             (diagnostic/f'opening_{k}.json').write_text(json.dumps(o,indent=2),encoding='utf-8')
+            marks=o.get('page_marks_ms',{})
+            spans=[o.get(key,-1) for key in ('page_ready_ms','placed_ms','topmost_cleared_ms','foreground_ms')]
+            valid_native=all(x>=0 for x in spans) and spans==sorted(spans) and spans[-1]<=o['open_ms']+.1 and o.get('request_ms',-1)>=o['open_ms']-.1
+            valid_page=all(marks.get(b,-1)>=marks.get(a,0) for a,b in [('image_request','image'),('info_request','info_received'),('source_canvas_begin','source_canvas_done'),('ready_effect','raf_1'),('raf_1','painted')])
+            valid_dimensions=marks.get('decoded_width')==big['w'] and marks.get('decoded_height')==big['h']
+            record(f'traces segmentées cohérentes, ouverture {k+1}',valid_native and valid_page and valid_dimensions)
+            protocol=H.LIVE/f"image_{o.get('capture_id')}.json"
+            if protocol.exists():(diagnostic/f'protocol_{k}.json').write_bytes(protocol.read_bytes())
             times.append(o["open_ms"])
             if k < 4:
                 close_editors(pump)
