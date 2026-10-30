@@ -14,6 +14,25 @@ vi.mock('react-konva', async () => {
   return { Stage: (props: any) => { boundary.stage = props; return <>{props.children}</>; }, Layer:Node,Group:Node,Line:Node,Circle:Node,Text:Node,Image:Node,Rect,Shape:Node,Transformer:Node };
 });
 import { Editor } from './Editor';
+it('place Glisser avant Exporter dans le titre, sans action anglaise dans le pied', async () => {
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div'); document.body.append(host); const root=createRoot(host);
+  vi.stubGlobal('ResizeObserver', class { observe(){} disconnect(){} });
+  vi.stubGlobal('Image', class { src=''; decode(){return new Promise(()=>{});} });
+  boundary.invoke.mockImplementation(command => command==='quick_info' ? new Promise(()=>{}) : Promise.resolve(command==='get_settings' ? defaults() : null));
+  try {
+    await act(async()=>root.render(<Editor id={1}/>));
+    const actions=Array.from(host.querySelectorAll<HTMLButtonElement>('header button'));
+    const drag=actions.find(button=>button.textContent?.trim()==='Glisser');
+    const exporter=actions.find(button=>button.textContent?.trim()==='Exporter');
+    expect(drag).toBeDefined();
+    expect(exporter).toBeDefined();
+    expect(actions.indexOf(drag!)).toBeLessThan(actions.indexOf(exporter!));
+    expect(drag!.disabled).toBe(true);
+    expect(host.querySelector('footer')?.textContent).not.toMatch(/Drag me|Glisser/);
+    expect(host.textContent).not.toContain('Drag me');
+  } finally { await act(async()=>root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); }
+});
 it('révèle chaque outil focalisé dans la barre défilante, même partiellement visible', async () => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement('div'); document.body.append(host); const root=createRoot(host);

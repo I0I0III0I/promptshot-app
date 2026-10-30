@@ -549,7 +549,7 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
   return (
     <div className="ed-root" ref={root}>
       <TitleBar title={title} icon="image"
-        actions={<><IconButton icon="folder" label="Ouvrir un projet (Ctrl+O)" onClick={()=>void openProject()} /><IconButton icon="save" label="Enregistrer le projet (Ctrl+S)" disabled={!doc} onClick={()=>void saveProject()} /><IconButton icon="file" label="Enregistrer le projet sous (Ctrl+Alt+S)" disabled={!doc} onClick={()=>void saveProject(true)} /><Button size="sm" icon="share" onClick={()=>void output('save')}>Exporter</Button><GooeyButton label="Copier" icon="copy" onClick={()=>void output('copy')} secondaryIcon="save" secondaryLabel="Enregistrer en PNG" onSecondary={()=>void output('save')} /></>}
+        actions={<><IconButton icon="folder" label="Ouvrir un projet (Ctrl+O)" onClick={()=>void openProject()} /><IconButton icon="save" label="Enregistrer le projet (Ctrl+S)" disabled={!doc} onClick={()=>void saveProject()} /><IconButton icon="file" label="Enregistrer le projet sous (Ctrl+Alt+S)" disabled={!doc} onClick={()=>void saveProject(true)} /><Button size="sm" variant="ghost" icon="grip" disabled={!doc||importBusy} onMouseDown={e=>{if(e.button===0&&e.buttons===1){e.preventDefault();void output('drag');}}} title="Maintenez le bouton gauche pendant la préparation, puis glissez vers une application">Glisser</Button><Button size="sm" icon="share" onClick={()=>void output('save')}>Exporter</Button><GooeyButton label="Copier" icon="copy" onClick={()=>void output('copy')} secondaryIcon="save" secondaryLabel="Enregistrer en PNG" onSecondary={()=>void output('save')} /></>}
         meta={<span className="ed-project-meta t-sm t-3" title={projectStatus}>{doc ? doc !== savedDoc.current ? 'modifié' : 'Enregistré' : ''}</span>}
         onMinimize={() => win.minimize()} onMaximize={() => win.toggleMaximize()} onClose={() => void requestClose()} />
       <div className="ed-body">
@@ -716,7 +716,7 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
         </div>
         <span className="t-mono t-3">{doc ? `${doc.w} × ${doc.h}` : ''}</span>
         <span className="t-mono t-3">{doc ? `${doc.annotations.length} annotations` : ''}</span>
-        <Button size="sm" variant="ghost" icon="grip" disabled={!doc||importBusy} onMouseDown={e=>{if(e.button===0&&e.buttons===1){e.preventDefault();void output('drag');}}} title="Maintenez le bouton gauche pendant la préparation, puis glissez vers une application">Drag me</Button>
+
         <span className="t-mono t-3" style={{ marginLeft: 'auto' }} role={imageError ? 'alert' : projectStatus ? 'status' : undefined}
           title={imageError || projectStatus || '.pshot v1 · annotations modifiables'}>
           {imageError || projectStatus || '.pshot v1 · annotations modifiables'}

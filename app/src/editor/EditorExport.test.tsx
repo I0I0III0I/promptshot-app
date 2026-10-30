@@ -37,7 +37,7 @@ it('copies and saves only final pixels through one output command, with undo app
  expect(b.invoke.mock.calls.some(([c])=>['quick_copy','quick_save','quick_drag','project_original'].includes(c))).toBe(false);
  expect(s.host.textContent).toContain('SYNTH.png');
  const report=b.invoke.mock.calls.filter(([c])=>c==='editor_report').at(-1)?.[1].data;
- expect(report.controls.some((c:any)=>c.label==='Drag me')).toBe(true);
+ expect(report.controls.some((c:any)=>c.label==='Glisser')).toBe(true);
  expect(report.outputStatus).toContain('SYNTH.png');
  }finally{await s.dispose();}
 });
@@ -76,10 +76,10 @@ it('does not close or save an editable project while final output is preparing',
  expect(b.invoke.mock.calls.filter(([c])=>c==='editor_export')).toHaveLength(1);
  }finally{await s.dispose();}
 });
-it('Drag me starts on a pressed left mouse gesture, never a click or keyboard activation',async()=>{
+it('Glisser starts on a pressed left mouse gesture, never a click or keyboard activation',async()=>{
  const s=await setup();try{
- await s.click('Drag me');expect(b.raster).not.toHaveBeenCalled();
- await act(async()=>s.button('Drag me').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0,buttons:1})));
+ await s.click('Glisser');expect(b.raster).not.toHaveBeenCalled();
+ await act(async()=>s.button('Glisser').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0,buttons:1})));
  expect(b.invoke.mock.calls.find(([c])=>c==='editor_export')?.[1].action).toBe('drag');
  }finally{await s.dispose();}
 });

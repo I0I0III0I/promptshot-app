@@ -81,7 +81,7 @@ def main():
         return image
 
     def drag(widget,cancel=False):
-        e=state();src=control_point(e,'Drag me')
+        e=state();src=control_point(e,'Glisser')
         editor=Q.find_window(lambda title,cls:title=='PromptShot — éditeur',timeout=5)
         check('fenêtre source éditeur',bool(editor));Q.u32.SetForegroundWindow(editor);pump(.2)
         dst=(widget.winfo_rootx()+widget.winfo_width()//2,widget.winfo_rooty()+widget.winfo_height()//2)
