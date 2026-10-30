@@ -64,6 +64,7 @@ def main():
     pump = mires.pump
     try:
         # ---------------------------------------------------- ouverture (5 fois)
+        record("précondition du banc 4K : capture >= 3840 × 2160",big['w']>=3840 and big['h']>=2160,taille=[big['w'],big['h']],moniteurs=mons)
         times = []
         for k in range(5):
             H.place(big["x"] + big["w"] // 2, big["y"] + big["h"] // 2, pump); pump(0.3)
@@ -75,6 +76,8 @@ def main():
                 times.append(None); continue
             pump(0.2)
             o = json.loads((H.LIVE / "editor_open.json").read_text(encoding="utf-8"))
+            diagnostic=H.OUT/label;diagnostic.mkdir(parents=True,exist_ok=True)
+            (diagnostic/f'opening_{k}.json').write_text(json.dumps(o,indent=2),encoding='utf-8')
             times.append(o["open_ms"])
             if k < 4:
                 close_editors(pump)

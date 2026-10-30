@@ -117,6 +117,7 @@ pub fn forget(app: &AppHandle, label: &str) {
 pub fn editor_ready(app: AppHandle, window: tauri::WebviewWindow, marks: Option<serde_json::Value>) -> Result<(), String> {
     let t = app.state::<EditorState>().opening.lock().unwrap().remove(window.label());
     let Some(t) = t else { let _ = window.set_focus(); return Ok(()); };
+    let page_ready_ms=t.elapsed().as_secs_f64()*1000.0;
     let mons = screen::monitors();
     let (cx, cy) = screen::cursor();
     let m = mons.iter().find(|m| m.contains(cx, cy)).or_else(|| mons.iter().find(|m| m.primary)).cloned()
@@ -125,6 +126,7 @@ pub fn editor_ready(app: AppHandle, window: tauri::WebviewWindow, marks: Option<
     let (w, h) = (((wr - wl) as f64 * 0.8) as i32, ((wb - wt) as f64 * 0.8) as i32);
     let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as _;
     screen::place_rect(hwnd, wl + (wr - wl - w) / 2, wt + (wb - wt - h) / 2, w, h, true);
+    let placed_ms=t.elapsed().as_secs_f64()*1000.0;
     // Fenêtre normale (pas « toujours au-dessus ») : place_rect l'a mise au premier plan.
     unsafe {
         use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -133,7 +135,7 @@ pub fn editor_ready(app: AppHandle, window: tauri::WebviewWindow, marks: Option<
     screen::force_foreground(hwnd);
     let _ = window.set_focus();
     crate::capture::test_hook_pub("editor_open.json", &json!({
-        "label": window.label(), "page_marks_ms": marks,
+        "label": window.label(), "page_marks_ms": marks, "page_ready_ms":page_ready_ms,"placed_ms":placed_ms,
         "open_ms": (t.elapsed().as_secs_f64() * 10000.0).round() / 10.0,
     }));
     Ok(())

@@ -7,19 +7,20 @@ import type Konva from 'konva';
 import { Divider, FloatingBar, Icon, IconButton, Input, Segmented, Kbd, PanelSection, TitleBar, Tip } from '../ds/components';
 import { addAnnotation, crop as setCrop, createDocument, removeAnnotation, updateAnnotation } from './model/ops';
 import { cropGesture } from './cropGesture';
+import { privacyRect, redactPreview } from './privacyPreview';
 import { canRedo, canUndo, createHistory, push, redo, undo, type History } from './model/history';
 import { receiveAssignment } from './assignment';
 import { arrowGeometry } from './arrowGeometry';
 import { drawText } from './textDrawing';
 import { smoothStroke, estimateTextHeight } from './strokeGeometry';
-import type { RasterImage } from './raster';
+
 import { TEXT_STYLES, IDENTITY, type Point, type PencilAnnotation, type HighlighterAnnotation, type CounterAnnotation, type TextAnnotation, type TextStyle, type ArrowStyle, type ArrowAnnotation, type LineAnnotation, type Annotation, type BoxAnnotation, type EditorDocument, type HexColor } from './model/types';
 import { AVAILABLE, TOOLS, annotationIcon, annotationName, toolByKey, type ToolId } from './tools';
 import { decompose, fitZoom, nextZoom, rectFrom, translate } from './view';
 import './editor.css';
 
 interface Info { id: number; w: number; h: number; bytes: number; at: number }
-type Gesture = BoxAnnotation | LineAnnotation | ArrowAnnotation | TextAnnotation | CounterAnnotation | PencilAnnotation | HighlighterAnnotation;
+type Gesture = BoxAnnotation | LineAnnotation | ArrowAnnotation | TextAnnotation | CounterAnnotation | PencilAnnotation | HighlighterAnnotation | Extract<Annotation, { type: 'spotlight' | 'blur' | 'pixelate' }>;
 
 type Action =
   | { type: 'commit'; doc: EditorDocument }
@@ -58,7 +59,7 @@ export function EditorWindow() {
 
 export function Editor({ id }: { id: number }) {
   const [info, setInfo] = useState<Info | null>(null);
-  const [img, setImg] = useState<HTMLImageElement | null>(null);
+  const [img, setImg] = useState<HTMLCanvasElement | null>(null);
   const [hist, dispatch] = useReducer(reducer, null);
   const [tool, setTool] = useState<ToolId>('rect');
   const [selected, setSelected] = useState<string | null>(null);
@@ -67,7 +68,7 @@ export function Editor({ id }: { id: number }) {
   const [draft, setDraft] = useState<Gesture | null>(null);
   const strokePoints = useRef<Point[]>([]);
   const strokeWidth = useRef(20);
-  const sourceRaster = useRef<RasterImage | null>(null);
+
   const [arrowStyle, setArrowStyle] = useState<ArrowStyle>('standard');
   const [textStyle, setTextStyle] = useState<TextStyle>('plain');
   const [cropRatio, setCropRatio] = useState<number | null>(null);
@@ -78,6 +79,17 @@ export function Editor({ id }: { id: number }) {
   const start = useRef<{ x: number; y: number } | null>(null);
   const frames = useRef<number[]>([]);
   const doc = hist?.present ?? null;
+  // Raster de confidentialité en coordonnées document, indépendant des calques vectoriels.
+  const privacyKey = JSON.stringify(doc?.annotations.filter(a=>a.type==='blur'||a.type==='pixelate') ?? []);
+  const preview = useMemo(() => {
+    if(!doc || !img || !doc.annotations.some(a=>a.type==='blur'||a.type==='pixelate'))return null;
+    const canvas=document.createElement('canvas');canvas.width=doc.w;canvas.height=doc.h;
+    const ctx=canvas.getContext('2d')!;
+    ctx.setTransform(...doc.image.transform);ctx.drawImage(img,0,0,doc.image.w,doc.image.h);ctx.resetTransform();
+    const raster=redactPreview({width:doc.w,height:doc.h,data:ctx.getImageData(0,0,doc.w,doc.h).data},doc.annotations);
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(raster.data),raster.width,raster.height),0,0);
+    return canvas;
+  }, [img, privacyKey, doc?.image, doc?.w, doc?.h]);
   const marks = useRef<Record<string, number>>({ script: performance.now() });
 
   // Chargement : infos + image d'origine (PNG plein format).
@@ -91,10 +103,11 @@ export function Editor({ id }: { id: number }) {
       if (!i) return;
       marks.current.info = performance.now();
       setInfo(i);
-      setImg(im);
-      const canvas = document.createElement('canvas'); canvas.width = i.w; canvas.height = i.h;
-      const ctx = canvas.getContext('2d');
-      if (ctx) { ctx.drawImage(im, 0, 0); sourceRaster.current = { width: i.w, height: i.h, data: ctx.getImageData(0, 0, i.w, i.h).data }; }
+      // Même source Canvas pour l'affichage et les effets : évite le changement
+      // de rééchantillonnage GPU de l'élément Image après sa première lecture raster.
+      const source=document.createElement('canvas');source.width=i.w;source.height=i.h;
+      source.getContext('2d')!.drawImage(im,0,0);setImg(source);
+
       dispatch({ type: 'init', doc: createDocument({ w: i.w, h: i.h, ref: `capture:${i.id}` }) });
     });
   }, [id]);
@@ -172,11 +185,21 @@ export function Editor({ id }: { id: number }) {
     if (!doc || !AVAILABLE.has(tool)) return;
     start.current = toDoc(stage);
     strokePoints.current = [{ ...start.current }];
-    if (tool === 'highlighter' && sourceRaster.current && doc) {
+    if (tool === 'highlighter' && img) {
       const [a,b,c,d,x,y] = doc.image.transform, det = a*d-b*c;
       const p = start.current;
       const sourcePoint = { x: (d*(p.x-x)-c*(p.y-y))/det, y: (-b*(p.x-x)+a*(p.y-y))/det };
-      strokeWidth.current = estimateTextHeight(sourceRaster.current, sourcePoint, 20);
+      // Lecture locale seulement au premier geste, jamais une extraction RGBA 4K à l'ouverture.
+      const left=Math.max(0,Math.floor(sourcePoint.x)-64),top=Math.max(0,Math.floor(sourcePoint.y)-64);
+      const width=Math.min(img.width-left,129),height=Math.min(img.height-top,129);
+      strokeWidth.current=20;
+      if(width>0&&height>0){
+        const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+        const ctx=canvas.getContext('2d',{willReadFrequently:true})!;
+        ctx.drawImage(img,left,top,width,height,0,0,width,height);
+        strokeWidth.current=estimateTextHeight({width,height,data:ctx.getImageData(0,0,width,height).data},
+          {x:sourcePoint.x-left,y:sourcePoint.y-top},20);
+      }
     }
   };
   const box = (stage: Konva.Stage): Gesture => {
@@ -199,6 +222,9 @@ export function Editor({ id }: { id: number }) {
       start: { ...start.current! }, end: p,
     };
     const r = rectFrom(start.current!.x, start.current!.y, p.x, p.y);
+    if (tool === 'spotlight') return { id: 'draft', type: 'spotlight', transform: IDENTITY, color, thickness: 4, opacity: 1, dimOpacity: 0.6, ...r };
+    if (tool === 'blur') return { id: 'draft', type: 'blur', transform: IDENTITY, color, thickness: 4, opacity: 1, radius: 16, mode: 'secure', ...r };
+    if (tool === 'pixelate') return { id: 'draft', type: 'pixelate', transform: IDENTITY, color, thickness: 4, opacity: 1, blockSize: 16, seed: seq, ...r };
     if (tool === 'text') return { id: 'draft', type: 'text', transform: IDENTITY, color, thickness: 4, opacity: 1,
       ...r, text: 'Texte', style: textStyle, fontSize: 48, fontFamily: 'Geist Variable', align: 'left' };
     return { id: 'draft', type: tool === 'rectFill' ? 'rectFill' : tool === 'ellipse' ? 'ellipse' : 'rect', transform: IDENTITY, color, thickness: 4, opacity: 1, ...r };
@@ -318,6 +344,23 @@ export function Editor({ id }: { id: number }) {
           }
         }
       }} />;
+    if (a.type === 'spotlight') return <KRect key={a.id} {...decompose(a.transform)}
+      x={a.transform[4]+a.x} y={a.transform[5]+a.y} width={a.w} height={a.h} opacity={a.dimOpacity}
+      ref={(n)=>{if(n&&!isDraft)nodes.current.set(a.id,n);}} annId={isDraft?undefined:a.id}
+      draggable={!isDraft} listening={!isDraft} onDragStart={onDragStart}
+      onDragEnd={(e)=>{dragging.current=false;const n=e.target;n.x(n.x()-a.x);n.y(n.y()-a.y);onDragEnd(a,n);}}
+      onTransformEnd={(e)=>{const n=e.target;n.x(n.x()-a.x);n.y(n.y()-a.y);onTransformEnd(a,n);}}
+      fill={cssVar(root.current,'--ps-black')}
+      sceneFunc={(ctx)=>{const n=ctx._context;n.save();n.fillStyle=cssVar(root.current,'--ps-black');
+        n.beginPath();n.rect(-doc!.w*3,-doc!.h*3,doc!.w*7,doc!.h*7);n.rect(0,0,a.w,a.h);n.fill('evenodd');n.restore();}}
+      hitFunc={(ctx,shape)=>{ctx.beginPath();ctx.rect(0,0,a.w,a.h);ctx.fillStrokeShape(shape);}} />;
+    if (a.type === 'blur' || a.type === 'pixelate') return <KRect key={a.id} {...decompose(a.transform)}
+      x={a.transform[4]+a.x} y={a.transform[5]+a.y} width={a.w} height={a.h}
+      ref={(n)=>{if(n&&!isDraft)nodes.current.set(a.id,n);}} annId={isDraft?undefined:a.id}
+      fill="transparent" stroke={isDraft||a.id===selected?selColor:undefined} strokeWidth={1/z}
+      draggable={!isDraft} listening={!isDraft} onDragStart={onDragStart}
+      onDragEnd={(e)=>{dragging.current=false;const n=e.target;n.x(n.x()-a.x);n.y(n.y()-a.y);onDragEnd(a,n);}}
+      onTransformEnd={(e)=>{const n=e.target;n.x(n.x()-a.x);n.y(n.y()-a.y);onTransformEnd(a,n);}} />;
     if (a.type !== 'rect' && a.type !== 'rectFill' && a.type !== 'ellipse') return null;
     const t = decompose(a.transform);
     return (
@@ -366,10 +409,13 @@ export function Editor({ id }: { id: number }) {
               <Layer listening={false}>
                 <Group x={origin.x} y={origin.y} scaleX={z} scaleY={z}>
                   <KImage image={img} {...decompose(doc.image.transform)} width={doc.image.w} height={doc.image.h} />
+                  {preview && <Group clipFunc={(ctx)=>{
+                    ctx.beginPath();for(const a of doc.annotations){const r=privacyRect(a);if(r)ctx.rect(r.x,r.y,r.width,r.height);}
+                  }}><KImage image={preview} width={doc.w} height={doc.h} globalCompositeOperation="copy" /></Group>}
                 </Group>
               </Layer>
               <Layer>
-                <Group x={origin.x} y={origin.y} scaleX={z} scaleY={z}>
+                <Group x={origin.x} y={origin.y} scaleX={z} scaleY={z} clipX={0} clipY={0} clipWidth={doc.w} clipHeight={doc.h}>
                   {doc.annotations.map((a) => renderAnn(a))}
                   {draft && renderAnn(draft, true)}
                   {doc.crop && <>

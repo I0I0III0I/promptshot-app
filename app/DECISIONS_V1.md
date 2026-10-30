@@ -33,6 +33,20 @@
 
 ## Contrôle en cours — étape 7
 
+### Mise à jour : spotlight, flou et pixelisation aléatoire raccordés
+
+- Helper aléatoire intégré sur `v1` par `5ce72ec` (source agent `4a7fd3c`) : 28 tests dédiés. La seed est enregistrée dans l'annotation ; le pavage irrégulier utilise des moyennes RGBA, pas un échantillonnage de pixels originaux.
+- Spotlight S49 : 5/5 ; intérieur inchangé, extérieur assombri, historique. Intensité initiale 60 %, noir du DS existant : à valider par I0I0III0I.
+- Flou S53 : 7/7 ; pixelisation aléatoire S52 : 7/7. Création clavier, pixels intérieurs modifiés, extérieur inchangé, annuler restaure les pixels originaux, rétablir reproduit les mêmes pixels masqués. Rayon/bloc initial 16 px physiques : à valider par I0I0III0I. L'original reste éditable ; aucune garantie d'export PNG irréversible n'est encore revendiquée (étape 11 non réalisée).
+- Aperçu de confidentialité calculé en coordonnées document, bbox conservatrice pour une matrice non alignée aux axes ; le redimensionnement et la rotation des projets seront recontrôlés à l'étape 9. L'aperçu est limité aux régions masquées et évite le mélange alpha avec les pixels originaux par composition copy.
+- S38/S42/S43/S47 ont détecté une variation extérieure d'un niveau RGB après la première opération raster, persistant après annulation, sans changement de zoom/origine. Le clipping seul ne l'a pas corrigée. Source Canvas commune à l'affichage et aux effets : S48 puis S52/S53 repassent avec égalité extérieure exacte. Les échecs restent conservés.
+- Surligneur S54 : 6/6. Extraction des pixels repoussée au geste et limitée à 129 × 129 px, au lieu d'une lecture RGBA 4K au démarrage. La lecture initiale coûtait 179–285 ms dans E19 ; sa suppression seule n'a PAS suffi à rendre E20 conforme.
+- Suite intégrée : **242 tests Vitest**, 13 scénarios appFlow et 7 tests Rust passent. Build TypeScript/Vite et build Tauri release réussis ; deux warnings Rust dead_code préexistants et avertissement identifiant `.app` conservés.
+- Les derniers bancs S48–S54 sont exécutés sur **un écran 1920 × 1200 à 150 %**, avec coordonnées des tracés adaptées ; ce n'est pas une validation 4K/multi-écrans. Le banc enregistre configuration et facteur de géométrie dans chaque dossier de résultat.
+- **Performance 4K toujours rouge / à reprendre** : E17/E18/E19/E20 dépassent 500 ms. E20 après extraction locale : 688,2 / 762,4 / 607,7 / 650,1 / 798,5 ms. Diagnostic natif sépare maintenant page prête, placement et fin de focus, sans changer la mesure totale ni son seuil.
+- **Correction du compte rendu E22** : il affiche 13/13 et 143–188,7 ms mais sa capture est 1920 × 1200, malgré des libellés « 4K » figés dans l'ancien banc. Ce résultat ne valide pas la 4K. Précondition explicite >=3840 × 2160 ajoutée au banc pour empêcher cette fausse qualification.
+- Les outils de l'étape 7 ont tous un contrôle de rendu, mais le jalon global et la non-régression 4K restent ouverts. Écrans détectés à la reprise : un seul écran portable ; aucune modification de configuration effectuée et aucune restauration multi-écrans déclarée. Étapes 8–12 non terminées ; pas de V2.
+
 ### Mise à jour : compteur, traits et recadrage
 
 - Compteur natif S28 : 7/7, pastille numérotée, ajout séquentiel, suppression et renumérotation, historique.
