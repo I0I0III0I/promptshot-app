@@ -33,6 +33,11 @@
 
 ## Qualification 4K synthétique — étapes 6 et 7
 
+### Non-régression après ajout de la fixture (2316fae)
+
+- A11_POST_FIXTURE : **10/10 captures exactes**, zéro pixel différent, cinq géométries répétées deux fois sur le portable 1920 × 1200 à 150 %. Écran figé : médiane 33,1 ms, maximum 86,4 ms (< 300 ms) ; sélection prête : maximum 173,8 ms. Ce sont dix essais sur un seul écran, pas dix topologies.
+- Mémoire au repos du même exécutable release : **100,1 Mo privés**, somme de huit processus (application et descendants WebView2), sous 150 Mo. Mesure avec `tests/mem.py`, après quinze secondes au repos. Aucun écran reconfiguré. Ce contrôle précède l'intégration de la palette, il ne la qualifie pas.
+
 - Arbitrage confirmé par I0I0III0I : disposer de toutes les tailles/résolutions physiques n'est pas un prérequis. Les tests logiques/synthétiques couvrent les dimensions d'image ; les limites de qualification matérielle sont explicites, sans bloquer artificiellement la V1. Ne pas rétablir une configuration d'écrans absents en forçant les réglages du portable.
 - Ajout d'une source déterministe 3840 × 2160, sans donnée utilisateur, injectée seulement si l'application en cours possède `PROMPTSHOT_TEST_OUT` et reçoit `--test-image-4k`. Les pixels BGRA et PNG sont cohérents (test Rust). La fixture rejoint la pile puis emprunte le snapshot et le protocole PNG normaux de l'éditeur ; sa génération n'est pas comptée comme ouverture, comme une capture déjà disponible.
 - E25_FIXTURE_RED : échec attendu avant l'ajout du producteur. E26_FIXTURE4K : 19/19. E27_FIXTURE_REQUEST4K : **19/19** après renforcement du seuil sur `request_ms` (snapshot inclus, et non l'ancien `open_ms`). Cinq ouvertures : 433,0527 / 320,243 / 295,8678 / 321,0881 / 408,0966 ms, toutes sous 500 ms. Déplacement d'un rectangle : intervalle RAF p95 16,8 ms, sous 33 ms ; dimensions décodées vérifiées 3840 × 2160.
