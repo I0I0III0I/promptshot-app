@@ -4,13 +4,14 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
 import { Stage, Layer, Group, Line as KLine, Circle as KCircle, Text as KText, Image as KImage, Rect as KRect, Shape as KShape, Transformer } from 'react-konva';
 import type Konva from 'konva';
-import { Divider, FloatingBar, Icon, IconButton, Input, Segmented, Kbd, PanelSection, TitleBar, Tip } from '../ds/components';
+import { Divider, FloatingBar, Icon, IconButton, Button, GooeyButton, Input, Segmented, Kbd, PanelSection, TitleBar, Tip } from '../ds/components';
 import { addAnnotation, crop as setCrop, createDocument, removeAnnotation, updateAnnotation, rotate, flip, resize, appendImages } from './model/ops';
 import { readDroppedImages } from './imageDrop';
 import { annotationNodeMatrix, annotationFromNode } from './annotationTransform';
 import { cropGesture } from './cropGesture';
 import { Palette } from './Palette';
 import { renderComposite } from './compositeDrawing';
+import {exportRaster,rgbaBase64} from './exportRaster';
 import { canRedo, canUndo, createHistory, push, redo, undo, type History } from './model/history';
 import { receiveAssignment } from './assignment';
 import { parse, serialize, type PshotFile } from './model/pshot';
@@ -102,6 +103,7 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
   const original=useRef<PshotFile['image'] | null>(null);
   const savedDoc=useRef<EditorDocument | null>(null);
   const saving=useRef(false);
+  const exporting=useRef(false);
   const [projectStatus,setProjectStatus]=useState('');
   const importing=useRef(false);
   const [imageError,setImageError]=useState('');
@@ -212,7 +214,8 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
 
   const commit = useCallback((d: EditorDocument) => dispatch({ type: 'commit', doc: d }), []);
   const saveProject=async(saveAs=false):Promise<boolean>=>{
-    if(saving.current||!latestDoc.current)return false;
+    if(saving.current||importing.current||exporting.current){setImageError('Attendez la fin de l’opération en cours');return false;}
+    if(!latestDoc.current)return false;
     saving.current=true;setImageError('');setProjectStatus('Enregistrement…');
     try{
       if(!original.current){
@@ -228,12 +231,30 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
     }catch(e){setImageError(String(e));setProjectStatus('Échec de l’enregistrement');return false;}
     finally{saving.current=false;}
   };
+  const output=async(action:'copy'|'save'|'drag')=>{
+    if(exporting.current||importing.current||saving.current||start.current||dragging.current){setImageError('Attendez la fin de l’opération en cours');return;}
+    const current=latestDoc.current;
+    if(!current||!img){setImageError('Image de sortie indisponible');return;}
+    // Model is immutable: freeze identity, loaded source map and DS colors BEFORE any await.
+    const sources=new Map(sourceCanvases.current),source=img;
+    const colors={light:cssVar(root.current,'--ps-white'),dark:cssVar(root.current,'--ps-black')};
+    exporting.current=true;setImageError('');setProjectStatus('Préparation de la sortie…');
+    try{
+      await document.fonts?.ready;
+      if(!mounted.current)return;
+      const raster=exportRaster(current,source,colors,ref=>sources.get(ref));
+      const result=await invoke<{status:string;path?:string}>('editor_export',{action,w:raster.w,h:raster.h,rgba:rgbaBase64(raster.rgba)});
+      if(!mounted.current)return;
+      setProjectStatus(result.status==='saved'?`PNG enregistré : ${result.path}`:result.status==='copied'?'Image copiée':result.status==='dropped'?'Image déposée':'Sortie annulée');
+    }catch(e){if(mounted.current){setImageError(String(e));setProjectStatus('Échec de la sortie');}}
+    finally{exporting.current=false;}
+  };
   const openProject=async()=>{try{setImageError('');const opened=await invoke<boolean>('project_open');if(!opened)setProjectStatus('Ouverture annulée');}catch(e){setImageError(String(e));}};
   const closing=useRef(false),allowClose=useRef(false);
   const requestClose=async()=>{
     if(closing.current)return;closing.current=true;
     try{
-      if(importing.current||saving.current){setImageError('Attendez la fin de l’opération en cours');return;}
+      if(importing.current||saving.current||exporting.current){setImageError('Attendez la fin de l’opération en cours');return;}
       if(latestDoc.current&&latestDoc.current!==savedDoc.current){
         const choice=await invoke<string>('project_confirm_close');
         if(choice==='cancel'||!choice)return;
@@ -250,7 +271,7 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
     return ()=>{disposed=true;stop?.();};
   },[]);
   const dropImages=async(files:File[])=>{
-    if(importing.current||!latestDoc.current)return;
+    if(importing.current||exporting.current||!latestDoc.current){setImageError('Attendez la fin de l’opération en cours');return;}
     importing.current=true;setImportBusy(true);setImageError('');
     try{
       const loaded=await readDroppedImages(files);
@@ -419,9 +440,10 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
       w: doc.w, h: doc.h, crop: doc.crop, zoom: z, stage: [r.left, r.top], origin: [origin.x, origin.y], selected,
       annotations: doc.annotations, previewAnnotations: previewDoc?.annotations,
       sources: doc.sources?.map(({w,h,transform})=>({w,h,transform})),
+      outputStatus:projectStatus, outputError:imageError, outputBusy:exporting.current,
       paletteColor: doc.annotations.find(a => a.id === selected)?.color ?? color,
       resizeAnchor: tr.current?.findOne('.bottom-right')?.getAbsolutePosition() ?? null,
-      controls: Array.from(document.querySelectorAll('[role="radio"], aside input, aside button, header button')).map((el) => {
+      controls: Array.from(document.querySelectorAll('[role="radio"], aside input, aside button, header button, footer button')).map((el) => {
         const r = el.getBoundingClientRect();
         return { label: el.getAttribute('aria-label') ?? el.textContent, rect: [r.x, r.y, r.width, r.height] };
       }), canUndo: hist ? canUndo(hist) : false, canRedo: hist ? canRedo(hist) : false,
@@ -520,7 +542,7 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
   return (
     <div className="ed-root" ref={root}>
       <TitleBar title={title} icon="image"
-        actions={<><IconButton icon="folder" label="Ouvrir un projet (Ctrl+O)" onClick={()=>void openProject()} /><IconButton icon="save" label="Enregistrer le projet (Ctrl+S)" disabled={!doc} onClick={()=>void saveProject()} /><IconButton icon="file" label="Enregistrer le projet sous (Ctrl+Alt+S)" disabled={!doc} onClick={()=>void saveProject(true)} /></>}
+        actions={<><IconButton icon="folder" label="Ouvrir un projet (Ctrl+O)" onClick={()=>void openProject()} /><IconButton icon="save" label="Enregistrer le projet (Ctrl+S)" disabled={!doc} onClick={()=>void saveProject()} /><IconButton icon="file" label="Enregistrer le projet sous (Ctrl+Alt+S)" disabled={!doc} onClick={()=>void saveProject(true)} /><Button size="sm" icon="share" onClick={()=>void output('save')}>Exporter</Button><GooeyButton label="Copier" icon="copy" onClick={()=>void output('copy')} secondaryIcon="save" secondaryLabel="Enregistrer en PNG" onSecondary={()=>void output('save')} /></>}
         meta={<span className="t-sm t-3">{doc ? `${doc.annotations.length} annotation${doc.annotations.length > 1 ? 's' : ''}${doc!==savedDoc.current?' · modifié':''}` : ''}</span>}
         onMinimize={() => win.minimize()} onMaximize={() => win.toggleMaximize()} onClose={() => void requestClose()} />
       <div className="ed-body">
@@ -577,6 +599,7 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
         <aside className="ps-panel ed-panel">
           <PanelSection title="Image">
             {projectStatus&&<p role="status" className="t-sm t-3">{projectStatus}</p>}
+            <p className="t-sm t-3">Le PNG et la copie sont aplatis. Le projet .pshot conserve les originaux et reste confidentiel. Un masque insuffisant peut rester lisible.</p>
             <p className="t-sm t-3">{importBusy?'Import en cours…':'Déposez des images ici pour les ajouter à droite (PNG, JPEG, WebP). Le recadrage sera retiré ; Annuler le restaure.'}</p>
             {imageError&&<p role="alert" className="t-sm t-3">{imageError}</p>}
             <IconButton icon="rotate" label="Rotation 90°" disabled={!doc} onClick={()=>doc&&commit(rotate(doc))} />
@@ -657,6 +680,7 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
         </div>
         <span className="t-mono t-3">{doc ? `${doc.w} × ${doc.h}` : ''}</span>
         <span className="t-mono t-3">{doc ? `${doc.annotations.length} annotations` : ''}</span>
+        <Button size="sm" variant="ghost" icon="grip" disabled={!doc||importBusy} onMouseDown={e=>{if(e.button===0&&e.buttons===1){e.preventDefault();void output('drag');}}} title="Maintenez le bouton gauche pendant la préparation, puis glissez vers une application">Drag me</Button>
         <span className="t-mono t-3" style={{ marginLeft: 'auto' }}>.pshot v1 · annotations modifiables</span>
       </footer>
     </div>

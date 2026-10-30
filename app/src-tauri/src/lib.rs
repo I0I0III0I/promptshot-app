@@ -1,5 +1,6 @@
 //! PromptShot : socle de l'application (zone de notification, raccourci global, navigation).
 mod project;
+mod export;
 mod palette;
 mod capture;
 mod editor;
@@ -35,6 +36,7 @@ pub fn run() {
         .manage(quick::QuickState::default())
         .manage(editor::EditorState::default())
         .manage(project::ProjectState::default())
+        .manage(export::ExportState::default())
         // Vignettes de la pile d'accès rapide : http://quick.localhost/<id>
         .register_uri_scheme_protocol("quick", |ctx, req| {
             let started=std::time::Instant::now();
@@ -83,6 +85,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            export::editor_export,
             project::project_open,
             project::project_save,
             project::project_accept,

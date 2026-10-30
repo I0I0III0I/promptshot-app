@@ -66,7 +66,7 @@ describe('renderComposite additional originals',()=>{
   const draws=r.events.filter(e=>e.name==='drawImage');expect(draws).toHaveLength(2);
   expect(draws[1]).toMatchObject({matrix:[0,1,-1,0,6,0],args:[extra,0,0,2,3]});
   expect(r.events.findIndex(e=>e.name==='fillText')).toBeGreaterThan(r.events.findIndex(e=>e===draws[1]));
-  expect(()=>renderComposite(r.ctx,doc,extra,colors)).toThrow('extra');
+  expect(()=>renderComposite(r.ctx,doc,extra,colors)).toThrow(/^Source image absente$/);
  });
 });
 

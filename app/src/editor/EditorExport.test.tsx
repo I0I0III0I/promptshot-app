@@ -1,0 +1,83 @@
+// @vitest-environment jsdom
+import {act} from 'react';
+import {createRoot} from 'react-dom/client';
+import {expect,it,vi} from 'vitest';
+const b=vi.hoisted(()=>({invoke:vi.fn(),raster:vi.fn(),close:vi.fn(),drop:vi.fn()}));
+vi.mock('./imageDrop',()=>({readDroppedImages:b.drop}));
+vi.mock('@tauri-apps/api/core',()=>({invoke:b.invoke}));
+vi.mock('@tauri-apps/api/window',()=>({getCurrentWindow:()=>({close:b.close,onCloseRequested:async()=>()=>{}})}));
+vi.mock('./exportRaster',()=>({exportRaster:b.raster,rgbaBase64:()=> 'AQID/w=='}));
+vi.mock('react-konva',async()=>{const {forwardRef,useImperativeHandle}=await import('react');const Node=forwardRef<any,any>((p,r)=>{useImperativeHandle(r,()=>({nodes:()=>{},getLayer:()=>null}));return <>{p.children}</>;});return Object.fromEntries(['Stage','Layer','Group','Line','Circle','Text','Image','Rect','Shape','Transformer'].map(k=>[k,Node]));});
+import {Editor} from './Editor';
+async function setup(){
+ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
+ Object.defineProperties(HTMLImageElement.prototype,{decode:{configurable:true,value:async()=>{}},naturalWidth:{configurable:true,get:()=>200},naturalHeight:{configurable:true,get:()=>100}});
+ vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({drawImage:()=>{}} as any);
+ vi.spyOn(window,'getComputedStyle').mockReturnValue({getPropertyValue:()=>'#FFFFFF'} as any);
+ Object.defineProperty(document,'fonts',{configurable:true,value:{ready:Promise.resolve()}});
+ b.invoke.mockReset();b.raster.mockReset();b.close.mockReset();
+ b.raster.mockReturnValue({w:1,h:1,rgba:new Uint8ClampedArray([1,2,3,255])});
+ b.invoke.mockImplementation(async c=>c==='quick_info'?{id:1,w:200,h:100,at:0}:c==='editor_export'?{status:'copied'}:null);
+ await act(async()=>root.render(<Editor id={1}/>));
+ return {host,button:(label:string)=>Array.from(host.querySelectorAll('button')).find(x=>x.getAttribute('aria-label')===label||x.textContent===label)!,click:async(label:string)=>{const el=Array.from(host.querySelectorAll('button')).find(x=>x.getAttribute('aria-label')===label||x.textContent===label);expect(el,label).toBeDefined();await act(async()=>el!.click());},dispose:async()=>{await act(async()=>root.unmount());host.remove();vi.restoreAllMocks();vi.unstubAllGlobals();}};
+}
+it('copies and saves only final pixels through one output command, with undo applied',async()=>{
+ const s=await setup();try{
+ await s.click('Rotation 90°');await s.click('Copier');
+ expect(b.raster.mock.calls[0][0].w).toBe(100);
+ await act(async()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true})));
+ b.invoke.mockImplementation(async()=>({status:'saved',path:'SYNTH.png'}));await s.click('Enregistrer en PNG');
+ expect(b.raster.mock.calls[1][0].w).toBe(200);
+ const outputs=b.invoke.mock.calls.filter(([c])=>c==='editor_export');
+ expect(outputs.map(([,p])=>p)).toEqual([{action:'copy',w:1,h:1,rgba:'AQID/w=='},{action:'save',w:1,h:1,rgba:'AQID/w=='}]);
+ expect(b.invoke.mock.calls.some(([c])=>['quick_copy','quick_save','quick_drag','project_original'].includes(c))).toBe(false);
+ expect(s.host.textContent).toContain('SYNTH.png');
+ const report=b.invoke.mock.calls.filter(([c])=>c==='editor_report').at(-1)?.[1].data;
+ expect(report.controls.some((c:any)=>c.label==='Drag me')).toBe(true);
+ expect(report.outputStatus).toContain('SYNTH.png');
+ }finally{await s.dispose();}
+});
+it('takes a coherent action snapshot before font loading and rejects concurrent output',async()=>{
+ const s=await setup();try{
+ let ready!:()=>void;Object.defineProperty(document,'fonts',{value:{ready:new Promise<void>(r=>{ready=r;})}});
+ await s.click('Copier');await s.click('Rotation 90°');await s.click('Enregistrer en PNG');
+ expect(b.raster).not.toHaveBeenCalled();expect(s.host.querySelector('[role="alert"]')?.textContent).toMatch(/cours/);
+ await act(async()=>ready());expect(b.raster.mock.calls[0][0].w).toBe(200);
+ expect(b.invoke.mock.calls.filter(([c])=>c==='editor_export')).toHaveLength(1);
+ }finally{await s.dispose();}
+});
+it('reports render/native errors and cancellations with no original fallback',async()=>{
+ const s=await setup();try{
+ b.raster.mockImplementation(()=>{throw new Error('source absente');});await s.click('Copier');expect(s.host.querySelector('[role="alert"]')?.textContent).toContain('source absente');
+ expect(b.invoke.mock.calls.some(([c])=>c==='editor_export')).toBe(false);
+ b.raster.mockReturnValue({w:1,h:1,rgba:new Uint8ClampedArray(4)});b.invoke.mockRejectedValue(new Error('disque plein'));await s.click('Enregistrer en PNG');expect(s.host.querySelector('[role="alert"]')?.textContent).toContain('disque plein');
+ b.invoke.mockResolvedValue({status:'cancelled'});await s.click('Enregistrer en PNG');expect(s.host.querySelector('[role="status"]')?.textContent).toMatch(/annul/);
+ }finally{await s.dispose();}
+});
+it('waits for imports instead of exporting an incomplete source batch',async()=>{
+ const s=await setup();try{
+ let finish!:(v:any[])=>void;b.drop.mockReturnValue(new Promise<any[]>(r=>{finish=r;}));
+ const event=new Event('drop',{bubbles:true,cancelable:true});Object.defineProperty(event,'dataTransfer',{value:{files:[new File(['SYNTH'],'SYNTH.png',{type:'image/png'})]}});
+ await act(async()=>s.host.querySelector('main')!.dispatchEvent(event));
+ await s.click('Copier');expect(b.raster).not.toHaveBeenCalled();expect(s.host.querySelector('[role="alert"]')?.textContent).toMatch(/cours/);
+ await act(async()=>finish([]));
+ }finally{await s.dispose();}
+});
+it('does not close or save an editable project while final output is preparing',async()=>{
+ const s=await setup();try{
+ let ready!:()=>void;Object.defineProperty(document,'fonts',{value:{ready:new Promise<void>(r=>{ready=r;})}});
+ await s.click('Copier');await s.click('Fermer');await s.click('Enregistrer le projet (Ctrl+S)');
+ expect(b.close).not.toHaveBeenCalled();expect(b.invoke.mock.calls.some(([c])=>c==='project_original'||c==='project_save')).toBe(false);
+ await act(async()=>ready());
+ expect(b.invoke.mock.calls.filter(([c])=>c==='editor_export')).toHaveLength(1);
+ }finally{await s.dispose();}
+});
+it('Drag me starts on a pressed left mouse gesture, never a click or keyboard activation',async()=>{
+ const s=await setup();try{
+ await s.click('Drag me');expect(b.raster).not.toHaveBeenCalled();
+ await act(async()=>s.button('Drag me').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0,buttons:1})));
+ expect(b.invoke.mock.calls.find(([c])=>c==='editor_export')?.[1].action).toBe('drag');
+ }finally{await s.dispose();}
+});

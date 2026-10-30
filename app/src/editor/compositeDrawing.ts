@@ -47,7 +47,7 @@ export function renderComposite(
     } finally { ctx.restore(); }
     for (const image of doc.sources ?? []) {
       const original=resolveSource(image.ref);
-      if(!original)throw new Error(`Source image absente: ${image.ref}`);
+      if(!original)throw new Error('Source image absente');
       ctx.save();
       try { ctx.setTransform(...image.transform);ctx.drawImage(original,0,0,image.w,image.h); }
       finally {ctx.restore();}

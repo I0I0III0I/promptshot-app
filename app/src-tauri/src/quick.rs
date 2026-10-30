@@ -296,6 +296,7 @@ pub fn annotate_last(app: &AppHandle) {
 /// déjà enregistré), avec la vignette comme image de glisser. Appelé pendant que le bouton est enfoncé.
 #[tauri::command]
 pub fn quick_drag(app: AppHandle, id: u64, st: State<'_, QuickState>) -> Result<(), String> {
+    let drag_guard=app.state::<crate::export::ExportState>().enter_drag()?;
     let (png, thumb, at, saved) = with_item(&st, id, |i| (i.png.clone(), i.thumb.clone(), i.at, i.saved.clone()))?;
     let path = match saved {
         Some(p) if p.exists() => p,
@@ -309,6 +310,7 @@ pub fn quick_drag(app: AppHandle, id: u64, st: State<'_, QuickState>) -> Result<
     };
     let a = app.clone();
     app.run_on_main_thread(move || {
+        let _drag_guard=drag_guard;
         let Some(w) = a.get_webview_window(LABEL) else { return };
         let b = a.clone();
         let r = drag::start_drag(&w, drag::DragItem::Files(vec![path]), drag::Image::Raw(thumb), move |res, _| {
