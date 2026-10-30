@@ -30,6 +30,21 @@ Seule exception : si un choix contredisait le cahier des charges ou demandait un
 composant du design system, appliquer l'option la plus prudente et consigner la question au lieu de bloquer.
 
 ## Condition de fin
+Avant livraison, effectuer une recette **visuelle et de parcours UI/UX sur l'application native construite**,
+comparée à `design/promptshot-ui/` et aux modèles `design/export-claude-design/` (design system,
+écrans, parcours et prototype). Ce contrôle est une condition de livraison, pas une conséquence supposée
+de la réussite des tests fonctionnels ou de l'utilisation des composants du DS.
+
+- Comparer les écrans et états V1 : capture, Quick Access, éditeur, palette, actions image/projet/sorties,
+  réglages, états sélectionnés/désactivés, survol/focus, annulations et erreurs.
+- Vérifier disposition, hiérarchie, espacements, typographie, couleurs, icônes et thèmes clair/sombre ;
+  vérifier aussi les parcours, raccourcis, focus, retours d'état et absence de contrôles coupés/inaccessibles.
+- Conserver des captures synthétiques de l'application et les références comparées ; consigner les écarts,
+  leur correction et le résultat de la contre-vérification dans le rapport final.
+- Ne pas reproduire les fonctions V2/V3 présentes dans les modèles : justifier explicitement les omissions
+  prévues par le périmètre V1. Pas de nouveau composant/couleur DS sans autorisation.
+- Corriger les écarts non justifiés avant livraison ; déclarer honnêtement toute vérification non faite.
+
 Les étapes 4 à 12 sont commitées, chacune avec son test de sortie réussi. Une passe finale de non-régression est
 faite (capture, loupe, clavier, mémoire, délais). Le rapport `app/RAPPORT_V1.md` contient ce qui a été vérifié,
 les écarts, les décisions à valider et ce qui n'a pas été vérifié. Ne pas commencer la V2.
