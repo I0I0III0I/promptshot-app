@@ -113,8 +113,20 @@ def main():
         pixels('redo-resize', points)
         # Native file-drop is an explicit interactive subgate, not a simulated helper call.
         drop = out / 'SYNTH-drop.png'; Image.new('RGB', (120, 400), (71, 139, 203)).save(drop)
-        if '--drop' in sys.argv:
-            print(f'Déposez depuis Explorer dans le canevas : {drop.resolve()} (90 s)', flush=True)
+        if '--drop' in sys.argv or '--auto-drop' in sys.argv:
+            if '--auto-drop' in sys.argv:
+                from pathlib import Path
+                source=subprocess.Popen(['powershell.exe','-NoProfile','-STA','-File',str(Path(__file__).with_name('ole_file_source.ps1')),str(drop.resolve())],creationflags=subprocess.CREATE_NO_WINDOW)
+                try:
+                    source_hwnd=Q.find_window(lambda title,cls:title=='PromptShot SYNTH OLE source',timeout=15)
+                    assert source_hwnd, 'source OLE SYNTH absente'
+                    r=H.wintypes.RECT()
+                    Q.u32.GetWindowRect(source_hwnd,ctypes.byref(r))
+                    Q.drag_to(((r.left+r.right)//2,(r.top+r.bottom)//2),E.to_screen(state(),300,200),pump)
+                finally:
+                    source.terminate()
+            else:
+                print(f'Déposez depuis Explorer dans le canevas : {drop.resolve()} (90 s)', flush=True)
             e = E.ed(pump, lambda e: len(e['page'].get('sources', [])) == 1, timeout=90)
             check('dépôt OS reçu', e is not None and len(e['page'].get('sources', [])) == 1)
             assert e is not None
@@ -125,6 +137,25 @@ def main():
             pixels('redo-combine', points+[(660, 200, (71, 139, 203))])
         else:
             results.append(dict(test='dépôt OS', skipped=True, reason='relancer avec --drop et déposer le PNG SYNTH'))
+        # A transformed document must retain editable, correctly painted objects.
+        e=state()
+        H.keys(0x46);pump(.2)
+        H.drag(*E.to_screen(e,80,60),*E.to_screen(e,200,140),pump)
+        H.button(H.UP);pump(.4)
+        e=state(lambda e:len(e['page']['annotations'])==1)
+        annotation=e['page']['annotations'][0]
+        check('annotation pleine créée',annotation['type']=='rectFill')
+        color=tuple(int(annotation['color'][i:i+2],16) for i in (1,3,5))
+        old_height=e['page']['h']
+        control('Rotation 90°')
+        pixels('annotation-rotated',[(old_height-100,140,color)])
+        e=state()
+        rotated=e['page']['annotations'][0]
+        Q.drag_to(E.to_screen(e,old_height-100,140),E.to_screen(e,old_height-70,170),pump)
+        e=state()
+        moved=e['page']['annotations'][0]
+        check('annotation reste éditable après rotation',moved['id']==annotation['id'] and moved['transform']!=rotated['transform'])
+        pixels('annotation-moved',[(old_height-70,170,color)])
         E.close_editors(pump)
     finally:
         mires.close(); app.kill()

@@ -132,6 +132,10 @@ def main():
             e=E.ed(pump)
             check('déplacement validé au relâchement',e['page']['annotations'][0]['transform'][4]>100)
             a=e['page']['annotations'][0]
+            # Resize now lives in the affine frame, preserving local geometry.
+            def physical_width(annotation):
+                m=annotation['transform']
+                return annotation['w']*(m[0]*m[0]+m[1]*m[1])**.5
             ax=a['x']+a['transform'][4];ay=a['y']+a['transform'][5]
             anchor=e['page'].get('resizeAnchor')
             check('poignée de redimensionnement présente',anchor is not None,selected=e['page']['selected'],anchor=anchor)
@@ -144,13 +148,13 @@ def main():
             try:
                 H.send(tx,ty,0);pump(.6);e=E.ed(pump)
                 live=e['page'].get('previewAnnotations',e['page']['annotations'])
-                check('aperçu du masque suit le redimensionnement avant relâchement',live[0]['w']>a['w']+100,preview_width=live[0]['w'])
+                check('aperçu du masque suit le redimensionnement avant relâchement',physical_width(live[0])>physical_width(a)+100,preview_width=physical_width(live[0]))
                 check('zone agrandie masquée pendant le geste',pixel(2900,1050)!=resized_target_before,pixel=pixel(2900,1050),before=resized_target_before)
-                check('largeur validée inchangée pendant le geste',e['page']['annotations'][0]['w']==a['w'])
+                check('géométrie validée inchangée pendant le geste',e['page']['annotations'][0]==a)
             finally:
                 H.button(H.UP);pump(.5)
             e=E.ed(pump)
-            check('redimensionnement validé au relâchement',e['page']['annotations'][0]['w']>a['w']+100)
+            check('redimensionnement validé au relâchement',physical_width(e['page']['annotations'][0])>physical_width(a)+100)
         if tool=='arrow':
             Q.click(screen(e,1300,1050),pump)
             e=E.ed(pump)
