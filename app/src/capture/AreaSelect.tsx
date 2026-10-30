@@ -89,10 +89,16 @@ export function AreaSelect({ index, mon, onEnd }: { index: number; mon: Monitor;
   };
   const onUp = (e: RPointerEvent<HTMLDivElement>) => {
     const d = drag.current; if (!d) return;
+    const p = phys(e);
+    // Finalize the last pointer coordinate, but leave the selection editable.
+    const final = space.current
+      ? move(space.current.start, p[0] - space.current.from[0], p[1] - space.current.from[1], W, H)
+      : d.kind === 'new' ? rectFrom(d.a, p, e.shiftKey)
+      : d.kind === 'move' ? move(d.start, p[0] - d.from[0], p[1] - d.from[1], W, H)
+      : sel ? resize(sel, d.h, p) : null;
     drag.current = null; space.current = null;
-    // Comme sur le prototype et CleanShot : un tracé neuf capture dès le relâchement.
-    // Après déplacement ou poignée, on attend Entrée ou « Capturer ».
-    if (d.kind === 'new') confirm(rectFrom(d.a, phys(e), e.shiftKey));
+    // State publication also restores the handles after clearing the drag ref.
+    setSel(final);
   };
 
   const css = (v: number) => v / dpr;

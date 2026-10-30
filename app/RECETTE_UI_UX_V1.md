@@ -13,6 +13,10 @@ Sources : `design/promptshot-ui/README.md`, CSS/composants/Showcase et quatre ex
 - La hiérarchie Copier primaire blanc / Exporter secondaire correspond au modèle et n'est pas un défaut à corriger. De même, l'espace libre du canevas dépend de la petite image SYNTH et ne suffit pas à démontrer un défaut de zoom.
 - Sorties intégrées : vérifications natives PNG/copie/OLE acceptation, refus et Échap réussies (voir DECISIONS étape 11). Quick Access erreurs/focus corrigés et testés automatiquement ; leur recette visuelle et clavier native reste ouverte. Réglages en cours d'intégration isolée. Aucune conformité complète ni clôture V1 revendiquée.
 
+## Correction et contre-vérification — ajustement de zone
+
+Le défaut P1 de confirmation au relâchement a été reproduit nativement (A01_ADJUST_RED) et par un test de composant React. Après correction, A02_ADJUST_GREEN puis **A03_ADJUST_KEYS 10/10** vérifient le maintien de la sélection après relâchement, l'ajustement par flèches et poignée, les pixels exacts après Entrée, puis deux annulations/réouvertures au clavier sans clic. La capture `tests/out/area-adjust/A03_ADJUST_KEYS/after-release.png` montre huit poignées, dimensions et bouton Capturer ; le rapport atteste le geste et l'absence de capture prématurée. Non-régression capture A14_ADJUST 10/10 et loupe L13_ADJUST 7/7, mémoire 114,3 Mo. Voir DECISIONS pour périmètre physique et mesures. Ce parcours est contre-vérifié ; la comparaison complète des styles/états de capture au modèle reste à terminer.
+
 ## Priorités avant livraison
 
 Toutes les lignes sont **à traiter / à qualifier** ; aucune case verte implicite. P1 = parcours V1 incomplet ou écart à résoudre avant livraison. P2 = fidélité/présentation ou arbitrage à consigner.

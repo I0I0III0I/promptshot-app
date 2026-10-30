@@ -232,6 +232,7 @@ def run_case(mires, mons, mi, rel, tag):
     ready = json.loads((LIVE / "ready.json").read_text(encoding="utf-8"))
     mires.pump(0.15)
     drag(x0, y0, x1, y1, mires.pump)
+    keys(0x0D)  # Explicit confirmation after the now-adjustable selection.
     if wait_file(LIVE / "capture.png", mires.pump, 15) is None or wait_file(LIVE / "result.json", mires.pump, 5) is None:
         return dict(tag=tag, ok=False, error="pas de capture", ready=ready)
     res = json.loads((LIVE / "result.json").read_text(encoding="utf-8"))
