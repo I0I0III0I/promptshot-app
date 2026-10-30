@@ -94,6 +94,37 @@ def main():
             cancelled=E.ed(pump)
             assert cancelled is not None
             check('Échap ne change pas la couleur',cancelled['page']['paletteColor']==before)
+        state=E.ed(pump)
+        assert state is not None
+        chosen=state['page']['paletteColor']
+        control('Ajouter aux favoris')
+        saved=json.loads((Q.CFG/'settings.json').read_text(encoding='utf-8'))
+        check('favori écrit dans les réglages natifs',saved.get('favoriteColors')==[chosen])
+        E.close_editors(pump)
+        app.terminate()
+        app=Q.start_app()
+        # Recreate a SYNTH capture, never capture unrelated desktop contents.
+        for w,m in zip(mires.wins,mons):
+            w.geometry(f"{m['w']}x{m['h']}+{m['x']}+{m['y']}")
+        pump(.6)
+        assert Q.shot('screen',pump)
+        for file in ('editor_open.json','editor.json'):
+            (H.LIVE/file).unlink(missing_ok=True)
+        for w,m in zip(mires.wins,mons):
+            w.geometry(f"96x96+{m['x']}+{m['y']}")
+        subprocess.Popen([str(H.EXE),'--annotate'])
+        check('éditeur prêt après redémarrage',H.wait_file(H.LIVE/'editor_open.json',pump,15) is not None)
+        pump(.6)
+        state=E.ed(pump)
+        assert state is not None
+        check('favori restauré dans la palette',any(c['label']==f'Favori {chosen}' for c in state['page']['controls']))
+        control(f'Favori {chosen}')
+        state=E.ed(pump)
+        assert state is not None
+        check('favori règle la couleur active',state['page']['paletteColor']==chosen)
+        control('Retirer des favoris')
+        saved=json.loads((Q.CFG/'settings.json').read_text(encoding='utf-8'))
+        check('retrait du favori persisté',saved.get('favoriteColors')==[])
         check('configuration des écrans inchangée',H.monitors()==mons)
     finally:
         H.button(H.UP)
