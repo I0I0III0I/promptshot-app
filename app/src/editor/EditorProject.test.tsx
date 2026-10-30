@@ -35,7 +35,8 @@ it('présente le document et les propriétés avant l’image, même avec un nom
  if(fixture){
    const {readFileSync,writeFileSync}=await vi.importActual<{readFileSync:(path:string,encoding:'utf8')=>string;writeFileSync:(path:string,content:string)=>void}>('node:fs');
    const css=['src/ds/styles/promptshot.css','src/fonts.css','src/editor/editor.css'].map(path=>readFileSync(path,'utf8')).join('\n');
-   writeFileSync(fixture,`<!doctype html><meta charset="utf-8"><style>${css}</style><body class="ps">${s.host.innerHTML}<script>${readFileSync('tests/editor-layout-check.js','utf8')}</script></body>`);
+   // Only this offline fixture interprets #light; the injected checker observes the applied DS scope.
+   writeFileSync(fixture,`<!doctype html><meta charset="utf-8"><style>${css}</style><body class="ps">${s.host.innerHTML}<script>document.body.classList.toggle('ps-light', location.hash === '#light');</script><script>${readFileSync('tests/editor-layout-check.js','utf8')}</script></body>`);
  }
  expect(title?.textContent).toBe(name);expect(title?.getAttribute('title')).toBe(name);
  expect(s.host.querySelector('header')?.textContent).toContain('Enregistré');

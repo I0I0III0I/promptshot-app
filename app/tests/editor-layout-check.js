@@ -1,6 +1,5 @@
-// Runs only in an isolated headless browser on the real Editor DOM fixture.
+// Shared by the offline fixture and native WebView; observe, never set the theme.
 (() => {
-  document.body.classList.toggle('ps-light', location.hash === '#light');
   const errors = [];
   const check = (ok, message) => { if (!ok) errors.push(message); };
   const rect = el => el.getBoundingClientRect();
@@ -9,6 +8,8 @@
     return a.width > 0 && a.height > 0 && a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
   };
   const root = document.querySelector('.ed-root');
+  // PsRoot scopes DS tokens with .ps and .ps-light; the offline fixture uses body.ps.
+  const theme = root.closest('.ps').classList.contains('ps-light') ? 'light' : 'dark';
   const visibleThroughAncestors = el => {
     const box = rect(el);
     for (let parent=el.parentElement;parent;parent=parent.parentElement) {
@@ -51,6 +52,6 @@
   const sizeInputs = [...document.querySelectorAll('.ed-image-size input')];
   check(sizeInputs.length === 2 && rect(sizeInputs[0]).top === rect(sizeInputs[1]).top, 'image dimensions not compact');
   const result = document.createElement('pre'); result.id = 'layout-result';
-  result.textContent = JSON.stringify({viewport:[innerWidth,innerHeight],theme:location.hash === '#light'?'light':'dark',errors,tools:toolbar.querySelectorAll('button').length});
+  result.textContent = JSON.stringify({viewport:[innerWidth,innerHeight],theme,errors,tools:toolbar.querySelectorAll('button').length});
   document.body.append(result);
 })();
