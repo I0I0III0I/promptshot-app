@@ -37,6 +37,17 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('Quick Access — composants réels, frontière Tauri simulée', () => {
+  it('arrondit la taille mesurée vers le haut pour ne pas couper un toast fractionnaire', async () => {
+    const measure = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(() => new DOMRect(0, 0, 272, 442.125));
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(272);
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(442);
+    try {
+      await mount();
+      expect(calls('quick_layout').at(-1)?.[1]).toMatchObject({ w: 272, h: 443 });
+    } finally { measure.mockRestore(); width.mockRestore(); height.mockRestore(); }
+  });
+
   it('conserve la pause survol/infos et le délai restant à la reprise', async () => {
     await mount(); await tick(400);
     const card = host.querySelector('[data-testid="qa-card"]')!;

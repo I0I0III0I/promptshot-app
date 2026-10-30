@@ -46,7 +46,9 @@ export function QuickAccess() {
         const r = n.getBoundingClientRect();
         rects[n.dataset.qa!] = [r.left, r.top, r.width, r.height];
       });
-      api.layout(el.offsetWidth, el.offsetHeight, rects);
+      // offsetHeight rounds away fractional text height, creating both scrollbars.
+      const bounds = el.getBoundingClientRect();
+      api.layout(Math.ceil(bounds.width), Math.ceil(bounds.height), rects);
     };
     report();
     const ro = new ResizeObserver(report);

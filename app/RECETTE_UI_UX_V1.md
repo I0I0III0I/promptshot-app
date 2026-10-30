@@ -17,6 +17,12 @@ Sources : `design/promptshot-ui/README.md`, CSS/composants/Showcase et quatre ex
 
 Le défaut P1 de confirmation au relâchement a été reproduit nativement (A01_ADJUST_RED) et par un test de composant React. Après correction, A02_ADJUST_GREEN puis **A03_ADJUST_KEYS 10/10** vérifient le maintien de la sélection après relâchement, l'ajustement par flèches et poignée, les pixels exacts après Entrée, puis deux annulations/réouvertures au clavier sans clic. La capture `tests/out/area-adjust/A03_ADJUST_KEYS/after-release.png` montre huit poignées, dimensions et bouton Capturer ; le rapport atteste le geste et l'absence de capture prématurée. Non-régression capture A14_ADJUST 10/10 et loupe L13_ADJUST 7/7, mémoire 114,3 Mo. Voir DECISIONS pour périmètre physique et mesures. Ce parcours est contre-vérifié ; la comparaison complète des styles/états de capture au modèle reste à terminer.
 
+## Contre-vérification Quick Access — focus clavier et erreur d'enregistrement
+
+Q22_RELEASE_FEEDBACK **8/8** vérifie sans instrumentation navigateur la pause au clavier au-delà des 3 s et entre boutons, l'échec réel d'une destination SYNTH non-dossier et sa récupération avec pixels exacts. Les captures Windows ne montrent pas Quick Access, volontairement exclu par WDA : les images Q18 ne sont donc pas des preuves visuelles de la carte.
+
+Le rendu de sa **WebView native réelle** est capturé en mode explicitement instrumenté (CDP local, WDA conservé). Q20_TOAST_OVERFLOW_RED a révélé le rognage de 442,125 CSS dans une fenêtre de 442 CSS, avec deux scrollbars. Mesure native corrigée par arrondi supérieur du rectangle réel ; test React RED→GREEN. Q21 et **Q23_RETRY_GREEN 12/12** : focus DOM attesté, message complet avec Réessayer, absence de débordement de document, bouton Infos entier ; clic SendInput sur Réessayer et fichier identique aux pixels attendus. Captures/DOM/rapports : `tests/out/quick-feedback/Q23_RETRY_GREEN/` ; comparaison avant/après : Q20 et Q21. Ces observations concernent une carte moyenne sombre à 150 % ; la pile complète en erreur, les autres tailles/thème clair et la reprise à la sortie du focus restent ouverts. Ne pas utiliser le canal CDP pour revendiquer les budgets de production.
+
 ## Priorités avant livraison
 
 Toutes les lignes sont **à traiter / à qualifier** ; aucune case verte implicite. P1 = parcours V1 incomplet ou écart à résoudre avant livraison. P2 = fidélité/présentation ou arbitrage à consigner.
