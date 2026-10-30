@@ -85,13 +85,24 @@ def main():
         editor=Q.find_window(lambda title,cls:title=='PromptShot — éditeur',timeout=5)
         check('fenêtre source éditeur',bool(editor));Q.u32.SetForegroundWindow(editor);pump(.2)
         dst=(widget.winfo_rootx()+widget.winfo_width()//2,widget.winfo_rooty()+widget.winfo_height()//2)
+        H.place(*src,pump);pump(.3)  # WebView receives pointer entry before the press.
         H.send(*src,H.DOWN);pump(1.2)  # raster/PNG preparation while genuinely pressed
+
         try:
             for i in range(1,31):
                 H.send(round(src[0]+(dst[0]-src[0])*i/30),round(src[1]+(dst[1]-src[1])*i/30),0);pump(.03)
             pump(.3)
-            if cancel:H.keys(0x1B);pump(.2)
-        finally:H.send(*dst,H.UP);pump(.5)
+            if cancel:
+                # OLE polls Escape's down state; an atomic down/up batch can be missed.
+                key=H.KINPUT(type=1,ki=H.KEYBDINPUT(0x1B,0,0,0,None))
+                H.u32.SendInput(1,ctypes.byref(key),ctypes.sizeof(key))
+                try:pump(.3)
+                finally:
+                    key=H.KINPUT(type=1,ki=H.KEYBDINPUT(0x1B,0,2,0,None))
+                    H.u32.SendInput(1,ctypes.byref(key),ctypes.sizeof(key))
+        finally:
+            H.send(*dst,H.UP);pump(.5)
+
 
     try:
         targets.append(OleFileTarget(accept.winfo_id(),True))
@@ -99,12 +110,16 @@ def main():
         subprocess.run(['taskkill','/F','/IM',exe.name],capture_output=True)
         env=dict(os.environ,PROMPTSHOT_TEST_OUT=str(live),PROMPTSHOT_CONFIG_DIR=str(out/'config'))
         process=subprocess.Popen([str(exe),str(project)],env=env)
+        check('fenêtre éditeur présentée',H.wait_file(live/'editor_open.json',pump,25) is not None)
+        editor=Q.find_window(lambda title,cls:title=='PromptShot — éditeur',timeout=5)
+        check('éditeur visible',bool(editor));Q.u32.SetForegroundWindow(editor);pump(.8)
         e=state(lambda e:e['page']['w']==640 and len(e['page']['annotations'])==5)
         check('sources JPEG/WebP restaurées',len(e['page'].get('sources',[]))==2)
         # Exact new filename, not a quick-save setting or project serialization.
         click('Enregistrer en PNG')
         dialog=Q.find_window(lambda title,cls:title=='Enregistrer en PNG — image aplatie',timeout=10)
         check('dialogue Windows PNG',bool(dialog));Q.u32.SetForegroundWindow(dialog)
+        pump(.6)  # IFileDialog exists before its filename field receives focus.
         H.keys(0x11,0x41);type_unicode(str(saved));H.keys(0x0D)
         state(lambda e:'PNG enregistré' in e['page'].get('outputStatus',''))
         check('fichier exact choisi',saved.is_file())
