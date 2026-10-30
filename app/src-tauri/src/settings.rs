@@ -11,6 +11,7 @@ static ACTIVE_SHORTCUT: Mutex<Option<Shortcut>> = Mutex::new(None);
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
     pub version: u32,
+    pub favorite_colors: Vec<String>,
     pub theme: String,
     pub launch_at_startup: bool,
     pub save_directory: String,
@@ -27,6 +28,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             version: 1,
+            favorite_colors: vec![],
             theme: "system".into(),
             launch_at_startup: false,
             save_directory: String::new(),
@@ -43,6 +45,15 @@ impl Default for Settings {
 }
 impl Settings {
     pub fn validate(&self) -> Result<(), String> {
+        if self.favorite_colors.len() > 64
+            || self
+                .favorite_colors
+                .iter()
+                .enumerate()
+                .any(|(i, c)| !valid_color(c) || self.favorite_colors[..i].contains(c))
+        {
+            return Err("Favoris invalides".into());
+        }
         if self.version != 1
             || !["dark", "light", "system"].contains(&self.theme.as_str())
             || !["png", "jpg"].contains(&self.image_format.as_str())
@@ -83,6 +94,13 @@ impl Settings {
         Ok(())
     }
 }
+pub(crate) fn valid_color(c: &str) -> bool {
+    c.len() == 7
+        && c.starts_with('#')
+        && c.as_bytes()[1..]
+            .iter()
+            .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(b))
+}
 fn decode(text: &str) -> Result<Settings, String> {
     let mut value: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let object = value.as_object_mut().ok_or("Réglages JSON invalides")?;
@@ -122,6 +140,35 @@ fn save(path: &Path, settings: &Settings) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     drop(file);
     fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+// Caller owns WRITE_LOCK: patch current disk state rather than an editor's stale snapshot.
+fn update_favorite(path: &Path, color: &str, present: bool) -> Result<Settings, String> {
+    if !valid_color(color) {
+        return Err("Couleur invalide".into());
+    }
+    let mut s = load(path)?;
+    s.favorite_colors.retain(|c| c != color || present);
+    if present && !s.favorite_colors.iter().any(|c| c == color) {
+        s.favorite_colors.push(color.into());
+    }
+    save(path, &s)?;
+    let saved = load(path)?;
+    if saved != s {
+        return Err("Relecture des favoris différente".into());
+    }
+    Ok(saved)
+}
+#[tauri::command]
+pub fn set_favorite_color(
+    app: AppHandle,
+    color: String,
+    present: bool,
+) -> Result<Vec<String>, String> {
+    let _lock = WRITE_LOCK.lock().map_err(|e| e.to_string())?;
+    update_favorite(&path(&app)?, &color, present)?;
+    let settings = get_settings(app.clone())?;
+    let _ = app.emit("settings-changed", &settings);
+    Ok(settings.favorite_colors)
 }
 fn path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     // Bancs de test : réglages isolés, jamais ceux de l'utilisateur.
@@ -240,6 +287,8 @@ pub fn set_settings(app: AppHandle, mut settings: Settings) -> Result<Settings, 
     let _lock = WRITE_LOCK.lock().map_err(|e| e.to_string())?;
     settings.validate()?;
     let old = get_settings(app.clone())?;
+    // Favorites are patched exclusively by set_favorite_color, never overwritten by a stale settings form.
+    settings.favorite_colors = old.favorite_colors.clone();
     if settings.save_directory.is_empty() {
         settings.save_directory = app
             .path()
@@ -263,6 +312,49 @@ pub fn set_settings(app: AppHandle, mut settings: Settings) -> Result<Settings, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn favorites_are_validated_and_migrated() {
+        assert_eq!(
+            serde_json::to_value(decode("{}").unwrap()).unwrap()["favoriteColors"],
+            serde_json::json!([])
+        );
+        assert!(decode(r##"{"favoriteColors":["#123456","#ABCDEF"]}"##).is_ok());
+        for value in [
+            serde_json::json!(["red"]),
+            serde_json::json!(["#123456", "#123456"]),
+            serde_json::json!(["#abcdef"]),
+            serde_json::json!(null),
+        ] {
+            assert!(decode(&serde_json::json!({"favoriteColors":value}).to_string()).is_err());
+        }
+    }
+    #[test]
+    fn favorite_updates_roundtrip_without_replacing_other_preferences() {
+        let dir =
+            std::env::temp_dir().join(format!("promptshot-palette-test-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let mut s = Settings::default();
+        s.theme = "light".into();
+        save(&path, &s).unwrap();
+        assert_eq!(
+            update_favorite(&path, "#123456", true)
+                .unwrap()
+                .favorite_colors,
+            vec!["#123456"]
+        );
+        update_favorite(&path, "#123456", true).unwrap();
+        update_favorite(&path, "#ABCDEF", true).unwrap();
+        assert_eq!(load(&path).unwrap().theme, "light");
+        assert_eq!(
+            update_favorite(&path, "#123456", false)
+                .unwrap()
+                .favorite_colors,
+            vec!["#ABCDEF"]
+        );
+        assert!(update_favorite(&path, "red", true).is_err());
+        assert_eq!(load(&path).unwrap().favorite_colors, vec!["#ABCDEF"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn defaults_and_migration() {
         assert_eq!(decode("{}"), Ok(Settings::default()));

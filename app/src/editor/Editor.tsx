@@ -7,6 +7,7 @@ import type Konva from 'konva';
 import { Divider, FloatingBar, Icon, IconButton, Input, Segmented, Kbd, PanelSection, TitleBar, Tip } from '../ds/components';
 import { addAnnotation, crop as setCrop, createDocument, removeAnnotation, updateAnnotation } from './model/ops';
 import { cropGesture } from './cropGesture';
+import { Palette } from './Palette';
 import { renderComposite } from './compositeDrawing';
 import { canRedo, canUndo, createHistory, push, redo, undo, type History } from './model/history';
 import { receiveAssignment } from './assignment';
@@ -68,6 +69,7 @@ export function Editor({ id }: { id: number }) {
   const [hist, dispatch] = useReducer(reducer, null);
   const [tool, setTool] = useState<ToolId>('rect');
   const [selected, setSelected] = useState<string | null>(null);
+  const [chosenColor, setChosenColor] = useState<HexColor | null>(null);
   const [zoom, setZoom] = useState<number | null>(null);
   const [view, setView] = useState({ w: 0, h: 0 });
   const [draft, setDraft] = useState<Gesture | null>(null);
@@ -163,7 +165,7 @@ export function Editor({ id }: { id: number }) {
   }, [selected, doc]);
 
   const commit = useCallback((d: EditorDocument) => dispatch({ type: 'commit', doc: d }), []);
-  const color = (cssVar(root.current, '--ps-red') || '#FF4B3E') as HexColor;
+  const color = (chosenColor ?? cssVar(root.current, '--ps-red')) as HexColor;
   const selColor = cssVar(root.current, '--sel');
 
   // Clavier : outils (lettres du design), annuler/rétablir, suppression, Échap.
@@ -324,8 +326,9 @@ export function Editor({ id }: { id: number }) {
     invoke('editor_report', { data: {
       w: doc.w, h: doc.h, crop: doc.crop, zoom: z, stage: [r.left, r.top], origin: [origin.x, origin.y], selected,
       annotations: doc.annotations, previewAnnotations: previewDoc?.annotations,
+      paletteColor: doc.annotations.find(a => a.id === selected)?.color ?? color,
       resizeAnchor: tr.current?.findOne('.bottom-right')?.getAbsolutePosition() ?? null,
-      controls: Array.from(document.querySelectorAll('[role="radio"], aside input')).map((el) => {
+      controls: Array.from(document.querySelectorAll('[role="radio"], aside input, aside button')).map((el) => {
         const r = el.getBoundingClientRect();
         return { label: el.getAttribute('aria-label') ?? el.textContent, rect: [r.x, r.y, r.width, r.height] };
       }), canUndo: hist ? canUndo(hist) : false, canRedo: hist ? canRedo(hist) : false,
@@ -482,6 +485,11 @@ export function Editor({ id }: { id: number }) {
             </div>
             <p className="t-sm t-3">{sel && 'w' in sel ? `Sélection : ${annotationName(sel)} · ${sel.w} × ${sel.h}` : 'Aucune sélection'}</p>
           </PanelSection>
+          <Palette color={sel?.color ?? color} onChange={(value) => {
+            const next = value as HexColor;
+            setChosenColor(next);
+            if (doc && sel && sel.color !== next) commit(updateAnnotation(doc, sel.id, { ...sel, color: next }));
+          }} />
           {tool === 'arrow' && <PanelSection title="Style de flèche">
             <Segmented<ArrowStyle> ariaLabel="Style de flèche" value={sel?.type === 'arrow' ? sel.style : arrowStyle}
               options={[{ value: 'standard', label: 'Simple' }, { value: 'curved', label: 'Courbe' },

@@ -1,4 +1,5 @@
 //! PromptShot : socle de l'application (zone de notification, raccourci global, navigation).
+mod palette;
 mod capture;
 mod editor;
 mod quick;
@@ -74,12 +75,16 @@ pub fn run() {
         )
         .on_window_event(|w, ev| {
             if matches!(ev, tauri::WindowEvent::Destroyed) && w.label().starts_with("editor-") {
+                palette::cancel_owner(w.label());
                 editor::forget(tauri::Manager::app_handle(w), w.label());
             }
         })
         .invoke_handler(tauri::generate_handler![
+            palette::pick_screen_color,
+            palette::cancel_screen_color,
             settings::get_settings,
             settings::set_settings,
+            settings::set_favorite_color,
             capture::overlay_monitor,
             capture::overlay_painted,
             capture::finish_area,

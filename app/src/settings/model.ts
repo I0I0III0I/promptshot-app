@@ -1,5 +1,6 @@
 export interface Settings {
   version: 1;
+  favoriteColors: string[];
   theme: 'dark' | 'light' | 'system';
   launchAtStartup: boolean;
   /** Empty means the OS Pictures/PromptShot directory. Resolved by get_settings. */
@@ -14,7 +15,7 @@ export interface Settings {
   quickAccessSize: 'small' | 'medium' | 'large';
 }
 export const defaults = (): Settings => ({
-  version: 1, theme: 'system', launchAtStartup: false, saveDirectory: '', imageFormat: 'png',
+  version: 1, favoriteColors: [], theme: 'system', launchAtStartup: false, saveDirectory: '', imageFormat: 'png',
   areaShortcut: 'Ctrl+Shift+S', showMagnifier: true, showCrosshair: true, timerSeconds: 3,
   quickAccessSeconds: 8, quickAccessPosition: 'bottom-left', quickAccessSize: 'medium',
 });
@@ -23,6 +24,9 @@ export function validateSettings(input: unknown): Settings {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Réglages invalides');
   const s = input as Record<string, unknown>;
   const d = defaults();
+  if (!Array.isArray(s.favoriteColors) || s.favoriteColors.length > 64 ||
+      s.favoriteColors.some(c => typeof c !== 'string' || !/^#[0-9A-F]{6}$/.test(c)) ||
+      new Set(s.favoriteColors).size !== s.favoriteColors.length) throw new Error('Favoris invalides');
   for (const key of Object.keys(d) as (keyof Settings)[]) {
     if (typeof s[key] !== typeof d[key]) throw new Error(`Réglage invalide : ${key}`);
   }

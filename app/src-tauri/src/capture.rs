@@ -124,7 +124,10 @@ fn active_monitor(mons: &[Monitor]) -> usize {
     mons.iter().position(|m| m.contains(cx, cy)).unwrap_or_else(|| mons.iter().position(|m| m.primary).unwrap_or(0))
 }
 
+pub fn active(app: &AppHandle) -> bool { app.state::<CaptureState>().session.lock().unwrap().is_some() }
+
 fn begin(app: &AppHandle, mode: Mode, t0: Instant) {
+    if crate::palette::active() { return; }
     trace("begin");
     let st = app.state::<CaptureState>();
     if st.session.lock().unwrap().is_some() { return; } // raccourci ignoré pendant une capture
