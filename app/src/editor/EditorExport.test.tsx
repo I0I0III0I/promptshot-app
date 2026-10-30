@@ -4,11 +4,13 @@ import {createRoot} from 'react-dom/client';
 import {expect,it,vi} from 'vitest';
 const b=vi.hoisted(()=>({invoke:vi.fn(),raster:vi.fn(),close:vi.fn(),drop:vi.fn()}));
 vi.mock('./imageDrop',()=>({readDroppedImages:b.drop}));
+vi.mock('@tauri-apps/api/event',()=>({listen:vi.fn(async()=>()=>{})}));
 vi.mock('@tauri-apps/api/core',()=>({invoke:b.invoke}));
 vi.mock('@tauri-apps/api/window',()=>({getCurrentWindow:()=>({close:b.close,onCloseRequested:async()=>()=>{}})}));
 vi.mock('./exportRaster',()=>({exportRaster:b.raster,rgbaBase64:()=> 'AQID/w=='}));
 vi.mock('react-konva',async()=>{const {forwardRef,useImperativeHandle}=await import('react');const Node=forwardRef<any,any>((p,r)=>{useImperativeHandle(r,()=>({nodes:()=>{},getLayer:()=>null}));return <>{p.children}</>;});return Object.fromEntries(['Stage','Layer','Group','Line','Circle','Text','Image','Rect','Shape','Transformer'].map(k=>[k,Node]));});
 import {Editor} from './Editor';
+import {defaults} from '../settings/model';
 async function setup(){
  (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
@@ -19,7 +21,7 @@ async function setup(){
  Object.defineProperty(document,'fonts',{configurable:true,value:{ready:Promise.resolve()}});
  b.invoke.mockReset();b.raster.mockReset();b.close.mockReset();
  b.raster.mockReturnValue({w:1,h:1,rgba:new Uint8ClampedArray([1,2,3,255])});
- b.invoke.mockImplementation(async c=>c==='quick_info'?{id:1,w:200,h:100,at:0}:c==='editor_export'?{status:'copied'}:null);
+ b.invoke.mockImplementation(async c=>c==='get_settings'?defaults():c==='quick_info'?{id:1,w:200,h:100,at:0}:c==='editor_export'?{status:'copied'}:null);
  await act(async()=>root.render(<Editor id={1}/>));
  return {host,button:(label:string)=>Array.from(host.querySelectorAll('button')).find(x=>x.getAttribute('aria-label')===label||x.textContent===label)!,click:async(label:string)=>{const el=Array.from(host.querySelectorAll('button')).find(x=>x.getAttribute('aria-label')===label||x.textContent===label);expect(el,label).toBeDefined();await act(async()=>el!.click());},dispose:async()=>{await act(async()=>root.unmount());host.remove();vi.restoreAllMocks();vi.unstubAllGlobals();}};
 }

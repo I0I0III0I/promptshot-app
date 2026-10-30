@@ -2,10 +2,21 @@
 .ed-root { display: flex; flex-direction: column; height: 100vh; background: var(--bg); color: var(--tx); overflow: hidden; }
 .ed-body { flex: 1; display: flex; min-height: 0; }
 .ed-main { position: relative; flex: 1; min-width: 0; background: var(--grad-app); overflow: hidden; }
-.ed-toolbar { position: absolute; left: 50%; top: var(--ps-s-4); transform: translateX(-50%); z-index: 3; }
-.ed-tip { position: absolute; left: 50%; top: calc(var(--ps-s-4) + var(--ps-bar) + var(--ps-s-2)); transform: translateX(-50%); z-index: 3; pointer-events: none; }
+.ed-toolbar { position: absolute; left: 50%; top: var(--ps-s-4); transform: translateX(-50%); z-index: 3; width: max-content; max-width: calc(100% - var(--ps-s-4) * 2); overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scroll-padding-inline: var(--ps-s-2); border-radius: var(--ps-r-lg); }
+.ed-toolbar > [role="toolbar"] { width: max-content; }
+.ed-toolbar .ps-iconbtn { flex: none; }
 .ed-stage { position: absolute; inset: 0; }
-.ed-panel { width: calc(var(--ps-s-16) * 4 + var(--ps-s-6)); flex: none; display: flex; flex-direction: column; overflow: auto; }
+.ed-panel { width: calc(var(--ps-s-16) * 4 + var(--ps-s-6)); min-width: 0; flex: none; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; }
+.ed-panel > *, .ed-panel .ps-section { flex-shrink: 0; min-width: 0; }
+.ed-panel input { min-width: 0; }
+.ed-image-actions { display: flex; align-items: center; gap: var(--ps-s-2); }
+.ed-image-size { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: var(--ps-s-2); }
+.ed-image-size input { font-family: var(--ps-mono); }
+.ed-root > .ps-titlebar > .ps-titlebar__title { flex: 1; }
+.ed-root > .ps-titlebar > [data-no-drag] { flex: none; }
+.ed-project-meta { flex: none; max-width: calc(var(--ps-s-16) * 2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-status > * { flex-shrink: 0; }
+.ed-status > .t-mono:last-child { min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-layer { height: var(--ps-h-sm); cursor: pointer; border: 0; background: transparent; width: 100%; text-align: left; }
 .ed-layer.is-on { background: var(--sel-soft); }
 .ed-status { height: var(--ps-h-sm); flex: none; display: flex; align-items: center; gap: var(--ps-s-3); padding: 0 var(--ps-s-2); background: var(--s1); border-top: 1px solid var(--line); }

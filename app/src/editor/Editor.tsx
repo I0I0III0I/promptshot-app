@@ -4,7 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
 import { Stage, Layer, Group, Line as KLine, Circle as KCircle, Text as KText, Image as KImage, Rect as KRect, Shape as KShape, Transformer } from 'react-konva';
 import type Konva from 'konva';
-import { Divider, FloatingBar, Icon, IconButton, Button, GooeyButton, Input, Segmented, Kbd, PanelSection, TitleBar, Tip } from '../ds/components';
+import { Divider, FloatingBar, Icon, IconButton, Button, GooeyButton, Input, Segmented, Kbd, PanelSection, TitleBar, Slider } from '../ds/components';
 import { addAnnotation, crop as setCrop, createDocument, removeAnnotation, updateAnnotation, rotate, flip, resize, appendImages } from './model/ops';
 import { readDroppedImages } from './imageDrop';
 import { annotationNodeMatrix, annotationFromNode } from './annotationTransform';
@@ -77,6 +77,8 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
   const [tool, setTool] = useState<ToolId>('rect');
   const [selected, setSelected] = useState<string | null>(null);
   const [chosenColor, setChosenColor] = useState<HexColor | null>(null);
+  const [thickness, setThickness] = useState(4);
+  const [highlighterThickness, setHighlighterThickness] = useState<number | null>(null);
   const [zoom, setZoom] = useState<number | null>(null);
   const [resizeW, setResizeW] = useState('');
   const [resizeH, setResizeH] = useState('');
@@ -104,6 +106,7 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
   const savedDoc=useRef<EditorDocument | null>(null);
   const saving=useRef(false);
   const exporting=useRef(false);
+  const [projectPath, setProjectPath] = useState(project?.path ?? '');
   const [projectStatus,setProjectStatus]=useState('');
   const importing=useRef(false);
   const [imageError,setImageError]=useState('');
@@ -227,7 +230,7 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
       const json=serialize({format:'pshot',version:1,image:original.current,document:d});
       const path=await invoke<string|null>('project_save',{json,saveAs});
       if(!path){setProjectStatus('Enregistrement annulé');return false;}
-      savedDoc.current=d;setProjectStatus(`Projet enregistré : ${path}`);return true;
+      savedDoc.current=d;setProjectPath(path);setProjectStatus(`Projet enregistré : ${path}`);return true;
     }catch(e){setImageError(String(e));setProjectStatus('Échec de l’enregistrement');return false;}
     finally{saving.current=false;}
   };
@@ -304,7 +307,7 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
       if (e.key === 'Escape') { setSelected(null); return; }
       if (!e.ctrlKey && !e.altKey) {
         const t = toolByKey(e.key);
-        if (t && AVAILABLE.has(t.id)) setTool(t.id);
+        if (t && AVAILABLE.has(t.id)) { setTool(t.id); setSelected(null); }
       }
     };
     window.addEventListener('keydown', down);
@@ -347,19 +350,19 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
     const p = toDoc(stage);
     if (tool === 'pencil' || tool === 'highlighter') {
       const base = { id: 'draft', transform: IDENTITY, color, points: [...strokePoints.current, p] };
-      return tool === 'pencil' ? { ...base, type: 'pencil', thickness: 4, opacity: 1, smoothing: 0.5 }
-        : { ...base, type: 'highlighter', thickness: strokeWidth.current, opacity: 0.35, autoSize: true };
+      return tool === 'pencil' ? { ...base, type: 'pencil', thickness, opacity: 1, smoothing: 0.5 }
+        : { ...base, type: 'highlighter', thickness: highlighterThickness ?? strokeWidth.current, opacity: 0.35, autoSize: highlighterThickness === null };
     }
     if (tool === 'counter') return { id: 'draft', type: 'counter', transform: IDENTITY, color, thickness: 4, opacity: 1,
       ...start.current!, radius: 24, number: (doc?.annotations.filter((a) => a.type === 'counter').length ?? 0) + 1 };
     if (tool === 'arrow') {
       const s = start.current!;
-      return { id: 'draft', type: 'arrow', transform: IDENTITY, color, thickness: 4, opacity: 1,
+      return { id: 'draft', type: 'arrow', transform: IDENTITY, color, thickness, opacity: 1,
         start: { ...s }, end: p, style: arrowStyle,
         control: { x: (s.x + p.x) / 2 - (p.y - s.y) / 4, y: (s.y + p.y) / 2 + (p.x - s.x) / 4 } };
     }
     if (tool === 'line') return {
-      id: 'draft', type: 'line', transform: IDENTITY, color, thickness: 4, opacity: 1,
+      id: 'draft', type: 'line', transform: IDENTITY, color, thickness, opacity: 1,
       start: { ...start.current! }, end: p,
     };
     const r = rectFrom(start.current!.x, start.current!.y, p.x, p.y);
@@ -368,7 +371,7 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
     if (tool === 'pixelate') return { id: 'draft', type: 'pixelate', transform: IDENTITY, color, thickness: 4, opacity: 1, blockSize: 16, seed: seq, ...r };
     if (tool === 'text') return { id: 'draft', type: 'text', transform: IDENTITY, color, thickness: 4, opacity: 1,
       ...r, text: 'Texte', style: textStyle, fontSize: 48, fontFamily: 'Geist Variable', align: 'left' };
-    return { id: 'draft', type: tool === 'rectFill' ? 'rectFill' : tool === 'ellipse' ? 'ellipse' : 'rect', transform: IDENTITY, color, thickness: 4, opacity: 1, ...r };
+    return { id: 'draft', type: tool === 'rectFill' ? 'rectFill' : tool === 'ellipse' ? 'ellipse' : 'rect', transform: IDENTITY, color, thickness: tool === 'rectFill' ? 4 : thickness, opacity: 1, ...r };
   };
   const onMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (start.current) {
@@ -451,10 +454,14 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
     } });
   });
 
-  const cur = TOOLS.find((t) => t.id === tool)!;
   const sel = doc?.annotations.find((a) => a.id === selected) ?? null;
+  const cur = TOOLS.find((t) => t.id === (sel?.type ?? tool))!;
+  const styledType = sel?.type ?? tool;
+  const hasThickness = ['rect', 'ellipse', 'line', 'arrow', 'pencil', 'highlighter'].includes(styledType);
+  const currentThickness = sel?.thickness ?? (styledType === 'highlighter' ? highlighterThickness ?? 20 : thickness);
+  const thicknessMax = Math.max(32, currentThickness);
   const win = getCurrentWindow();
-  const title = info ? `PromptShot ${new Date(info.at).toLocaleString('fr-FR')}` : 'PromptShot';
+  const title = projectPath ? projectPath.split(/[\\/]/).at(-1)! : info ? `PromptShot ${new Date(info.at).toLocaleString('fr-FR')}` : 'PromptShot';
 
   const renderAnn = (a: Annotation, isDraft = false) => {
     if (isDraft && tool === 'crop' && 'w' in a) return <KRect key="crop-draft" x={a.x} y={a.y} width={a.w} height={a.h}
@@ -543,18 +550,25 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
     <div className="ed-root" ref={root}>
       <TitleBar title={title} icon="image"
         actions={<><IconButton icon="folder" label="Ouvrir un projet (Ctrl+O)" onClick={()=>void openProject()} /><IconButton icon="save" label="Enregistrer le projet (Ctrl+S)" disabled={!doc} onClick={()=>void saveProject()} /><IconButton icon="file" label="Enregistrer le projet sous (Ctrl+Alt+S)" disabled={!doc} onClick={()=>void saveProject(true)} /><Button size="sm" icon="share" onClick={()=>void output('save')}>Exporter</Button><GooeyButton label="Copier" icon="copy" onClick={()=>void output('copy')} secondaryIcon="save" secondaryLabel="Enregistrer en PNG" onSecondary={()=>void output('save')} /></>}
-        meta={<span className="t-sm t-3">{doc ? `${doc.annotations.length} annotation${doc.annotations.length > 1 ? 's' : ''}${doc!==savedDoc.current?' · modifié':''}` : ''}</span>}
+        meta={<span className="ed-project-meta t-sm t-3" title={projectStatus}>{doc ? doc !== savedDoc.current ? 'modifié' : 'Enregistré' : ''}</span>}
         onMinimize={() => win.minimize()} onMaximize={() => win.toggleMaximize()} onClose={() => void requestClose()} />
       <div className="ed-body">
         <main className="ed-main" ref={main} onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect='copy';}}
           onDrop={e=>{e.preventDefault();void dropImages(Array.from(e.dataTransfer.files));}}>
-          <div className="ed-toolbar">
+          <div className="ed-toolbar" tabIndex={0} role="region" aria-label="Défilement des outils"
+            onKeyDown={e => {
+              if (e.target !== e.currentTarget) return;
+              if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+                e.preventDefault();
+                e.currentTarget.scrollLeft = e.key === 'Home' ? 0 : e.key === 'End' ? e.currentTarget.scrollWidth : e.currentTarget.scrollLeft + (e.key === 'ArrowLeft' ? -1 : 1) * e.currentTarget.clientWidth / 2;
+              }
+            }}>
             <FloatingBar ariaLabel="Outils d’annotation">
               {TOOLS.map((t) => (
                 <span key={t.id} style={{ display: 'contents' }}>
                   {t.sep && <Divider />}
                   <IconButton icon={t.icon} label={`${t.label} (${t.key})`} size="sm" active={tool === t.id}
-                    disabled={!AVAILABLE.has(t.id)} onClick={() => setTool(t.id)} />
+                    disabled={!AVAILABLE.has(t.id)} onClick={() => { setTool(t.id); setSelected(null); }} />
                 </span>
               ))}
               <Divider />
@@ -562,7 +576,6 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
               <IconButton icon="redo" label="Rétablir (Ctrl+Y)" size="sm" disabled={!hist || !canRedo(hist)} onClick={() => dispatch({ type: 'redo' })} />
             </FloatingBar>
           </div>
-          <span className="ed-tip"><Tip keys={cur.key}>{cur.label}</Tip></span>
           {view.w > 0 && doc && img && (
             <Stage className="ed-stage" width={view.w} height={view.h} onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp}>
               {/* Image sur son propre calque : elle n'est pas redessinée pendant un déplacement. */}
@@ -597,31 +610,29 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
           )}
         </main>
         <aside className="ps-panel ed-panel">
-          <PanelSection title="Image">
-            {projectStatus&&<p role="status" className="t-sm t-3">{projectStatus}</p>}
-            <p className="t-sm t-3">Le PNG et la copie sont aplatis. Le projet .pshot conserve les originaux et reste confidentiel. Un masque insuffisant peut rester lisible.</p>
-            <p className="t-sm t-3">{importBusy?'Import en cours…':'Déposez des images ici pour les ajouter à droite (PNG, JPEG, WebP). Le recadrage sera retiré ; Annuler le restaure.'}</p>
-            {imageError&&<p role="alert" className="t-sm t-3">{imageError}</p>}
-            <IconButton icon="rotate" label="Rotation 90°" disabled={!doc} onClick={()=>doc&&commit(rotate(doc))} />
-            <IconButton icon="flip" label="Retournement horizontal" disabled={!doc} onClick={()=>doc&&commit(flip(doc,'horizontal'))} />
-            <IconButton icon="flip" label="Retournement vertical" disabled={!doc} onClick={()=>doc&&commit(flip(doc,'vertical'))} />
-            <Input label="Largeur image" aria-label="Largeur image" type="number" min={1} max={16384} value={resizeW || doc?.w || ''} onChange={e=>setResizeW(e.target.value)} />
-            <Input label="Hauteur image" aria-label="Hauteur image" type="number" min={1} max={16384} value={resizeH || doc?.h || ''} onChange={e=>setResizeH(e.target.value)} />
-            <IconButton icon="resize" label="Redimensionner" disabled={!doc || ![Number(resizeW || doc.w),Number(resizeH || doc.h)].every(n=>Number.isSafeInteger(n)&&n>0&&n<=16384) || Number(resizeW || doc.w)*Number(resizeH || doc.h)>67108864}
-              onClick={()=>{if(doc){commit(resize(doc,Number(resizeW || doc.w),Number(resizeH || doc.h)));setResizeW('');setResizeH('');}}} />
-          </PanelSection>
           <PanelSection>
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-s-2)' }}>
               <Icon name={cur.icon} /><span className="t-h3">{cur.label}</span><span style={{ marginLeft: 'auto' }}><Kbd keys={cur.key} /></span>
             </div>
-            <p className="t-sm t-3">{sel && 'w' in sel ? `Sélection : ${annotationName(sel)} · ${sel.w} × ${sel.h}` : 'Aucune sélection'}</p>
+            <p className="t-sm t-3">{sel ? `Sélection : ${annotationName(sel)}${'w' in sel ? ` · ${sel.w} × ${sel.h}` : ''}` : 'Aucune sélection'}</p>
           </PanelSection>
-          <Palette color={sel?.color ?? color} onChange={(value) => {
-            const next = value as HexColor;
-            setChosenColor(next);
-            if (doc && sel && sel.color !== next) commit(updateAnnotation(doc, sel.id, { ...sel, color: next }));
-          }} />
-          {tool === 'arrow' && <PanelSection title="Style de flèche">
+          <PanelSection title="Style">
+            {hasThickness ? <Slider label="Épaisseur" min={1} max={thicknessMax} step={1}
+              value={currentThickness} format={v => `${v} px`}
+              onChange={value => {
+                // The .pshot schema requires positive widths; Canvas ignores lineWidth=0.
+                if (!Number.isInteger(value) || value < 1 || value > thicknessMax) return;
+                if (styledType === 'highlighter') setHighlighterThickness(value); else setThickness(value);
+                if (doc && sel && (sel.thickness !== value || (sel.type === 'highlighter' && sel.autoSize)))
+                  commit(updateAnnotation(doc, sel.id, sel.type === 'highlighter' ? { ...sel, thickness: value, autoSize: false } : { ...sel, thickness: value }));
+              }} /> : <p className="t-sm t-3">Épaisseur non applicable à cet outil.</p>}
+            {styledType === 'highlighter' && <Button size="sm" variant="ghost" aria-label="Taille automatique"
+              onClick={() => {
+                setHighlighterThickness(null);
+                if (doc && sel?.type === 'highlighter' && !sel.autoSize) commit(updateAnnotation(doc, sel.id, { ...sel, autoSize: true }));
+              }}>Taille automatique</Button>}
+          </PanelSection>
+          {styledType === 'arrow' && <PanelSection title="Style de flèche">
             <Segmented<ArrowStyle> ariaLabel="Style de flèche" value={sel?.type === 'arrow' ? sel.style : arrowStyle}
               options={[{ value: 'standard', label: 'Simple' }, { value: 'curved', label: 'Courbe' },
                 { value: 'double', label: 'Double' }, { value: 'thin', label: 'Fine' }]}
@@ -638,14 +649,14 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
               }} />
             </>}
           </PanelSection>}
-          {tool === 'crop' && <PanelSection title="Recadrage">
+          {styledType === 'crop' && <PanelSection title="Recadrage">
             <Segmented<string> ariaLabel="Ratio de recadrage" value={cropRatio===null?'free':String(cropRatio)}
               options={[{value:'free',label:'Libre'},{value:'1',label:'1:1'},{value:String(16/9),label:'16:9'},{value:String(4/3),label:'4:3'}]}
               onChange={(v)=>setCropRatio(v==='free'?null:Number(v))} />
             <Input type="number" label="Ratio largeur / hauteur" min={0.01} step={0.01} value={cropRatio??''}
               onChange={(e)=> { const n=Number(e.target.value);setCropRatio(Number.isFinite(n)&&n>0?n:null); }} />
           </PanelSection>}
-          {tool === 'text' && <PanelSection title="Texte">
+          {styledType === 'text' && <PanelSection title="Texte">
             <Segmented<TextStyle> ariaLabel="Style de texte" value={sel?.type === 'text' ? sel.style : textStyle}
               options={TEXT_STYLES.map((style, i) => ({ value: style, label: String(i + 1), ariaLabel: style }))}
               onChange={(style) => {
@@ -660,6 +671,28 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
               }} />
             </>}
           </PanelSection>}
+          <Palette color={sel?.color ?? color} onChange={(value) => {
+            const next = value as HexColor;
+            setChosenColor(next);
+            if (doc && sel && sel.color !== next) commit(updateAnnotation(doc, sel.id, { ...sel, color: next }));
+          }} />
+          <PanelSection title="Image">
+            <div className="ed-image-actions">
+            <IconButton icon="rotate" label="Rotation 90°" disabled={!doc} onClick={()=>doc&&commit(rotate(doc))} />
+            <IconButton icon="flip" label="Retournement horizontal" disabled={!doc} onClick={()=>doc&&commit(flip(doc,'horizontal'))} />
+            <IconButton icon="flip" label="Retournement vertical" disabled={!doc} onClick={()=>doc&&commit(flip(doc,'vertical'))} />
+            </div>
+            <div className="ed-image-size">
+            <Input label="Largeur image" aria-label="Largeur image" type="number" min={1} max={16384} value={resizeW || doc?.w || ''} onChange={e=>setResizeW(e.target.value)} />
+            <Input label="Hauteur image" aria-label="Hauteur image" type="number" min={1} max={16384} value={resizeH || doc?.h || ''} onChange={e=>setResizeH(e.target.value)} />
+            <IconButton icon="resize" label="Redimensionner" disabled={!doc || ![Number(resizeW || doc.w),Number(resizeH || doc.h)].every(n=>Number.isSafeInteger(n)&&n>0&&n<=16384) || Number(resizeW || doc.w)*Number(resizeH || doc.h)>67108864}
+              onClick={()=>{if(doc){commit(resize(doc,Number(resizeW || doc.w),Number(resizeH || doc.h)));setResizeW('');setResizeH('');}}} />
+            </div>
+
+            <p className="t-sm t-3">Le PNG et la copie sont aplatis. Le projet .pshot conserve les originaux et reste confidentiel. Un masque insuffisant peut rester lisible.</p>
+            <p className="t-sm t-3">{importBusy?'Import en cours…':'Déposez des images ici pour les ajouter à droite (PNG, JPEG, WebP). Le recadrage sera retiré ; Annuler le restaure.'}</p>
+
+          </PanelSection>
           <PanelSection title={`Calques · ${doc?.annotations.length ?? 0}`} last>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               {layers.map((a) => (
@@ -681,7 +714,10 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
         <span className="t-mono t-3">{doc ? `${doc.w} × ${doc.h}` : ''}</span>
         <span className="t-mono t-3">{doc ? `${doc.annotations.length} annotations` : ''}</span>
         <Button size="sm" variant="ghost" icon="grip" disabled={!doc||importBusy} onMouseDown={e=>{if(e.button===0&&e.buttons===1){e.preventDefault();void output('drag');}}} title="Maintenez le bouton gauche pendant la préparation, puis glissez vers une application">Drag me</Button>
-        <span className="t-mono t-3" style={{ marginLeft: 'auto' }}>.pshot v1 · annotations modifiables</span>
+        <span className="t-mono t-3" style={{ marginLeft: 'auto' }} role={imageError ? 'alert' : projectStatus ? 'status' : undefined}
+          title={imageError || projectStatus || '.pshot v1 · annotations modifiables'}>
+          {imageError || projectStatus || '.pshot v1 · annotations modifiables'}
+        </span>
       </footer>
     </div>
   );

@@ -64,7 +64,7 @@ it('les erreurs natives ne changent pas la couleur ni les favoris et sont affich
   native.invoke.mockImplementation(async command => { if (command === 'get_settings') return defaults(); throw new Error('indisponible'); });
   await mount(); await click('Pipette écran'); expect(changed).not.toHaveBeenCalled();
   expect(host.querySelector('[role="alert"]')?.textContent).toContain('indisponible');
-  await click('Ajouter aux favoris'); expect(host.querySelectorAll('.ps-swatch')).toHaveLength(8);
+  await click('Ajouter aux favoris'); expect(host.querySelectorAll('.ps-swatch')).toHaveLength(10);
   expect(host.querySelector('[role="alert"]')?.textContent).toContain('indisponible');
 });
 
@@ -116,10 +116,16 @@ it('charge les favoris natifs et ajoute/retire sans stockage navigateur', async 
   expect(native.invoke).toHaveBeenCalledWith('set_favorite_color', { color:'#123456', present:false });
 });
 
-it('affiche les huit Swatch Spectrum du DS et sélectionne une couleur de données', async () => {
+it('propose blanc et noir via les tokens sans modifier les favoris globaux', async () => {
+  vi.spyOn(window,'getComputedStyle').mockReturnValue({getPropertyValue:(name:string)=>name==='--ps-white'?'#FFFFFF':name==='--ps-black'?'#000000':''} as CSSStyleDeclaration);
+  await mount();await click('Blanc');expect(changed).toHaveBeenLastCalledWith('#FFFFFF');
+  await click('Noir');expect(changed).toHaveBeenLastCalledWith('#000000');
+  expect(native.invoke.mock.calls.some(([command])=>command==='set_favorite_color')).toBe(false);
+});
+it('affiche les huit Swatch Spectrum et les deux neutres DS et sélectionne une couleur de données', async () => {
   await mount();
-  expect(host.querySelectorAll('.ps-swatch')).toHaveLength(8);
+  expect(host.querySelectorAll('.ps-swatch')).toHaveLength(10);
   vi.spyOn(window, 'getComputedStyle').mockReturnValue({ getPropertyValue: (name: string) => name === '--ps-blue' ? '#3D7BFF' : '' } as CSSStyleDeclaration);
   await click('Bleu'); expect(changed).toHaveBeenCalledWith('#3D7BFF');
-  expect(host.textContent).toContain('Spectrum'); expect(host.textContent).toContain('Favoris');
+  expect(host.textContent).toContain('Couleur'); expect(host.textContent).toContain('Favoris');
 });

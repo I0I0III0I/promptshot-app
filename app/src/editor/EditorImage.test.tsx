@@ -3,12 +3,14 @@ import {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {expect,it,vi} from 'vitest';
 const b=vi.hoisted(()=>({invoke:vi.fn(),stage:{} as any,nodes:[] as any[],images:[] as any[],p:{x:100,y:100}}));
+vi.mock('@tauri-apps/api/event',()=>({listen:vi.fn(async()=>()=>{})}));
 vi.mock('@tauri-apps/api/core',()=>({invoke:b.invoke}));
 vi.mock('@tauri-apps/api/window',()=>({getCurrentWindow:()=>({})}));
 vi.mock('react-konva',async()=>{const {forwardRef,useImperativeHandle}=await import('react');
  const Node=forwardRef<any,any>((p,r)=>{if(p.annId)b.nodes.push(p);if(p.image)b.images.push(p);useImperativeHandle(r,()=>({nodes:()=>{},getLayer:()=>null,findOne:()=>null}));return <>{p.children}</>;});
  return {Stage:(p:any)=>{b.stage=p;return <>{p.children}</>;},Layer:Node,Group:Node,Line:Node,Circle:Node,Text:Node,Image:Node,Rect:Node,Shape:Node,Transformer:Node};});
 import {Editor} from './Editor';
+import {defaults} from '../settings/model';
 import {compose} from './view';
 import {transformPoint} from './model/ops';
 it('real editor actions transform, move, resize, drop and undo editable content',async()=>{
@@ -19,7 +21,7 @@ it('real editor actions transform, move, resize, drop and undo editable content'
  Object.defineProperty(HTMLImageElement.prototype,'decode',{configurable:true,value:async()=>{}});
  vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(new Proxy({} as any,{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>{o[k]=v;return true;}}));
  vi.spyOn(window,'getComputedStyle').mockReturnValue({getPropertyValue:()=>'#FF4B3E'} as any);
- b.invoke.mockImplementation(async c=>c==='quick_info'?{id:1,w:400,h:300,at:0}:null);
+ b.invoke.mockImplementation(async c=>c==='get_settings'?defaults():c==='quick_info'?{id:1,w:400,h:300,at:0}:null);
  const report=()=>b.invoke.mock.calls.filter(([c])=>c==='editor_report').at(-1)![1].data;
  const click=async(label:string)=>{const el=host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);expect(el,label).not.toBeNull();await act(async()=>el!.click());};
  try{

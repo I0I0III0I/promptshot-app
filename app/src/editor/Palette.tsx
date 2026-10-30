@@ -7,6 +7,7 @@ import { IconButton, PanelSection, Swatch } from '../ds/components';
 const SPECTRUM = [
   ['red', 'Rouge'], ['orange', 'Orange'], ['yellow', 'Jaune'], ['lime', 'Lime'],
   ['cyan', 'Cyan'], ['blue', 'Bleu'], ['violet', 'Violet'], ['pink', 'Rose'],
+  ['white', 'Blanc'], ['black', 'Noir'],
 ] as const;
 export function Palette({ color, onChange }: { color: string; onChange: (color: string) => void }) {
   const root = useRef<HTMLDivElement>(null);
@@ -69,7 +70,7 @@ export function Palette({ color, onChange }: { color: string; onChange: (color: 
     finally { if (live.current) setSaving(false); }
   };
   return <div ref={root}>
-    <PanelSection title="Spectrum">
+    <PanelSection title="Couleur">
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--ps-s-2)' }}>
         {SPECTRUM.map(([token, name]) => <Swatch key={token} color={`var(--ps-${token})`} name={name} selected={spectrum[token] === color}
           onClick={() => { const value = getComputedStyle(root.current!).getPropertyValue(`--ps-${token}`).trim().toUpperCase(); if (/^#[0-9A-F]{6}$/.test(value)) onChange(value); }} />)}
