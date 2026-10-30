@@ -40,6 +40,9 @@ export interface ImageReference { readonly w: number; readonly h: number; readon
 export interface EditorDocument {
   /** Original image dimensions/reference never change; transform places its pixels. */
   readonly image: ImageReference & { readonly transform: Matrix };
+  /** Additional originals, below annotations. Dropped ref = original raster data URL.
+   * Absence preserves the legacy single-image document. Never flatten annotations. */
+  readonly sources?: readonly (ImageReference & { readonly transform: Matrix })[];
   /** Current full canvas dimensions, before applying the non-destructive crop. */
   readonly w: number;
   readonly h: number;

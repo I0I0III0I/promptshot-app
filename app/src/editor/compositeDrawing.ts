@@ -25,6 +25,7 @@ export function renderComposite(
   doc: EditorDocument,
   source: CanvasImageSource,
   colors: { light: string; dark: string },
+  resolveSource: (ref: string) => CanvasImageSource | undefined = () => undefined,
 ): void {
   ctx.save();
   try {
@@ -44,6 +45,13 @@ export function renderComposite(
       ctx.setTransform(...doc.image.transform);
       ctx.drawImage(source, 0, 0, doc.image.w, doc.image.h);
     } finally { ctx.restore(); }
+    for (const image of doc.sources ?? []) {
+      const original=resolveSource(image.ref);
+      if(!original)throw new Error(`Source image absente: ${image.ref}`);
+      ctx.save();
+      try { ctx.setTransform(...image.transform);ctx.drawImage(original,0,0,image.w,image.h); }
+      finally {ctx.restore();}
+    }
     for (const annotation of doc.annotations) {
       ctx.save();
       try {

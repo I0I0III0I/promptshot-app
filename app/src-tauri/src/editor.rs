@@ -43,6 +43,8 @@ fn create(app: &AppHandle) -> Result<String, String> {
         .decorations(false)
         .shadow(true)
         .resizable(true)
+        // Windows HTML5 File drops must reach the editor's local FileReader path.
+        .disable_drag_drop_handler()
         .visible(false)
         .min_inner_size(720.0, 480.0)
         .additional_browser_args(EDITOR_ARGS)

@@ -127,7 +127,22 @@ function validate(value: unknown): asserts value is PshotFile {
   const image = object(f.image, 'image'); keys(image, ['w', 'h', 'png'], 'image');
   const w = integer(image.w, 'image.w'), h = integer(image.h, 'image.h');
   png(image.png, w, h);
-  const d = object(f.document, 'document'); keys(d, ['image', 'w', 'h', 'crop', 'annotations'], 'document');
+  const d = object(f.document, 'document'); keys(d, ['image', 'w', 'h', 'crop', 'annotations', ...(Object.hasOwn(d,'sources')?['sources']:[])], 'document');
+  if(Object.hasOwn(d,'sources')){
+    if(!Array.isArray(d.sources)||d.sources.length>256)fail('document.sources');
+    Array.from(d.sources).forEach((v,i)=>{
+      const path=`document.sources[${i}]`,s=object(v,path);keys(s,['w','h','ref','transform'],path);
+      const sw=integer(s.w,`${path}.w`),sh=integer(s.h,`${path}.h`);matrix(s.transform,`${path}.transform`);
+      const ref=string(s.ref,`${path}.ref`);
+      const match=/^data:image\/(png|jpeg|webp);base64,((?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?)$/.exec(ref);
+      if(!match||!match[2]||ref.length>48*1024*1024)fail(`${path}.ref`,'expected bounded embedded raster');
+      if(match[1]==='png')png(match[2],sw,sh);
+      else {
+        const raw=atob(match[2]);if(btoa(raw)!==match[2])fail(`${path}.ref`);
+        if(match[1]==='jpeg'?!raw.startsWith('\xff\xd8\xff'):!(raw.startsWith('RIFF')&&raw.slice(8,12)==='WEBP'))fail(`${path}.ref`);
+      }
+    });
+  }
   const dw = integer(d.w, 'document.w'), dh = integer(d.h, 'document.h');
   const source = object(d.image, 'document.image'); keys(source, ['w', 'h', 'ref', 'transform'], 'document.image');
   if (source.w !== w || source.h !== h) fail('document.image', 'source dimensions mismatch');

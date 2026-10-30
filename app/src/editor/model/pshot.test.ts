@@ -9,6 +9,13 @@ function mutated(change: (value: any) => void): string {
   const value = JSON.parse(JSON.stringify(file())); change(value); return JSON.stringify(value);
 }
 describe('pshot v1', () => {
+  it('round trips optional original sources without flattening legacy objects',()=>{
+    const original=file();const combined={...original,document:{...original.document,sources:[{w:200,h:100,ref:`data:image/png;base64,${png}`,transform:[1,0,0,1,300,0] as const}]}};
+    expect(parse(serialize(combined))).toEqual(combined);
+    for(const ref of ['https://external/image.png','data:image/svg+xml;base64,AAAA','data:image/png;base64,AAAA']){
+      expect(()=>serialize({...combined,document:{...combined.document,sources:[{...combined.document.sources[0],ref}]}})).toThrow();
+    }
+  });
   it('round trips every type and preset, unicode, transforms, crop and exact source bytes', () => {
     const original = file();
     expect(parse(serialize(original))).toEqual(original);

@@ -58,6 +58,18 @@ function recordingCanvas() {
 }
 const source = () => ({ data: Uint8ClampedArray.from({ length: 128 }, (_, i) => i % 4 === 3 ? 80 : i) });
 
+describe('renderComposite additional originals',()=>{
+ it('paints resolved sources before editable annotations and refuses a missing original',()=>{
+  const r=recordingCanvas(), extra=source() as unknown as CanvasImageSource;
+  const doc={...documentWith([text('A')]),sources:[{ref:'extra',w:2,h:3,transform:[0,1,-1,0,6,0] as Matrix}]};
+  renderComposite(r.ctx,doc,source() as unknown as CanvasImageSource,colors,ref=>ref==='extra'?extra:undefined);
+  const draws=r.events.filter(e=>e.name==='drawImage');expect(draws).toHaveLength(2);
+  expect(draws[1]).toMatchObject({matrix:[0,1,-1,0,6,0],args:[extra,0,0,2,3]});
+  expect(r.events.findIndex(e=>e.name==='fillText')).toBeGreaterThan(r.events.findIndex(e=>e===draws[1]));
+  expect(()=>renderComposite(r.ctx,doc,extra,colors)).toThrow('extra');
+ });
+});
+
 describe('renderComposite vector tools', () => {
   it('renders counter number and circle under the same affine matrix and opacity', () => {
     const r = recordingCanvas();

@@ -58,7 +58,7 @@ function transformRect(m: Matrix, r: Rect): Rect {
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
 function transformed(d: EditorDocument, m: Matrix, w: number, h: number): EditorDocument {
-  return { ...d, w, h, image: { ...d.image, transform: multiply(m, d.image.transform) }, crop: d.crop ? transformRect(m, d.crop) : null, annotations: d.annotations.map(a => ({ ...a, transform: multiply(m, a.transform) })) };
+  return { ...d, w, h, image: { ...d.image, transform: multiply(m, d.image.transform) }, ...(d.sources ? {sources:d.sources.map(s=>({...s,transform:multiply(m,s.transform)}))}:{}), crop: d.crop ? transformRect(m, d.crop) : null, annotations: d.annotations.map(a => ({ ...a, transform: multiply(m, a.transform) })) };
 }
 /** One clockwise quarter turn about canvas edges (continuous pixel coordinates). */
 export function rotate(d: EditorDocument): EditorDocument {
@@ -71,4 +71,19 @@ export function flip(d: EditorDocument, axis: 'horizontal' | 'vertical'): Editor
 export function resize(d: EditorDocument, w: number, h: number): EditorDocument {
   dimension(w); dimension(h);
   return transformed(d, [w / d.w, 0, 0, h / d.h, 0, 0], w, h);
+}
+
+/** Append right, top aligned, no resampling; clear crop so additions are visible.
+ * Undo restores crop. Prior frames, objects and annotation paint order stay intact. */
+export function appendImages(d: EditorDocument, images: readonly ImageReference[]): EditorDocument {
+  if(!images.length)return d;
+  if((d.sources?.length??0)+images.length>256)throw new Error('Maximum 256 sources additionnelles');
+  let w=d.w,h=d.h;
+  const added=images.map(image=>{
+    dimension(image.w);dimension(image.h);if(!image.ref)throw new Error('Image reference required');
+    const source={...image,transform:[1,0,0,1,w,0] as Matrix};
+    w+=image.w;h=Math.max(h,image.h);return source;
+  });
+  if(w>16384||h>16384||w*h>67108864)throw new Error('Image combinée trop grande (16384 px / 64 Mpx maximum)');
+  return {...d,w,h,crop:null,sources:[...(d.sources??[]),...added]};
 }

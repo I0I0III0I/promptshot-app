@@ -5,7 +5,9 @@ import { listen } from '@tauri-apps/api/event';
 import { Stage, Layer, Group, Line as KLine, Circle as KCircle, Text as KText, Image as KImage, Rect as KRect, Shape as KShape, Transformer } from 'react-konva';
 import type Konva from 'konva';
 import { Divider, FloatingBar, Icon, IconButton, Input, Segmented, Kbd, PanelSection, TitleBar, Tip } from '../ds/components';
-import { addAnnotation, crop as setCrop, createDocument, removeAnnotation, updateAnnotation } from './model/ops';
+import { addAnnotation, crop as setCrop, createDocument, removeAnnotation, updateAnnotation, rotate, flip, resize, appendImages } from './model/ops';
+import { readDroppedImages } from './imageDrop';
+import { annotationNodeMatrix, annotationFromNode } from './annotationTransform';
 import { cropGesture } from './cropGesture';
 import { Palette } from './Palette';
 import { renderComposite } from './compositeDrawing';
@@ -17,7 +19,7 @@ import { smoothStroke, estimateTextHeight } from './strokeGeometry';
 
 import { TEXT_STYLES, IDENTITY, type Point, type PencilAnnotation, type HighlighterAnnotation, type CounterAnnotation, type TextAnnotation, type TextStyle, type ArrowStyle, type ArrowAnnotation, type LineAnnotation, type Annotation, type BoxAnnotation, type EditorDocument, type HexColor } from './model/types';
 import { AVAILABLE, TOOLS, annotationIcon, annotationName, toolByKey, type ToolId } from './tools';
-import { decompose, fitZoom, nextZoom, rectFrom, translate } from './view';
+import { decompose, fitZoom, nextZoom, rectFrom } from './view';
 import './editor.css';
 
 interface Info { id: number; w: number; h: number; bytes: number; at: number }
@@ -71,6 +73,8 @@ export function Editor({ id }: { id: number }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [chosenColor, setChosenColor] = useState<HexColor | null>(null);
   const [zoom, setZoom] = useState<number | null>(null);
+  const [resizeW, setResizeW] = useState('');
+  const [resizeH, setResizeH] = useState('');
   const [view, setView] = useState({ w: 0, h: 0 });
   const [draft, setDraft] = useState<Gesture | null>(null);
   const [livePrivacy, setLivePrivacy] = useState<Annotation | null>(null);
@@ -89,18 +93,27 @@ export function Editor({ id }: { id: number }) {
   const start = useRef<{ x: number; y: number } | null>(null);
   const frames = useRef<number[]>([]);
   const doc = hist?.present ?? null;
+  const latestDoc=useRef(doc);latestDoc.current=doc;
+  const sourceCanvases=useRef(new Map<string,HTMLCanvasElement>());
+  const importing=useRef(false);
+  const [imageError,setImageError]=useState('');
+  const [importBusy,setImportBusy]=useState(false);
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const previewDoc = doc && livePrivacy ? { ...doc, annotations: doc.annotations.map(a=>a.id===livePrivacy.id?livePrivacy:a) } : doc;
-  // Source et annotations antérieures au dernier masque : même ordre de peinture.
-  const lastPrivacy = doc?.annotations.reduce((last,a,i)=>a.type==='blur'||a.type==='pixelate'?i:last,-1) ?? -1;
+  // Source et annotations antérieures au dernier effet raster plein canevas : même ordre de peinture.
+  // Spotlight also uses the compositor: a finite dim rectangle in local space
+  // cannot cover the document after arbitrary annotation/image resizes.
+  const lastPrivacy = doc?.annotations.reduce((last,a,i)=>a.type==='blur'||a.type==='pixelate'||a.type==='spotlight'?i:last,-1) ?? -1;
   const privacyKey = JSON.stringify(previewDoc?.annotations.slice(0,lastPrivacy+1) ?? []);
   const preview = useMemo(() => {
     if(!doc || !img || lastPrivacy<0)return null;
     const canvas=document.createElement('canvas');canvas.width=doc.w;canvas.height=doc.h;
     const ctx=canvas.getContext('2d')!;
     renderComposite(ctx,{...previewDoc!,annotations:previewDoc!.annotations.slice(0,lastPrivacy+1)},img,
-      {light:cssVar(root.current,'--ps-white'),dark:cssVar(root.current,'--ps-black')});
+      {light:cssVar(root.current,'--ps-white'),dark:cssVar(root.current,'--ps-black')},ref=>sourceCanvases.current.get(ref));
     return canvas;
-  }, [img, privacyKey, doc?.image, doc?.w, doc?.h]);
+  }, [img, privacyKey, doc?.image, doc?.sources, doc?.w, doc?.h]);
   const marks = useRef<Record<string, number>>({ ...startupMarks, script: performance.now(), editor_render: performance.now() });
 
   // Chargement : infos + image d'origine (PNG plein format).
@@ -165,6 +178,19 @@ export function Editor({ id }: { id: number }) {
   }, [selected, doc]);
 
   const commit = useCallback((d: EditorDocument) => dispatch({ type: 'commit', doc: d }), []);
+  const dropImages=async(files:File[])=>{
+    if(importing.current||!latestDoc.current)return;
+    importing.current=true;setImportBusy(true);setImageError('');
+    try{
+      const loaded=await readDroppedImages(files);
+      if(!mounted.current||!latestDoc.current)return;
+      // Read the latest history AFTER decode: edits/undo during import must not be lost.
+      const next=appendImages(latestDoc.current,loaded.map(s=>s.image));
+      loaded.forEach(s=>sourceCanvases.current.set(s.image.ref,s.canvas));
+      commit(next);
+    }catch(error){if(mounted.current)setImageError(error instanceof Error?error.message:'Import impossible');}
+    finally{importing.current=false;if(mounted.current)setImportBusy(false);}
+  };
   const color = (chosenColor ?? cssVar(root.current, '--ps-red')) as HexColor;
   const selColor = cssVar(root.current, '--sel');
 
@@ -284,27 +310,20 @@ export function Editor({ id }: { id: number }) {
   useEffect(()=>()=>{if(privacyFrame.current!==null)cancelAnimationFrame(privacyFrame.current);},[]);
   const onPrivacyGesture = (a: Annotation, n: Konva.Node, resizing=false) => {
     if(lastPrivacy<0)return;
-    const offset='x' in a ? a : {x:0,y:0};
-    pendingPrivacy.current={...a,...('w' in a?{
-      w:resizing?Math.max(1,Math.round(a.w*n.scaleX())):a.w,
-      h:resizing?Math.max(1,Math.round(a.h*n.scaleY())):a.h}:{}),
-      transform:translate(a.transform,n.x()-offset.x-a.transform[4],n.y()-offset.y-a.transform[5])} as Annotation;
+    pendingPrivacy.current=annotationFromNode(a,n.getTransform().getMatrix() as unknown as import('./model/types').Matrix);
     if(privacyFrame.current===null)privacyFrame.current=requestAnimationFrame(()=>{
       privacyFrame.current=null;setLivePrivacy(pendingPrivacy.current);
     });
   };
-  const onDragEnd = (a: Annotation, n: Konva.Node, localOrigin: Point = { x: 0, y: 0 }) => {
+  const onDragEnd = (a: Annotation, n: Konva.Node) => {
     if (!doc) return;
     clearPrivacyGesture();
-    const dx = n.x() - localOrigin.x - a.transform[4], dy = n.y() - localOrigin.y - a.transform[5];
-    commit(updateAnnotation(doc, a.id, { ...a, transform: translate(a.transform, dx, dy) }));
+    commit(updateAnnotation(doc, a.id, annotationFromNode(a,n.getTransform().getMatrix() as unknown as import('./model/types').Matrix)));
   };
-  const onTransformEnd = (a: Annotation, n: Konva.Node, localOrigin: Point = { x: 0, y: 0 }) => {
+  const onTransformEnd = (a: Annotation, n: Konva.Node) => {
     if (!doc || !('w' in a)) return;
     clearPrivacyGesture();
-    const sx = n.scaleX(), sy = n.scaleY();
-    n.scale({ x: 1, y: 1 });
-    const next = { ...a, w: Math.max(1, Math.round(a.w * sx)), h: Math.max(1, Math.round(a.h * sy)), transform: translate(a.transform, n.x() - localOrigin.x - a.transform[4], n.y() - localOrigin.y - a.transform[5]) } as Annotation;
+    const next = annotationFromNode(a,n.getTransform().getMatrix() as unknown as import('./model/types').Matrix);
     commit(updateAnnotation(doc, a.id, next));
   };
 
@@ -326,6 +345,7 @@ export function Editor({ id }: { id: number }) {
     invoke('editor_report', { data: {
       w: doc.w, h: doc.h, crop: doc.crop, zoom: z, stage: [r.left, r.top], origin: [origin.x, origin.y], selected,
       annotations: doc.annotations, previewAnnotations: previewDoc?.annotations,
+      sources: doc.sources?.map(({w,h,transform})=>({w,h,transform})),
       paletteColor: doc.annotations.find(a => a.id === selected)?.color ?? color,
       resizeAnchor: tr.current?.findOne('.bottom-right')?.getAbsolutePosition() ?? null,
       controls: Array.from(document.querySelectorAll('[role="radio"], aside input, aside button')).map((el) => {
@@ -350,19 +370,19 @@ export function Editor({ id }: { id: number }) {
       stroke={a.color} strokeWidth={a.thickness} opacity={a.opacity} lineCap="round" lineJoin="round"
       hitStrokeWidth={Math.max(a.thickness,12/z)} draggable={!isDraft} listening={!isDraft}
       onDragStart={onDragStart} onDragEnd={(e) => { dragging.current=false; onDragEnd(a,e.target); }} />;
-    if (a.type === 'counter') return <Group key={a.id} {...decompose(a.transform)} x={a.transform[4] + a.x} y={a.transform[5] + a.y}
+    if (a.type === 'counter') return <Group key={a.id} {...decompose(annotationNodeMatrix(a))}
       ref={(n) => { if (n && !isDraft) nodes.current.set(a.id, n); }} draggable={!isDraft} listening={!isDraft}
-      onDragStart={onDragStart} onDragEnd={(e) => { dragging.current = false; onDragEnd(a,e.target,a); }}>
+      onDragStart={onDragStart} onDragEnd={(e) => { dragging.current = false; onDragEnd(a,e.target); }}>
       <KCircle annId={isDraft ? undefined : a.id} radius={a.radius} fill={a.color} opacity={a.opacity} />
       <KText annId={isDraft ? undefined : a.id} x={-a.radius} y={-a.radius} width={a.radius*2} height={a.radius*2}
         text={String(a.number)} align="center" verticalAlign="middle" fontSize={a.radius} fontFamily="Geist Variable" fill={cssVar(root.current,'--ps-white')} />
     </Group>;
-    if (a.type === 'text') return <KShape key={a.id} {...decompose(a.transform)} x={a.transform[4] + a.x} y={a.transform[5] + a.y}
+    if (a.type === 'text') return <KShape key={a.id} {...decompose(annotationNodeMatrix(a))}
       width={a.w} height={a.h} ref={(n) => { if (n && !isDraft) nodes.current.set(a.id, n); }}
       annId={isDraft ? undefined : a.id} draggable={!isDraft} listening={!isDraft}
       fill={a.color} onDragStart={onDragStart}
-      onDragEnd={(e) => { dragging.current = false; onDragEnd(a,e.target,a); }}
-      onTransformEnd={(e) => { onTransformEnd(a,e.target,a); }}
+      onDragEnd={(e) => { dragging.current = false; onDragEnd(a,e.target); }}
+      onTransformEnd={(e) => { onTransformEnd(a,e.target); }}
       hitFunc={(ctx, shape) => { ctx.beginPath(); ctx.rect(0, 0, a.w, a.h); ctx.fillStrokeShape(shape); }}
       sceneFunc={(ctx) => drawText(ctx._context, { ...a, x: 0, y: 0 }, {
         light: cssVar(root.current, '--ps-white'), dark: cssVar(root.current, '--ps-black'),
@@ -386,26 +406,26 @@ export function Editor({ id }: { id: number }) {
           }
         }
       }} />;
-    if (a.type === 'spotlight') return <KRect key={a.id} {...decompose(a.transform)}
-      x={a.transform[4]+a.x} y={a.transform[5]+a.y} width={a.w} height={a.h} opacity={a.dimOpacity}
+    if (a.type === 'spotlight') return <KRect key={a.id} {...decompose(annotationNodeMatrix(a))}
+      width={a.w} height={a.h} opacity={a.dimOpacity}
       ref={(n)=>{if(n&&!isDraft)nodes.current.set(a.id,n);}} annId={isDraft?undefined:a.id}
       draggable={!isDraft} listening={!isDraft} onDragStart={onDragStart}
-      onDragEnd={(e)=>{dragging.current=false;onDragEnd(a,e.target,a);}}
-      onTransformEnd={(e)=>{onTransformEnd(a,e.target,a);}}
+      onDragEnd={(e)=>{dragging.current=false;onDragEnd(a,e.target);}}
+      onTransformEnd={(e)=>{onTransformEnd(a,e.target);}}
       fill={cssVar(root.current,'--ps-black')}
       sceneFunc={(ctx)=>{const n=ctx._context;n.save();n.fillStyle=cssVar(root.current,'--ps-black');
         n.beginPath();n.rect(-doc!.w*3,-doc!.h*3,doc!.w*7,doc!.h*7);n.rect(0,0,a.w,a.h);n.fill('evenodd');n.restore();}}
       hitFunc={(ctx,shape)=>{ctx.beginPath();ctx.rect(0,0,a.w,a.h);ctx.fillStrokeShape(shape);}} />;
-    if (a.type === 'blur' || a.type === 'pixelate') return <KRect key={a.id} {...decompose(a.transform)}
-      x={a.transform[4]+a.x} y={a.transform[5]+a.y} width={a.w} height={a.h}
+    if (a.type === 'blur' || a.type === 'pixelate') return <KRect key={a.id} {...decompose(annotationNodeMatrix(a))}
+      width={a.w} height={a.h}
       ref={(n)=>{if(n&&!isDraft)nodes.current.set(a.id,n);}} annId={isDraft?undefined:a.id}
       fill="transparent" stroke={isDraft||a.id===selected?selColor:undefined} strokeWidth={1/z}
       draggable={!isDraft} listening={!isDraft} onDragStart={onDragStart}
       onDragMove={(e)=>onPrivacyGesture(a,e.target)} onTransform={(e)=>onPrivacyGesture(a,e.target,true)}
-      onDragEnd={(e)=>{dragging.current=false;onDragEnd(a,e.target,a);}}
-      onTransformEnd={(e)=>{onTransformEnd(a,e.target,a);}} />;
+      onDragEnd={(e)=>{dragging.current=false;onDragEnd(a,e.target);}}
+      onTransformEnd={(e)=>{onTransformEnd(a,e.target);}} />;
     if (a.type !== 'rect' && a.type !== 'rectFill' && a.type !== 'ellipse') return null;
-    const t = decompose(a.transform);
+    const t = decompose(annotationNodeMatrix(a));
     return (
       <KRect key={a.id} {...t} ref={(n) => { if (n && !isDraft) nodes.current.set(a.id, n); }}
         sceneFunc={a.type === 'ellipse' ? (ctx, shape) => {
@@ -413,13 +433,13 @@ export function Editor({ id }: { id: number }) {
           ctx.ellipse(a.w / 2, a.h / 2, a.w / 2, a.h / 2, 0, 0, Math.PI * 2);
           ctx.fillStrokeShape(shape);
         } : undefined}
-        annId={isDraft ? undefined : a.id} x={t.x + a.x} y={t.y + a.y} width={a.w} height={a.h}
-        stroke={a.color} strokeWidth={a.thickness} opacity={a.opacity} cornerRadius={4} strokeScaleEnabled={false}
+        annId={isDraft ? undefined : a.id} width={a.w} height={a.h}
+        stroke={a.color} strokeWidth={a.thickness} opacity={a.opacity}
         hitStrokeWidth={Math.max(a.thickness, 12 / z)} fillEnabled={a.type === 'rectFill'} fill={a.color}
         draggable={!isDraft} listening={!isDraft}
         onDragStart={onDragStart}
-        onDragEnd={(e) => { dragging.current = false; onDragEnd(a,e.target,a); }}
-        onTransformEnd={(e) => { onTransformEnd(a,e.target,a); }} />
+        onDragEnd={(e) => { dragging.current = false; onDragEnd(a,e.target); }}
+        onTransformEnd={(e) => { onTransformEnd(a,e.target); }} />
     );
   };
 
@@ -430,7 +450,8 @@ export function Editor({ id }: { id: number }) {
         meta={<span className="t-sm t-3">{doc ? `${doc.annotations.length} annotation${doc.annotations.length > 1 ? 's' : ''}` : ''}</span>}
         onMinimize={() => win.minimize()} onMaximize={() => win.toggleMaximize()} onClose={() => win.close()} />
       <div className="ed-body">
-        <main className="ed-main" ref={main}>
+        <main className="ed-main" ref={main} onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect='copy';}}
+          onDrop={e=>{e.preventDefault();void dropImages(Array.from(e.dataTransfer.files));}}>
           <div className="ed-toolbar">
             <FloatingBar ariaLabel="Outils d’annotation">
               {TOOLS.map((t) => (
@@ -452,7 +473,8 @@ export function Editor({ id }: { id: number }) {
               <Layer listening={false}>
                 <Group x={origin.x} y={origin.y} scaleX={z} scaleY={z}>
                   {preview ? <KImage image={preview} width={doc.w} height={doc.h} /> :
-                    <KImage image={img} {...decompose(doc.image.transform)} width={doc.image.w} height={doc.image.h} />}
+                    <><KImage image={img} {...decompose(doc.image.transform)} width={doc.image.w} height={doc.image.h} />
+                      {doc.sources?.map((s,i)=><KImage key={i} image={sourceCanvases.current.get(s.ref)} {...decompose(s.transform)} width={s.w} height={s.h} />)}</>}
                 </Group>
               </Layer>
               <Layer>
@@ -479,6 +501,17 @@ export function Editor({ id }: { id: number }) {
           )}
         </main>
         <aside className="ps-panel ed-panel">
+          <PanelSection title="Image">
+            <p className="t-sm t-3">{importBusy?'Import en cours…':'Déposez des images ici pour les ajouter à droite (PNG, JPEG, WebP). Le recadrage sera retiré ; Annuler le restaure.'}</p>
+            {imageError&&<p role="alert" className="t-sm t-3">{imageError}</p>}
+            <IconButton icon="rotate" label="Rotation 90°" disabled={!doc} onClick={()=>doc&&commit(rotate(doc))} />
+            <IconButton icon="flip" label="Retournement horizontal" disabled={!doc} onClick={()=>doc&&commit(flip(doc,'horizontal'))} />
+            <IconButton icon="flip" label="Retournement vertical" disabled={!doc} onClick={()=>doc&&commit(flip(doc,'vertical'))} />
+            <Input label="Largeur image" aria-label="Largeur image" type="number" min={1} max={16384} value={resizeW || doc?.w || ''} onChange={e=>setResizeW(e.target.value)} />
+            <Input label="Hauteur image" aria-label="Hauteur image" type="number" min={1} max={16384} value={resizeH || doc?.h || ''} onChange={e=>setResizeH(e.target.value)} />
+            <IconButton icon="resize" label="Redimensionner" disabled={!doc || ![Number(resizeW || doc.w),Number(resizeH || doc.h)].every(n=>Number.isSafeInteger(n)&&n>0&&n<=16384) || Number(resizeW || doc.w)*Number(resizeH || doc.h)>67108864}
+              onClick={()=>{if(doc){commit(resize(doc,Number(resizeW || doc.w),Number(resizeH || doc.h)));setResizeW('');setResizeH('');}}} />
+          </PanelSection>
           <PanelSection>
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-s-2)' }}>
               <Icon name={cur.icon} /><span className="t-h3">{cur.label}</span><span style={{ marginLeft: 'auto' }}><Kbd keys={cur.key} /></span>
