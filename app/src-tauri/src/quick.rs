@@ -275,23 +275,43 @@ pub fn quick_close(app: AppHandle, id: u64, st: State<'_, QuickState>) -> Result
     Ok(())
 }
 
-/// Ramène la dernière capture fermée (sur l'écran du curseur actuel).
-pub fn restore(app: &AppHandle) {
+// Frontière injectable : aucun accès à l'affichage dans la restauration de l'état.
+fn restore_closed(st: &QuickState, mons: &[Monitor], (cx, cy): (i32, i32)) -> Result<bool, String> {
+    // Même ordre que push/editor_snapshot. Résoudre avant de retirer la capture :
+    // une topologie vide doit laisser une restauration ultérieure possible.
+    let mut items = st.items.lock().unwrap();
+    let mut closed = st.closed.lock().unwrap();
+    let Some(last) = closed.last() else { return Ok(false) };
+    // szDevice (Monitor.name), pas l'index d'énumération ni les coordonnées :
+    // reprendre la géométrie et le DPI actuels même après réorganisation.
+    // Origine absente : curseur, puis principal, puis premier écran disponible
+    // si l'énumération ne marque aucun principal. Jamais d'ancienne géométrie.
+    let monitor = mons.iter().find(|m| !last.monitor.name.is_empty() && m.name == last.monitor.name)
+        .or_else(|| mons.iter().find(|m| m.contains(cx, cy)))
+        .or_else(|| mons.iter().find(|m| m.primary))
+        .or_else(|| mons.first())
+        .cloned().ok_or("aucun écran disponible pour restaurer la capture")?;
+    let Some(mut it) = closed.pop() else { return Ok(false) };
+    it.monitor = monitor;
+    items.push(it);
+    while items.len() > MAX_CARDS { closed.push(items.remove(0)); }
+    while closed.len() > MAX_CLOSED { closed.remove(0); }
+    Ok(true)
+}
+
+fn try_restore(app: &AppHandle) -> Result<(), String> {
     let st = app.state::<QuickState>();
-    let Some(mut it) = st.closed.lock().unwrap().pop() else { return };
-    let mons = screen::monitors();
-    let (cx, cy) = screen::cursor();
-    if let Some(m) = mons.iter().find(|m| m.contains(cx, cy)) { it.monitor = m.clone(); }
-    {
-        let mut items = st.items.lock().unwrap();
-        items.push(it);
-        while items.len() > MAX_CARDS { let old = items.remove(0); remember_closed(&st, old); }
-    }
-    changed(app);
+    if restore_closed(&st, &screen::monitors(), screen::cursor())? { changed(app); }
+    Ok(())
+}
+
+/// Ramène la dernière capture fermée.
+pub fn restore(app: &AppHandle) {
+    if let Err(e) = try_restore(app) { eprintln!("restaurer : {e}"); }
 }
 
 #[tauri::command]
-pub fn quick_restore(app: AppHandle) { restore(&app); }
+pub fn quick_restore(app: AppHandle) -> Result<(), String> { try_restore(&app) }
 
 pub fn annotate_last(app: &AppHandle) {
     let id = app.state::<QuickState>().items.lock().unwrap().last().map(|i| i.id);
@@ -380,6 +400,102 @@ fn abs_rects(v: &serde_json::Value, x: i32, y: i32, k: f64) -> serde_json::Value
 #[cfg(test)]
 mod editor_lifetime_tests {
     use super::*;
+
+    #[test]
+    fn restore_keeps_origin_when_cursor_is_on_another_monitor() {
+        let st = QuickState::default();
+        let original = item(1).monitor.clone();
+        let other = Monitor { index: 1, name: "other".into(), primary: false,
+            x: 4, ..original.clone() };
+        remember_closed(&st, item(1));
+        assert_eq!(restore_closed(&st, &[original.clone(), other], (5, 1)), Ok(true));
+        assert_eq!(st.items.lock().unwrap().last().unwrap().monitor, original);
+        assert!(st.closed.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn restore_refreshes_origin_geometry_scale_and_index_after_topology_change() {
+        let st = QuickState::default();
+        let original = item(1).monitor.clone();
+        let moved = Monitor { index: 7, x: -1920, y: -100, w: 1920, h: 1080,
+            scale: 2.0, primary: false, ..original.clone() };
+        // Même ancien index et ancien rectangle, mais autre appareil.
+        let replacement = Monitor { name: "replacement".into(), ..original };
+        remember_closed(&st, item(1));
+        assert_eq!(restore_closed(&st, &[replacement, moved.clone()], (1, 1)), Ok(true));
+        let items = st.items.lock().unwrap();
+        assert_eq!(items[0].monitor, moved);
+        let settings = crate::settings::Settings::default();
+        assert_eq!(layout_rect((-1920, -100, 0, 980), items[0].monitor.scale,
+            272.0, 200.0, &settings), Some((-1872, 532, 544, 400)));
+    }
+
+    #[test]
+    fn restore_disconnected_origin_uses_current_cursor_monitor() {
+        let st = QuickState::default();
+        let primary = Monitor { name: "primary".into(), ..item(1).monitor };
+        let cursor = Monitor { name: "cursor".into(), index: 1, primary: false,
+            x: -100, y: -20, w: 100, h: 100, scale: 1.5 };
+        remember_closed(&st, item(1));
+        assert_eq!(restore_closed(&st, &[primary, cursor.clone()], (-50, 0)), Ok(true));
+        assert_eq!(st.items.lock().unwrap()[0].monitor, cursor);
+    }
+
+    #[test]
+    fn restore_disconnected_origin_and_cursor_outside_uses_primary() {
+        let st = QuickState::default();
+        let first = Monitor { name: "first".into(), primary: false, ..item(1).monitor };
+        let primary = Monitor { name: "primary".into(), index: 1, x: 4,
+            ..item(1).monitor };
+        remember_closed(&st, item(1));
+        assert_eq!(restore_closed(&st, &[first, primary.clone()], (999, 999)), Ok(true));
+        assert_eq!(st.items.lock().unwrap()[0].monitor, primary);
+    }
+
+    #[test]
+    fn restore_without_monitors_errors_without_consuming_closed_capture() {
+        let st = QuickState::default();
+        remember_closed(&st, item(1));
+        assert_eq!(restore_closed(&st, &[], (1, 1)),
+            Err("aucun écran disponible pour restaurer la capture".into()));
+        assert!(st.items.lock().unwrap().is_empty());
+        let closed = st.closed.lock().unwrap();
+        assert_eq!(closed.len(), 1);
+        assert_eq!(closed[0].id, 1);
+        assert_eq!(closed[0].monitor, item(1).monitor);
+    }
+
+    #[test]
+    fn restore_missing_primary_flag_uses_first_existing_monitor() {
+        let st = QuickState::default();
+        let available = Monitor { name: "available".into(), primary: false, ..item(1).monitor };
+        remember_closed(&st, item(1));
+        assert_eq!(restore_closed(&st, &[available.clone()], (999, 999)), Ok(true));
+        assert_eq!(st.items.lock().unwrap()[0].monitor, available);
+    }
+
+    #[test]
+    fn restore_empty_history_is_noop_even_without_monitors() {
+        let st = QuickState::default();
+        assert_eq!(restore_closed(&st, &[], (0, 0)), Ok(false));
+        assert!(st.items.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn restore_preserves_lifo_payload_and_bounded_stacks() {
+        let st = QuickState::default();
+        st.items.lock().unwrap().extend((1..=3).map(item));
+        for id in 4..=8 { remember_closed(&st, item(id)); }
+        let before = serde_json::to_value(st.info(8).unwrap()).unwrap();
+        let png = st.image(8, true);
+        let thumb = st.image(8, false);
+        assert_eq!(restore_closed(&st, &[item(1).monitor], (0, 0)), Ok(true));
+        assert_eq!(st.items.lock().unwrap().iter().map(|i| i.id).collect::<Vec<_>>(), vec![2, 3, 8]);
+        assert_eq!(st.closed.lock().unwrap().iter().map(|i| i.id).collect::<Vec<_>>(), vec![4, 5, 6, 7, 1]);
+        assert_eq!(serde_json::to_value(st.info(8).unwrap()).unwrap(), before);
+        assert_eq!(st.image(8, true), png);
+        assert_eq!(st.image(8, false), thumb);
+    }
 
     #[test]
     fn quick_formats_are_real_codecs_and_drag_is_always_fresh_png() {
