@@ -19,6 +19,12 @@ export const defaults = (): Settings => ({
   areaShortcut: 'Ctrl+Shift+S', showMagnifier: true, showCrosshair: true, timerSeconds: 3,
   quickAccessSeconds: 8, quickAccessPosition: 'bottom-left', quickAccessSize: 'medium',
 });
+export class SettingsValidationError extends Error {
+  constructor(public readonly field: keyof Settings, message: string) {
+    super(message);
+    this.name = 'SettingsValidationError';
+  }
+}
 export function validateSettings(input: unknown): Settings {
   // Validation is strict on save: never silently replace an invalid user choice.
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Réglages invalides');
@@ -34,11 +40,13 @@ export function validateSettings(input: unknown): Settings {
   oneOf('version', [1]); oneOf('theme', ['dark', 'light', 'system']); oneOf('imageFormat', ['png', 'jpg']);
   oneOf('quickAccessPosition', ['bottom-left', 'bottom-right']); oneOf('quickAccessSize', ['small', 'medium', 'large']);
   for (const [key, min, max] of [['timerSeconds', 1, 60], ['quickAccessSeconds', 0, 300]] as const) {
-    if (!Number.isInteger(s[key]) || (s[key] as number) < min || (s[key] as number) > max) throw new Error(`Durée invalide : ${key}`);
+    if (!Number.isInteger(s[key]) || (s[key] as number) < min || (s[key] as number) > max) throw new SettingsValidationError(key, key === 'timerSeconds'
+      ? 'Saisissez une durée entière de 1 à 60 secondes pour le minuteur.'
+      : 'Saisissez une durée entière de 0 à 300 secondes pour la fermeture automatique (0 = jamais).');
   }
-  if (!/^(?:(?:Ctrl|Alt|Shift)\+)+(?:[A-Z]|[0-9]|F(?:[1-9]|1[0-9]|2[0-4]))$/.test(s.areaShortcut as string)) throw new Error('Raccourci : Ctrl/Alt/Maj + lettre, chiffre ou F1–F24 requis (Win réservé)');
+  if (!/^(?:(?:Ctrl|Alt|Shift)\+)+(?:[A-Z]|[0-9]|F(?:[1-9]|1[0-9]|2[0-4]))$/.test(s.areaShortcut as string)) throw new SettingsValidationError('areaShortcut', 'Raccourci : Ctrl/Alt/Maj + lettre, chiffre ou F1–F24 requis (Win réservé)');
   const parts = (s.areaShortcut as string).split('+');
-  if (new Set(parts).size !== parts.length) throw new Error('Modificateur répété');
+  if (new Set(parts).size !== parts.length) throw new SettingsValidationError('areaShortcut', 'Modificateur répété');
   const path = s.saveDirectory as string;
   if (path.includes('\0') || (path !== '' && !/^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/.test(path))) throw new Error('Dossier : chemin Windows absolu requis');
   return Object.fromEntries(Object.keys(d).map(key => [key, s[key]])) as unknown as Settings;
