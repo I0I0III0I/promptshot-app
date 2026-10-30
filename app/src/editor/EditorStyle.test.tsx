@@ -3,16 +3,36 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { defaults } from '../settings/model';
-const boundary = vi.hoisted(() => ({ invoke: vi.fn(), stage: {} as Record<string, any>, point: {x:10,y:10} }));
+const boundary = vi.hoisted(() => ({ invoke: vi.fn(), stage: {} as Record<string, any>, point: {x:10,y:10}, rects: [] as Record<string, any>[] }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: boundary.invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ close: vi.fn(), minimize: vi.fn(), toggleMaximize: vi.fn() }) }));
 vi.mock('react-konva', async () => {
   const { forwardRef, useImperativeHandle } = await import('react');
   const Node = forwardRef<any, any>((props, ref) => { useImperativeHandle(ref, () => ({ nodes: () => {}, getLayer: () => null, findOne: () => null })); return <>{props.children}</>; });
-  return { Stage: (props: any) => { boundary.stage = props; return <>{props.children}</>; }, Layer:Node,Group:Node,Line:Node,Circle:Node,Text:Node,Image:Node,Rect:Node,Shape:Node,Transformer:Node };
+  const Rect = forwardRef<any, any>((props, ref) => { boundary.rects.push(props); return <Node {...props} ref={ref}/>; });
+  return { Stage: (props: any) => { boundary.stage = props; return <>{props.children}</>; }, Layer:Node,Group:Node,Line:Node,Circle:Node,Text:Node,Image:Node,Rect,Shape:Node,Transformer:Node };
 });
 import { Editor } from './Editor';
+it('révèle chaque outil focalisé dans la barre défilante, même partiellement visible', async () => {
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div'); document.body.append(host); const root=createRoot(host);
+  vi.stubGlobal('ResizeObserver', class { observe(){} disconnect(){} });
+  vi.stubGlobal('Image', class { src=''; decode(){return new Promise(()=>{});} });
+  boundary.invoke.mockImplementation(command => command==='quick_info' ? new Promise(()=>{}) : Promise.resolve(command==='get_settings' ? defaults() : null));
+  try {
+    await act(async()=>root.render(<Editor id={1}/>));
+    const bar=host.querySelector<HTMLElement>('.ed-toolbar')!;
+    bar.scrollIntoView=vi.fn();
+    await act(async()=>bar.focus());
+    expect(bar.scrollIntoView).not.toHaveBeenCalled();
+    for(const button of Array.from(bar.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))) {
+      button.scrollIntoView=vi.fn();
+      await act(async()=>button.focus());
+      expect(button.scrollIntoView,button.getAttribute('aria-label')!).toHaveBeenCalledWith({block:'nearest',inline:'nearest'});
+    }
+  } finally { await act(async()=>root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); }
+});
 it('règle l’épaisseur sélectionnée, son historique et les prochains tracés', async () => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement('div'); document.body.append(host); const root=createRoot(host);
@@ -82,5 +102,14 @@ it('règle l’épaisseur sélectionnée, son historique et les prochains tracé
       await click(label);await setWidth('8');await draw();
       expect(report().annotations.at(-1)).toMatchObject({type,thickness:8});
     }
+    await escape();await click('Rectangle plein (F)');await draw();
+    const filled=report().annotations.at(-1);
+    expect(filled.type).toBe('rectFill');
+    const filledPreview=boundary.rects.filter(props=>props.annId===filled.id).at(-1)!;
+    expect(filledPreview.fillEnabled).toBe(true);
+    expect(filledPreview.strokeEnabled,'un rectangle plein ne doit pas ajouter de contour absent de l’export').toBe(false);
+    await escape();await click('Rectangle (R)');await draw();
+    const outline=report().annotations.at(-1);
+    expect(boundary.rects.filter(props=>props.annId===outline.id).at(-1)!.strokeEnabled).not.toBe(false);
   } finally { await act(async()=>root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); }
 });

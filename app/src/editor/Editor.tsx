@@ -537,7 +537,7 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
         } : undefined}
         annId={isDraft ? undefined : a.id} width={a.w} height={a.h}
         stroke={a.color} strokeWidth={a.thickness} opacity={a.opacity}
-        hitStrokeWidth={Math.max(a.thickness, 12 / z)} fillEnabled={a.type === 'rectFill'} fill={a.color}
+        hitStrokeWidth={Math.max(a.thickness, 12 / z)} strokeEnabled={a.type !== 'rectFill'} fillEnabled={a.type === 'rectFill'} fill={a.color}
         draggable={!isDraft} listening={!isDraft}
         onDragStart={onDragStart}
         onDragEnd={(e) => { dragging.current = false; onDragEnd(a,e.target); }}
@@ -556,6 +556,9 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
         <main className="ed-main" ref={main} onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect='copy';}}
           onDrop={e=>{e.preventDefault();void dropImages(Array.from(e.dataTransfer.files));}}>
           <div className="ed-toolbar" tabIndex={0} role="region" aria-label="Défilement des outils"
+            onFocusCapture={e => {
+              if (e.target !== e.currentTarget) e.target.scrollIntoView({block:'nearest',inline:'nearest'});
+            }}
             onKeyDown={e => {
               if (e.target !== e.currentTarget) return;
               if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
