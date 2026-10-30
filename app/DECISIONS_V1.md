@@ -31,7 +31,15 @@
 | 27 | 6 | Banc Quick Access : Chrome lancé en instance isolée (profil temporaire), Edge en session invité ; les fenêtres déjà ouvertes par l'utilisateur sont ignorées | Une fenêtre Chrome personnelle ouverte captait le dépôt | Technique |
 | 28 | 7 (partiel) | Rectangle plein et ellipse activés, mêmes coordonnées physiques et historique que le rectangle. Rendu contrôlé par pixels écran sur mire synthétique (S09 : 4/4, S07 : 5/5). Les poignées sont masquées avant de contrôler le sommet de l'ellipse. | Livraison outil par outil, sans changer le design system | Technique |
 
-## Contrôle en cours — étape 7
+## Qualification 4K synthétique — étapes 6 et 7
+
+- Arbitrage confirmé par I0I0III0I : disposer de toutes les tailles/résolutions physiques n'est pas un prérequis. Les tests logiques/synthétiques couvrent les dimensions d'image ; les limites de qualification matérielle sont explicites, sans bloquer artificiellement la V1. Ne pas rétablir une configuration d'écrans absents en forçant les réglages du portable.
+- Ajout d'une source déterministe 3840 × 2160, sans donnée utilisateur, injectée seulement si l'application en cours possède `PROMPTSHOT_TEST_OUT` et reçoit `--test-image-4k`. Les pixels BGRA et PNG sont cohérents (test Rust). La fixture rejoint la pile puis emprunte le snapshot et le protocole PNG normaux de l'éditeur ; sa génération n'est pas comptée comme ouverture, comme une capture déjà disponible.
+- E25_FIXTURE_RED : échec attendu avant l'ajout du producteur. E26_FIXTURE4K : 19/19. E27_FIXTURE_REQUEST4K : **19/19** après renforcement du seuil sur `request_ms` (snapshot inclus, et non l'ancien `open_ms`). Cinq ouvertures : 433,0527 / 320,243 / 295,8678 / 321,0881 / 408,0966 ms, toutes sous 500 ms. Déplacement d'un rectangle : intervalle RAF p95 16,8 ms, sous 33 ms ; dimensions décodées vérifiées 3840 × 2160.
+- Limites : ce chrono commence à l'entrée de la commande native, pas au clic utilisateur ; les RAF ne prouvent pas la présentation par Windows. Image 4K ajustée au portable physique 1920 × 1200 à 150 %, pas un affichage 4K à 100 %. Ce test ne qualifie ni la capture d'un écran physique 4K ni la fluidité d'un empilement de masques 4K. Les échecs 4K physiques précédents restent consignés, sans prétendre en avoir démontré la cause.
+- Build Tauri réussi, **10 tests Rust**, **275 tests Vitest**, **13 scénarios appFlow** réussis. Aucun écran reconfiguré. Les outils de l'étape 7 possèdent chacun leurs contrôles de rendu documentés ci-dessous ; passage à l'étape 8, avec extension de la non-régression réservée à la passe finale. V1 non terminée, pas de V2.
+
+## Historique des contrôles — étape 7
 
 ### Correctif P1 intégré : composition dans l'ordre des calques
 

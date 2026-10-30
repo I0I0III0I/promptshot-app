@@ -6,6 +6,7 @@ mod frozen;
 mod screen;
 mod settings;
 mod tray;
+mod test_fixture;
 
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
@@ -53,6 +54,7 @@ pub fn run() {
         // 2e lancement : « promptshot.exe --capture <area|window|screen|timer> » déclenche ce mode
         // (sert aux bancs de test) ; sans argument, capture de zone.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if test_fixture::inject_if_requested(app,&args) { return; }
             // « --restore » ramène la dernière capture fermée (comme le menu de notification).
             if args.iter().any(|a| a == "--restore") { quick::restore(app); return; }
             // « --annotate » : éditeur sur la dernière capture de la pile (bancs de test).

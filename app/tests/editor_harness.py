@@ -1,11 +1,13 @@
-"""Banc de l'étape 6 : éditeur, sur la vraie application et une capture 4K (écran 3840×2160).
+"""Banc de l'étape 6 : éditeur natif, source physique ou synthétique 3840×2160.
 
   - ouverture « Annoter » -> fenêtre montrée avec l'image dessinée : < 500 ms (5 mesures) ;
   - tracer un rectangle (outil R) -> une annotation aux bonnes coordonnées image ;
   - clic dessus -> sélection ; glisser -> déplacée du bon décalage, fluidité mesurée (p95 des images < 33 ms) ;
   - Ctrl+Z -> revient ; Ctrl+Y -> rejoue ; Suppr -> supprimée ; Ctrl+Z -> revenue.
 
-  python editor_harness.py <label>
+  python editor_harness.py <label> [--fixture4k]
+  --fixture4k teste le chemin normal d'ouverture avec une image générée, sans
+  prétendre tester la capture d'un écran physique 4K ni reconfigurer les écrans.
 """
 import json, subprocess, sys, time
 from pathlib import Path
@@ -55,8 +57,10 @@ def close_editors(pump):
 
 def main():
     label = sys.argv[1] if len(sys.argv) > 1 else "editor"
+    fixture4k='--fixture4k' in sys.argv[2:]
     mons = H.monitors()
     big = max(mons, key=lambda m: m["w"] * m["h"])
+    expected={'w':3840,'h':2160} if fixture4k else big
     H.LIVE.mkdir(parents=True, exist_ok=True)
     Q.settings()
     app = Q.start_app()
@@ -64,11 +68,20 @@ def main():
     pump = mires.pump
     try:
         # ---------------------------------------------------- ouverture (5 fois)
-        record("précondition du banc 4K : capture >= 3840 × 2160",big['w']>=3840 and big['h']>=2160,taille=[big['w'],big['h']],moniteurs=mons)
+        record("précondition du banc : source >= 3840 × 2160",expected['w']>=3840 and expected['h']>=2160,taille=[expected['w'],expected['h']],moniteurs=mons,source='synthetic_fixture' if fixture4k else 'physical_capture')
         times = []
         for k in range(5):
             H.place(big["x"] + big["w"] // 2, big["y"] + big["h"] // 2, pump); pump(0.3)
-            Q.shot("screen", pump)
+            if fixture4k:
+                (H.LIVE/'fixture.json').unlink(missing_ok=True)
+                subprocess.Popen([str(H.EXE),'--test-image-4k'])
+                fixture=H.wait_file(H.LIVE/'fixture.json',pump,15)
+                assert fixture is not None, 'injection de fixture synthétique non disponible'
+                fixture=json.loads((H.LIVE/'fixture.json').read_text(encoding='utf-8'))
+                assert fixture.get('source')=='synthetic_coordinate_grid' and fixture.get('w')==3840 and fixture.get('h')==2160
+                pump(.6)
+            else:
+                Q.shot("screen", pump)
             for f in ("editor_open.json", "editor.json"):
                 (H.LIVE / f).unlink(missing_ok=True)
             subprocess.Popen([str(H.EXE), "--annotate"])
@@ -82,18 +95,18 @@ def main():
             spans=[o.get(key,-1) for key in ('page_ready_ms','placed_ms','topmost_cleared_ms','foreground_ms')]
             valid_native=all(x>=0 for x in spans) and spans==sorted(spans) and spans[-1]<=o['open_ms']+.1 and o.get('request_ms',-1)>=o['open_ms']-.1
             valid_page=all(marks.get(b,-1)>=marks.get(a,0) for a,b in [('image_request','image'),('info_request','info_received'),('source_canvas_begin','source_canvas_done'),('ready_effect','raf_1'),('raf_1','painted')])
-            valid_dimensions=marks.get('decoded_width')==big['w'] and marks.get('decoded_height')==big['h']
+            valid_dimensions=marks.get('decoded_width')==expected['w'] and marks.get('decoded_height')==expected['h']
             record(f'traces segmentées cohérentes, ouverture {k+1}',valid_native and valid_page and valid_dimensions)
             protocol=H.LIVE/f"image_{o.get('capture_id')}.json"
             if protocol.exists():(diagnostic/f'protocol_{k}.json').write_bytes(protocol.read_bytes())
-            times.append(o["open_ms"])
+            times.append(o["request_ms"])
             if k < 4:
                 close_editors(pump)
         ok = all(t is not None and t < 500 for t in times)
-        record("ouverture de l'éditeur sur une capture 4K < 500 ms", ok, ms=times)
+        record("ouverture de l'éditeur sur source 4K < 500 ms (snapshot inclus)", ok, ms=times)
 
-        e = ed(pump, lambda e: e["page"]["w"] == big["w"])
-        record("image entière, dimensions d'origine", e and e["page"]["w"] == big["w"] and e["page"]["h"] == big["h"],
+        e = ed(pump, lambda e: e["page"]["w"] == expected["w"])
+        record("image entière, dimensions d'origine", e and e["page"]["w"] == expected["w"] and e["page"]["h"] == expected["h"],
                taille=[e["page"]["w"], e["page"]["h"]] if e else None, zoom=e["page"]["zoom"] if e else None)
         for w in mires.wins:  # les mires (toujours au-dessus) masqueraient l'éditeur
             w.withdraw()
