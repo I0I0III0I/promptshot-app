@@ -42,7 +42,7 @@ it('présente le document et les propriétés avant l’image, même avec un nom
  expect(s.host.querySelector('header')?.textContent).toContain('Enregistré');
  const sections=Array.from(s.host.querySelectorAll('aside .ps-section'));
  expect(sections[0].textContent).toContain('Rectangle');
- expect(sections.map(e=>e.querySelector('.t-cap')?.textContent).filter(Boolean)).toEqual(['Style','Couleur','Favoris','Image','Calques · 1']);
+ expect(sections.map(e=>e.querySelector('.t-cap')?.textContent).filter(Boolean)).toEqual(['Style','Couleur','Image','Calques · 1']);
  expect(s.host.querySelector('.ed-tip')).toBeNull();
  expect(s.host.querySelector('.ed-toolbar')?.getAttribute('tabindex')).toBe('0');
  const toolbar=s.host.querySelector<HTMLElement>('.ed-toolbar')!;

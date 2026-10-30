@@ -127,5 +127,26 @@ it('affiche les huit Swatch Spectrum et les deux neutres DS et sélectionne une 
   expect(host.querySelectorAll('.ps-swatch')).toHaveLength(10);
   vi.spyOn(window, 'getComputedStyle').mockReturnValue({ getPropertyValue: (name: string) => name === '--ps-blue' ? '#3D7BFF' : '' } as CSSStyleDeclaration);
   await click('Bleu'); expect(changed).toHaveBeenCalledWith('#3D7BFF');
-  expect(host.textContent).toContain('Couleur'); expect(host.textContent).toContain('Favoris');
+  expect(host.textContent).toContain('Couleur');
+});
+
+it('compose le readout dans l’en-tête Couleur et les favoris sous les teintes dans le même bloc DS', async () => {
+  native.invoke.mockImplementation(async command => command === 'get_settings' ? { ...defaults(), favoriteColors: ['#ABCDEF'] } : null);
+  await mount();
+  expect(host.querySelectorAll('.ps-section')).toHaveLength(1);
+  const section = host.querySelector('.ps-section')!;
+  const heading = section.querySelector('.t-cap')!;
+  const readout = section.querySelector('.t-mono')!;
+  expect(heading.textContent).toBe('Couleur');
+  expect(heading.parentElement).toBe(readout.parentElement);
+  expect(readout.textContent).toBe('#123456');
+  expect(section.querySelector('input')).toBeNull();
+  const spectrumRow = section.querySelector('[aria-label="Rose"]')!.parentElement!;
+  const favoritesRow = section.querySelector('[aria-label="Favori #ABCDEF"]')!.parentElement!;
+  expect(spectrumRow.parentElement).toBe(section);
+  expect(favoritesRow.parentElement).toBe(section);
+  expect(favoritesRow.querySelector('.t-sm.t-3')?.textContent).toBe('Favoris');
+  expect(spectrumRow.nextElementSibling).toBe(favoritesRow);
+  expect(favoritesRow.querySelector('[aria-label="Ajouter aux favoris"]')).not.toBeNull();
+  expect(favoritesRow.querySelector('[aria-label="Pipette écran"]')).not.toBeNull();
 });

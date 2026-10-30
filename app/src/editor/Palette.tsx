@@ -70,19 +70,18 @@ export function Palette({ color, onChange }: { color: string; onChange: (color: 
     finally { if (live.current) setSaving(false); }
   };
   return <div ref={root}>
-    <PanelSection title="Couleur">
+    <PanelSection title="Couleur" aside={<span className="t-mono t-3">{color}</span>}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--ps-s-2)' }}>
         {SPECTRUM.map(([token, name]) => <Swatch key={token} color={`var(--ps-${token})`} name={name} selected={spectrum[token] === color}
           onClick={() => { const value = getComputedStyle(root.current!).getPropertyValue(`--ps-${token}`).trim().toUpperCase(); if (/^#[0-9A-F]{6}$/.test(value)) onChange(value); }} />)}
       </div>
-    </PanelSection>
-    <PanelSection title="Favoris">
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--ps-s-2)' }}>
+        <span className="t-sm t-3">Favoris</span>
         {favorites.map(c => <Swatch key={c} color={c} name={`Favori ${c}`} selected={c === color} onClick={() => onChange(c)} />)}
         <IconButton icon="star" label={favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'} active={favorite}
           disabled={!loaded || saving || !/^#[0-9A-F]{6}$/.test(color) || (!favorite && favorites.length >= 64)} onClick={saveFavorite} />
         <IconButton icon="eyedropper" label="Pipette écran" active={picking} disabled={picking} onClick={pick} />
-        <span className="t-mono t-3">{color}</span>
+
       </div>
       {picking && <p role="status" className="t-sm t-3">Cliquez un pixel de l’écran · Échap pour annuler</p>}
       {error && <p role="alert" className="t-sm t-3">{error}</p>}
