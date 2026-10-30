@@ -24,7 +24,13 @@ export interface AnnotationBase {
   readonly thickness: number;
   readonly opacity: number;
 }
-export type BoxAnnotation = AnnotationBase & Rect & { readonly type: 'rect' | 'rectFill' | 'ellipse' };
+/** Rectangle outline only: optional local-pixel radius, absent = legacy square corners.
+ * Affine transforms scale the complete shape; renderers clamp to half its short side. */
+export const RECT_RADIUS_MAX = 20;
+export type BoxAnnotation = AnnotationBase & Rect & (
+  | { readonly type: 'rect'; readonly radius?: number }
+  | { readonly type: 'rectFill' | 'ellipse' }
+);
 export type LineAnnotation = AnnotationBase & { readonly type: 'line'; readonly start: Point; readonly end: Point };
 export type ArrowAnnotation = AnnotationBase & { readonly type: 'arrow'; readonly start: Point; readonly end: Point; readonly style: ArrowStyle; readonly control: Point };
 export type PencilAnnotation = AnnotationBase & { readonly type: 'pencil'; readonly points: readonly Point[]; readonly smoothing: number };

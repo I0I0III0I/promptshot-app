@@ -1,4 +1,4 @@
-import { ARROW_STYLES, TEXT_STYLES, type EditorDocument } from './types';
+import { ARROW_STYLES, TEXT_STYLES, RECT_RADIUS_MAX, type EditorDocument } from './types';
 
 export interface PshotFile {
   readonly format: 'pshot';
@@ -57,6 +57,9 @@ function annotation(v: unknown, path: string): RecordValue {
   switch (a.type) {
     case 'rect': case 'rectFill': case 'ellipse': case 'spotlight': case 'blur': case 'pixelate': case 'text': {
       rect(a, path); fields = ['x', 'y', 'w', 'h'];
+      if (a.type === 'rect' && Object.hasOwn(a, 'radius')) {
+        fields.push('radius'); number(a.radius, `${path}.radius`, 0, RECT_RADIUS_MAX);
+      }
       if (a.type === 'spotlight') { fields.push('dimOpacity'); number(a.dimOpacity, `${path}.dimOpacity`, 0, 1); }
       if (a.type === 'blur') { fields.push('radius', 'mode'); integer(a.radius, `${path}.radius`); choice(a.mode, ['secure', 'soft'], `${path}.mode`); }
       if (a.type === 'pixelate') { fields.push('blockSize', 'seed'); integer(a.blockSize, `${path}.blockSize`, 2); integer(a.seed, `${path}.seed`, 0); }

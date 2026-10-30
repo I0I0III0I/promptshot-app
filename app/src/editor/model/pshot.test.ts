@@ -9,6 +9,25 @@ function mutated(change: (value: any) => void): string {
   const value = JSON.parse(JSON.stringify(file())); change(value); return JSON.stringify(value);
 }
 describe('pshot v1', () => {
+  it('round trips outline radius without upgrading version or materializing absent legacy fields', () => {
+    const legacy=file();
+    expect(parse(serialize(legacy))).toEqual(legacy);
+    for (const radius of [0, 4, 0.5, 20]) {
+      const styled={...legacy,document:{...legacy.document,annotations:legacy.document.annotations.map(a=>a.type==='rect'?{...a,radius}:a)}};
+      expect(parse(serialize(styled))).toEqual(styled);
+      expect(parse(serialize(styled)).version).toBe(1);
+    }
+  });
+  it('rejects invalid or misplaced rectangle radius on both parse and serialize', () => {
+    for (const radius of [-1, 21, NaN, Infinity, null, '4', true, undefined]) {
+      const f:any=file();f.document.annotations.find((a:any)=>a.type==='rect').radius=radius;
+      expect(()=>serialize(f),String(radius)).toThrow();
+      if (radius !== undefined) expect(()=>parse(JSON.stringify(f)),String(radius)).toThrow();
+    }
+    for (const type of ['rectFill','ellipse']) {
+      expect(()=>parse(mutated(f=>{f.document.annotations.find((a:any)=>a.type===type).radius=4;}))).toThrow();
+    }
+  });
   it('round trips optional original sources without flattening legacy objects',()=>{
     const original=file();const combined={...original,document:{...original.document,sources:[{w:200,h:100,ref:`data:image/png;base64,${png}`,transform:[1,0,0,1,300,0] as const}]}};
     expect(parse(serialize(combined))).toEqual(combined);

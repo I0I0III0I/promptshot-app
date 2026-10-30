@@ -19,7 +19,7 @@ import { arrowGeometry } from './arrowGeometry';
 import { drawText } from './textDrawing';
 import { smoothStroke, estimateTextHeight } from './strokeGeometry';
 
-import { TEXT_STYLES, IDENTITY, type Point, type PencilAnnotation, type HighlighterAnnotation, type CounterAnnotation, type TextAnnotation, type TextStyle, type ArrowStyle, type ArrowAnnotation, type LineAnnotation, type Annotation, type BoxAnnotation, type EditorDocument, type HexColor } from './model/types';
+import { TEXT_STYLES, IDENTITY, RECT_RADIUS_MAX, type Point, type PencilAnnotation, type HighlighterAnnotation, type CounterAnnotation, type TextAnnotation, type TextStyle, type ArrowStyle, type ArrowAnnotation, type LineAnnotation, type Annotation, type BoxAnnotation, type EditorDocument, type HexColor } from './model/types';
 import { AVAILABLE, TOOLS, annotationIcon, annotationName, toolByKey, type ToolId } from './tools';
 import { decompose, fitZoom, nextZoom, rectFrom } from './view';
 import './editor.css';
@@ -78,6 +78,7 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
   const [selected, setSelected] = useState<string | null>(null);
   const [chosenColor, setChosenColor] = useState<HexColor | null>(null);
   const [thickness, setThickness] = useState(4);
+  const [rectRadius, setRectRadius] = useState(0);
   const [highlighterThickness, setHighlighterThickness] = useState<number | null>(null);
   const [zoom, setZoom] = useState<number | null>(null);
   const [resizeW, setResizeW] = useState('');
@@ -371,7 +372,7 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
     if (tool === 'pixelate') return { id: 'draft', type: 'pixelate', transform: IDENTITY, color, thickness: 4, opacity: 1, blockSize: 16, seed: seq, ...r };
     if (tool === 'text') return { id: 'draft', type: 'text', transform: IDENTITY, color, thickness: 4, opacity: 1,
       ...r, text: 'Texte', style: textStyle, fontSize: 48, fontFamily: 'Geist Variable', align: 'left' };
-    return { id: 'draft', type: tool === 'rectFill' ? 'rectFill' : tool === 'ellipse' ? 'ellipse' : 'rect', transform: IDENTITY, color, thickness: tool === 'rectFill' ? 4 : thickness, opacity: 1, ...r };
+    return { id: 'draft', type: tool === 'rectFill' ? 'rectFill' : tool === 'ellipse' ? 'ellipse' : 'rect', transform: IDENTITY, color, thickness: tool === 'rectFill' ? 4 : thickness, opacity: 1, ...r, ...(tool === 'rect' && rectRadius > 0 ? { radius: rectRadius } : {}) };
   };
   const onMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (start.current) {
@@ -536,6 +537,7 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
           ctx.fillStrokeShape(shape);
         } : undefined}
         annId={isDraft ? undefined : a.id} width={a.w} height={a.h}
+        cornerRadius={a.type === 'rect' ? Math.min(a.radius ?? 0, a.w / 2, a.h / 2) : 0}
         stroke={a.color} strokeWidth={a.thickness} opacity={a.opacity}
         hitStrokeWidth={Math.max(a.thickness, 12 / z)} strokeEnabled={a.type !== 'rectFill'} fillEnabled={a.type === 'rectFill'} fill={a.color}
         draggable={!isDraft} listening={!isDraft}
@@ -629,6 +631,14 @@ export function Editor({ id, project }: { id: number; project?: ProjectAssignmen
                 if (doc && sel && (sel.thickness !== value || (sel.type === 'highlighter' && sel.autoSize)))
                   commit(updateAnnotation(doc, sel.id, sel.type === 'highlighter' ? { ...sel, thickness: value, autoSize: false } : { ...sel, thickness: value }));
               }} /> : <p className="t-sm t-3">Épaisseur non applicable à cet outil.</p>}
+            {styledType === 'rect' && <Slider label="Rayon" min={0} max={RECT_RADIUS_MAX} step={1}
+              value={sel?.type === 'rect' ? sel.radius ?? 0 : rectRadius} format={v => `${v} px`}
+              onChange={value => {
+                if (!Number.isInteger(value) || value < 0 || value > RECT_RADIUS_MAX) return;
+                setRectRadius(value);
+                if (doc && sel?.type === 'rect' && (sel.radius ?? 0) !== value)
+                  commit(updateAnnotation(doc, sel.id, { ...sel, radius: value }));
+              }} />}
             {styledType === 'highlighter' && <Button size="sm" variant="ghost" aria-label="Taille automatique"
               onClick={() => {
                 setHighlighterThickness(null);

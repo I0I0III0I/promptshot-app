@@ -77,7 +77,10 @@ export function renderComposite(
               case 'rect':
               case 'rectFill':
                 ctx.beginPath();
-                ctx.rect(annotation.x, annotation.y, annotation.w, annotation.h);
+                if (annotation.type === 'rect' && (annotation.radius ?? 0) > 0)
+                  ctx.roundRect(annotation.x, annotation.y, annotation.w, annotation.h,
+                    Math.min(annotation.radius!, annotation.w / 2, annotation.h / 2));
+                else ctx.rect(annotation.x, annotation.y, annotation.w, annotation.h);
                 if (annotation.type === 'rectFill') ctx.fill();
                 else ctx.stroke();
                 break;

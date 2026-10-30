@@ -52,7 +52,7 @@ it('révèle chaque outil focalisé dans la barre défilante, même partiellemen
     }
   } finally { await act(async()=>root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); }
 });
-it('règle l’épaisseur sélectionnée, son historique et les prochains tracés', async () => {
+it('règle épaisseur et rayon du rectangle, historique et prochains tracés avec contrôles DS', async () => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement('div'); document.body.append(host); const root=createRoot(host);
   vi.stubGlobal('ResizeObserver', class { constructor(private cb: () => void) {} observe(){this.cb();} disconnect(){} });
@@ -72,6 +72,31 @@ it('règle l’épaisseur sélectionnée, son historique et les prochains tracé
   try {
     await act(async()=>root.render(<Editor id={1}/>));
     await draw(); expect(report().annotations[0].thickness).toBe(4);
+    const setRadius=async(value:string)=>{
+      const input=host.querySelector<HTMLInputElement>('input[aria-label="Rayon"]');
+      expect(input, 'contrôle Rayon DS du rectangle contour').not.toBeNull();
+      expect(input!.type).toBe('range');
+      await act(async()=>{
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value);
+        input!.dispatchEvent(new Event('input',{bubbles:true}));
+        input!.dispatchEvent(new Event('change',{bubbles:true}));
+      });
+    };
+    await setRadius('4');expect(report().annotations[0].radius).toBe(4);
+    await setRadius('4');
+    await click('Annuler (Ctrl+Z)');expect(report().annotations[0].radius ?? 0).toBe(0);
+    await click('Rétablir (Ctrl+Y)');expect(report().annotations[0].radius).toBe(4);
+    const styled=report().annotations[0];
+    expect(boundary.rects.filter(props=>props.annId===styled.id).at(-1)!.cornerRadius).toBe(4);
+    await click('Rectangle (R)');await draw();expect(report().annotations.at(-1).radius).toBe(4);
+    await setRadius('999');expect(report().annotations.at(-1).radius).toBe(20);
+    await setRadius('-1');expect(report().annotations.at(-1).radius).toBe(0);
+    // Return to the original single-object history scenario below.
+    await click('Annuler (Ctrl+Z)');await click('Annuler (Ctrl+Z)');await click('Annuler (Ctrl+Z)');
+    await click('Rectangle (R)');
+    const firstLayer=host.querySelector<HTMLButtonElement>('.ed-layer')!;
+    await act(async()=>firstLayer.click());
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Rayon"]')!.value).toBe('4');
     const setWidth=async(value:string)=>{
       const input=host.querySelector<HTMLInputElement>('input[aria-label="Épaisseur"]');
       expect(input).not.toBeNull();
@@ -116,6 +141,7 @@ it('règle l’épaisseur sélectionnée, son historique et les prochains tracé
     await draw();expect(report().annotations.at(-1).autoSize).toBe(true);
     for(const label of ['Rectangle plein (F)','Texte (T)','Compteur (N)','Flou (B)','Pixeliser (X)','Spotlight (S)','Recadrer (C)']) {
       await click(label);expect(host.querySelector('input[aria-label="Épaisseur"]'),label).toBeNull();
+      expect(host.querySelector('input[aria-label="Rayon"]'),label).toBeNull();
     }
     for(const [label,type] of [['Rectangle (R)','rect'],['Ellipse (E)','ellipse'],['Ligne (L)','line'],['Flèche (A)','arrow'],['Crayon (P)','pencil']]) {
       await click(label);await setWidth('8');await draw();
@@ -126,6 +152,8 @@ it('règle l’épaisseur sélectionnée, son historique et les prochains tracé
     expect(filled.type).toBe('rectFill');
     const filledPreview=boundary.rects.filter(props=>props.annId===filled.id).at(-1)!;
     expect(filledPreview.fillEnabled).toBe(true);
+    expect(filledPreview.cornerRadius).toBe(0);
+    expect(filled.radius).toBeUndefined();
     expect(filledPreview.strokeEnabled,'un rectangle plein ne doit pas ajouter de contour absent de l’export').toBe(false);
     await escape();await click('Rectangle (R)');await draw();
     const outline=report().annotations.at(-1);
