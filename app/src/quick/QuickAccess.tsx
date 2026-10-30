@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { Badge, GooeyButton, IconButton, Icon } from '../ds/components';
+import { Badge, GooeyButton, IconButton, Icon, ToastProvider, useToast } from '../ds/components';
 import { getSettings } from '../settings/api';
 import { migrateSettings, type Settings } from '../settings/model';
 import { CARD_WIDTH, formatAgo, formatBytes, formatMeta, thumbHeight, type CardSize } from './format';
@@ -59,7 +59,9 @@ export function QuickAccess() {
   return (
     <div ref={stack} className="qa-stack" style={{ width: CARD_WIDTH[size] }}>
       {items.map((it, i) => (
-        <Card key={it.id} item={it} size={size} newest={i === items.length - 1} autoClose={settings.quickAccessSeconds} />
+        <div key={it.id} className="qa-entry"><ToastProvider>
+          <Card item={it} size={size} newest={i === items.length - 1} autoClose={settings.quickAccessSeconds} />
+        </ToastProvider></div>
       ))}
     </div>
   );
@@ -68,49 +70,90 @@ export function QuickAccess() {
 function Card({ item, size, newest, autoClose }: { item: Item; size: CardSize; newest: boolean; autoClose: number }) {
   const [hover, setHover] = useState(false);
   const [info, setInfo] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [left, setLeft] = useState(autoClose);
+  const remaining = useRef(autoClose);
   const [now, setNow] = useState(Date.now());
   const down = useRef<{ x: number; y: number } | null>(null);
   const k = `c${item.id}`;
-
-  // Fermeture automatique (0 = jamais), suspendue pendant le survol ; recommence après chaque action.
-  useEffect(() => {
-    if (autoClose <= 0 || hover || info) return;
-    const iv = window.setInterval(() => {
-      setLeft((l) => {
-        if (l <= 0.1) { window.clearInterval(iv); api.close(item.id); return 0; }
-        return l - 0.1;
+  const toast = useToast();
+  const toastId = useRef<number>();
+  const inFlight = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const thumb = useRef<HTMLDivElement>(null);
+  type Action = 'copy' | 'save' | 'annotate' | 'close' | 'drag';
+  const run = useCallback(async (action: Action) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setFailed(false);
+    if (toastId.current !== undefined) toast.dismiss(toastId.current);
+    try {
+      await api[action](item.id);
+      remaining.current = autoClose;
+      setLeft(autoClose);
+      // Les badges restent exclusivement pilotés par quick-changed (état natif observé).
+    } catch (error) {
+      setFailed(true);
+      const labels: Record<Action, string> = {
+        copy: 'Échec de la copie', save: 'Échec de l’enregistrement', annotate: 'Ouverture de l’éditeur impossible',
+        close: 'Fermeture impossible', drag: 'Glisser-déposer impossible',
+      };
+      toastId.current = toast.show(`${labels[action]} : ${String(error instanceof Error ? error.message : error)}`, {
+        tone: 'danger', duration: 0,
+        action: { label: 'Réessayer', onClick: () => {
+          if (action === 'drag') {
+            // DoDragDrop exige un geste avec le bouton encore enfoncé, pas un clic terminé.
+            toastId.current = toast.show('Glissez à nouveau la capture.', { tone: 'warn', duration: 0 });
+            thumb.current?.focus();
+          } else void run(action);
+        } },
       });
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }, [autoClose, item.id, toast]);
+
+  // Suspendue pendant toute interaction, action ou erreur ; jamais d'effet dans un updater React.
+  useEffect(() => {
+    if (autoClose <= 0 || hover || info || focused || busy || failed) return;
+    const iv = window.setInterval(() => {
+      remaining.current = Math.max(0, remaining.current - 0.1);
+      setLeft(remaining.current);
+      if (remaining.current < 0.001) { window.clearInterval(iv); void run('close'); }
     }, 100);
     return () => window.clearInterval(iv);
-  }, [autoClose, hover, info, item.id]);
-  useEffect(() => { setLeft(autoClose); }, [autoClose, item.copied, item.saved]);
+  }, [autoClose, hover, info, focused, busy, failed, item.id, run]);
+  useEffect(() => { remaining.current = autoClose; setLeft(autoClose); }, [autoClose, item.copied, item.saved]);
   useEffect(() => { const iv = window.setInterval(() => setNow(Date.now()), 15_000); return () => window.clearInterval(iv); }, []);
 
   // Glisser-déposer : au-delà de 4 px de déplacement, Windows prend la main (DoDragDrop).
   const onDown = (e: RPointerEvent) => { if (e.button === 0) down.current = { x: e.clientX, y: e.clientY }; };
   const onMove = (e: RPointerEvent) => {
     const d = down.current;
-    if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) { down.current = null; api.drag(item.id); }
+    if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) { down.current = null; void run('drag'); }
   };
   const onUp = () => { down.current = null; };
 
-  const status = item.copied ? <Badge tone="accent">Copié</Badge> : item.saved ? <Badge tone="accent">Enregistré</Badge> : null;
+  const status = busy ? <Badge>En cours…</Badge> : item.copied ? <Badge tone="accent">Copié</Badge> : item.saved ? <Badge tone="accent">Enregistré</Badge> : null;
   return (
-    <div className="qa-card" data-testid="qa-card" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-      <div className="qa-thumb" data-qa={`${k}.thumb`} style={{ height: thumbHeight(size) }}
+    <div className="qa-card" data-testid="qa-card" aria-busy={busy || undefined} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+      onFocus={() => setFocused(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false); }}>
+      <div ref={thumb} tabIndex={-1} className="qa-thumb" data-qa={`${k}.thumb`} style={{ height: thumbHeight(size) }}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}>
         <img src={`http://quick.localhost/${item.id}`} alt={`Capture ${item.w} × ${item.h}`} draggable={false} />
         <div className="qa-hover" onPointerDown={(e) => e.target === e.currentTarget && onDown(e)}>
           <div className="qa-scrim" />
-          <span className="qa-tl" data-qa={`${k}.close`}><IconButton icon="close" label="Fermer" size="sm" onClick={() => api.close(item.id)} /></span>
+          <span className="qa-tl" data-qa={`${k}.close`}><IconButton icon="close" label="Fermer" size="sm" disabled={busy} onClick={() => void run('close')} /></span>
           <span className="qa-tr">
-            <span data-qa={`${k}.annotate`}><IconButton icon="annotate" label="Annoter" size="sm" onClick={() => api.annotate(item.id)} /></span>
+            <span data-qa={`${k}.annotate`}><IconButton icon="annotate" label="Annoter" size="sm" disabled={busy} onClick={() => void run('annotate')} /></span>
             <span data-qa={`${k}.info`}><IconButton icon="info" label="Infos" size="sm" active={info} onClick={() => setInfo((v) => !v)} /></span>
           </span>
           <span className="qa-bl" data-qa={`${k}.copy`}>
-            <GooeyButton label="Copier" icon="copy" onClick={() => api.copy(item.id)}
-              secondaryIcon="save" secondaryLabel="Enregistrer" onSecondary={() => api.save(item.id)} />
+            <GooeyButton label="Copier" icon="copy" onClick={() => void run('copy')}
+              secondaryIcon="save" secondaryLabel="Enregistrer" onSecondary={() => void run('save')} />
           </span>
         </div>
       </div>
@@ -127,7 +170,7 @@ function Card({ item, size, newest, autoClose }: { item: Item; size: CardSize; n
           <span className="t-trunc" title={item.saved ?? undefined}>{item.saved ?? 'Non enregistrée'}</span>
         </div>
       )}
-      {newest && autoClose > 0 && !hover && !info && (
+      {newest && autoClose > 0 && !hover && !info && !focused && !busy && !failed && (
         <div className="qa-progress" style={{ width: `${(left / autoClose) * 100}%` }} title={`Fermeture automatique dans ${Math.ceil(left)} s`} />
       )}
     </div>

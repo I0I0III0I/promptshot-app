@@ -14,3 +14,8 @@
 .qa-meta .t-mono { font-size: var(--ps-fs-cap); flex: 1; }
 .qa-info { padding: 0 var(--ps-s-3) var(--ps-s-2); display: flex; flex-direction: column; gap: var(--ps-s-1); }
 .qa-progress { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--sel); }
+/* Le toast DS participe à la mesure native de la pile, hors du masque de survol. */
+.qa-entry > .ps-toast-viewport { position: static; transform: none; align-items: stretch; }
+.qa-entry .ps-toast { height: auto; min-height: var(--ps-s-10); white-space: normal; padding: var(--ps-s-2); }
+.qa-entry .ps-toast > span:nth-child(2) { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.qa-entry .ps-toast > button { flex: none; }
