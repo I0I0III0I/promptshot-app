@@ -28,7 +28,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             "screen" => crate::capture::trigger(app, crate::capture::Mode::Screen, 200),
             "timer" => crate::capture::trigger(app, crate::capture::Mode::Timer, 200),
             "restore" => crate::quick::restore(app),
-            "quit" => app.exit(0),
+            "quit" => crate::editor::request_quit(app),
             _ => {}
         })
         .build(app)?;

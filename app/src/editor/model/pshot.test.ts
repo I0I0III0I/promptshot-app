@@ -16,6 +16,17 @@ describe('pshot v1', () => {
       expect(()=>serialize({...combined,document:{...combined.document,sources:[{...combined.document.sources[0],ref}]}})).toThrow();
     }
   });
+  it('bounds embedded sources and total decoded pixels before decode',()=>{
+    for(const [w,h,count] of [[16385,1,1],[8192,8192,3]]){
+      const f=file();
+      expect(()=>serialize({...f,document:{...f.document,sources:Array.from({length:count},()=>({w,h,ref:'data:image/jpeg;base64,/9j/',transform:[1,0,0,1,0,0] as const}))}})).toThrow(/limit|maximum/i);
+    }
+  });
+  it('bounds annotation text and total object count',()=>{
+    expect(()=>parse(mutated(f=>{f.document.annotations.find((a:any)=>a.type==='text').text='x'.repeat(1000001);}))).toThrow(/limit|maximum/i);
+    const f=file();const rect=f.document.annotations[0];
+    expect(()=>serialize({...f,document:{...f.document,annotations:Array.from({length:10001},(_,i)=>({...rect,id:`r${i}`}))}})).toThrow(/limit|maximum/i);
+  });
   it('round trips every type and preset, unicode, transforms, crop and exact source bytes', () => {
     const original = file();
     expect(parse(serialize(original))).toEqual(original);
@@ -54,6 +65,11 @@ describe('pshot v1', () => {
     ['text style', (f: any) => { f.document.annotations.find((a: any) => a.type === 'text').style = 'unknown'; }],
     ['empty path', (f: any) => { f.document.annotations.find((a: any) => a.type === 'pencil').points = []; }],
     ['bad point', (f: any) => { f.document.annotations.find((a: any) => a.type === 'pencil').points[0].x = null; }],
+    ['fractional blur radius', (f: any) => { f.document.annotations.find((a: any) => a.type === 'blur').radius = 1.5; }],
+    ['fractional pixel block', (f: any) => { f.document.annotations.find((a: any) => a.type === 'pixelate').blockSize = 2.5; }],
+    ['pixel block one', (f: any) => { f.document.annotations.find((a: any) => a.type === 'pixelate').blockSize = 1; }],
+    ['oversized canvas', (f: any) => { f.document.w = 16385; }],
+    ['oversized source', (f: any) => { f.image.w = f.document.image.w = 16385; }],
     ['blur mode', (f: any) => { f.document.annotations.find((a: any) => a.type === 'blur').mode = 'unknown'; }],
     ['pixel seed', (f: any) => { f.document.annotations.find((a: any) => a.type === 'pixelate').seed = 0.1; }],
   ])('strictly rejects %s', (_, change) => { expect(() => parse(mutated(change))).toThrow(); });

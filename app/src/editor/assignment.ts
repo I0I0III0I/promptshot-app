@@ -1,13 +1,13 @@
 /** Abonnement d'affectation de la capture : logique extraite d'EditorWindow. */
-export function receiveAssignment(
-  subscribe: (receive: (id: number) => void) => Promise<() => void>,
-  pending: () => Promise<number | null>,
-  receive: (id: number) => void,
+export function receiveAssignment<T = number>(
+  subscribe: (receive: (id: T) => void) => Promise<() => void>,
+  pending: () => Promise<T | null>,
+  receive: (id: T) => void,
   onError: (error: unknown) => void,
 ): () => void {
   let disposed = false;
   let stop: (() => void) | undefined;
-  const deliver = (id: number) => { if (!disposed) receive(id); };
+  const deliver = (id: T) => { if (!disposed) receive(id); };
   void (async () => {
     try {
       const registered = await subscribe(deliver);

@@ -31,11 +31,21 @@ pub struct EditorState {
 
 const EDITOR_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
 
+/// Conservative quit policy: never bypass the per-editor save/cancel guard.
+pub fn request_quit(app:&AppHandle){
+    let pool=app.state::<EditorState>().pool.lock().unwrap().clone();
+    let open=app.webview_windows().keys().any(|l|l.starts_with("editor-")&&Some(l)!=pool.as_ref());
+    if !open{app.exit(0);return;}
+    std::thread::spawn(||{
+        rfd::MessageDialog::new().set_title("Projets ouverts").set_description("Fermez les éditeurs en enregistrant ou en abandonnant leurs modifications, puis choisissez à nouveau Quitter PromptShot.").show();
+    });
+}
+
 fn editor_data_dir(app: &AppHandle) -> std::path::PathBuf {
     app.path().app_local_data_dir().unwrap_or_else(|_| std::env::temp_dir()).join("EditorWebView")
 }
 
-fn create(app: &AppHandle) -> Result<String, String> {
+pub(crate) fn create(app: &AppHandle) -> Result<String, String> {
     let st = app.state::<EditorState>();
     let l = { let mut s = st.seq.lock().unwrap(); *s += 1; format!("editor-{}", *s) };
     WebviewWindowBuilder::new(app, &l, WebviewUrl::App("index.html?w=editor".into()))
@@ -105,15 +115,21 @@ pub fn open(app: &AppHandle, id: u64) -> Result<(), String> {
 }
 
 /// Au chargement de la page : capture déjà attribuée à cette fenêtre (aucune si elle est en réserve).
+pub(crate) fn prepare_project(app: &AppHandle, label: &str) {
+    let now=Instant::now();
+    app.state::<EditorState>().opening.lock().unwrap().insert(label.into(),Opening{started:now,request_started:now,snapshot_ms:0.0,capture_id:0,pooled:false});
+}
 #[tauri::command]
-pub fn editor_pending(app: AppHandle, window: tauri::WebviewWindow) -> Option<u64> {
+pub fn editor_pending(app: AppHandle, window: tauri::WebviewWindow) -> Option<serde_json::Value> {
+    if let Some(project)=crate::project::pending(&app,window.label()){return Some(project);}
     let st = app.state::<EditorState>();
     let r = st.by_id.lock().unwrap().iter().find(|(_, l)| *l == window.label()).map(|(id, _)| *id);
-    r
+    r.map(|id|json!(id))
 }
 
 /// Fenêtre fermée : on oublie son attribution.
 pub fn forget(app: &AppHandle, label: &str) {
+    crate::project::forget(app,label);
     let st = app.state::<EditorState>();
     let mut owners = st.by_id.lock().unwrap();
     owners.retain(|_, l| l != label);

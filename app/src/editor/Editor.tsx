@@ -13,6 +13,7 @@ import { Palette } from './Palette';
 import { renderComposite } from './compositeDrawing';
 import { canRedo, canUndo, createHistory, push, redo, undo, type History } from './model/history';
 import { receiveAssignment } from './assignment';
+import { parse, serialize, type PshotFile } from './model/pshot';
 import { arrowGeometry } from './arrowGeometry';
 import { drawText } from './textDrawing';
 import { smoothStroke, estimateTextHeight } from './strokeGeometry';
@@ -48,24 +49,27 @@ const newId = () => `a${Date.now().toString(36)}${(seq++).toString(36)}`;
 const startupMarks: Record<string,number> = { module_loaded: performance.now() };
 
 /** Fenêtre d'éditeur : préparée à l'avance, elle attend la capture à afficher. */
+type ProjectAssignment = { json: string; path: string };
+type Assignment = number | ProjectAssignment;
 export function EditorWindow() {
-  const [id, setId] = useState<number | null>(null);
+  const [id, setId] = useState<Assignment | null>(null);
+  const [error,setError]=useState('');
   useEffect(() => {
     return receiveAssignment(
-      (receive) => listen<number>('editor-load', (e) => receive(e.payload)).then(unlisten=>{
+      (receive) => listen<Assignment>('editor-load', (e) => receive(e.payload)).then(unlisten=>{
         startupMarks.listener_ready=performance.now();return unlisten;
       }),
-      () => { startupMarks.pending_begin=performance.now();return invoke<number | null>('editor_pending').then(id=>{
+      () => { startupMarks.pending_begin=performance.now();return invoke<Assignment | null>('editor_pending').then(id=>{
         startupMarks.pending_done=performance.now();return id;
       }); },
       (id) => { startupMarks.assignment_received=performance.now();setId((cur) => cur ?? id); },
-      (error) => console.error('Affectation éditeur impossible', error),
+      (error) => {setError(String(error));void invoke('editor_ready');},
     );
   }, []);
-  return id ? <Editor id={id} /> : null;
+  return id !== null ? <Editor id={typeof id==='number'?id:0} project={typeof id==='number'?undefined:id} /> : error ? <p role="alert">{error}</p> : null;
 }
 
-export function Editor({ id }: { id: number }) {
+export function Editor({ id, project }: { id: number; project?: ProjectAssignment }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [img, setImg] = useState<HTMLCanvasElement | null>(null);
   const [hist, dispatch] = useReducer(reducer, null);
@@ -95,6 +99,10 @@ export function Editor({ id }: { id: number }) {
   const doc = hist?.present ?? null;
   const latestDoc=useRef(doc);latestDoc.current=doc;
   const sourceCanvases=useRef(new Map<string,HTMLCanvasElement>());
+  const original=useRef<PshotFile['image'] | null>(null);
+  const savedDoc=useRef<EditorDocument | null>(null);
+  const saving=useRef(false);
+  const [projectStatus,setProjectStatus]=useState('');
   const importing=useRef(false);
   const [imageError,setImageError]=useState('');
   const [importBusy,setImportBusy]=useState(false);
@@ -118,6 +126,30 @@ export function Editor({ id }: { id: number }) {
 
   // Chargement : infos + image d'origine (PNG plein format).
   useEffect(() => {
+    let disposed=false;
+    if(project){
+      void (async()=>{
+        try{
+          // Native IO checks encoded dimensions before any raster decode.
+          const file=parse(project.json);
+          const decode=async(ref:string,w:number,h:number)=>{
+            const im=new Image();im.src=ref;await im.decode();
+            if(im.naturalWidth!==w||im.naturalHeight!==h)throw new Error('Dimensions source incohérentes');
+            const c=document.createElement('canvas');c.width=w;c.height=h;
+            const ctx=c.getContext('2d');if(!ctx)throw new Error('Canevas indisponible');ctx.drawImage(im,0,0);return c;
+          };
+          const image=await decode(`data:image/png;base64,${file.image.png}`,file.image.w,file.image.h);
+          const sources=new Map<string,HTMLCanvasElement>();
+          for(const s of file.document.sources??[])sources.set(s.ref,await decode(s.ref,s.w,s.h));
+          if(disposed)return;
+          await invoke('project_accept');
+          if(disposed)return;
+          original.current=file.image;savedDoc.current=file.document;sourceCanvases.current=sources;
+          setImg(image);dispatch({type:'init',doc:file.document});setProjectStatus(`Projet ouvert : ${project.path}`);
+        }catch(e){if(!disposed){setImageError(String(e));void invoke('project_reject');void invoke('editor_ready');}}
+      })();
+      return ()=>{disposed=true;};
+    }
     // Infos et image demandées en parallèle ; l'image est décodée avant d'être montrée.
     const im = new window.Image();
     im.crossOrigin = 'anonymous';
@@ -129,7 +161,7 @@ export function Editor({ id }: { id: number }) {
     marks.current.info_request=performance.now();
     const infoPromise=invoke<Info | null>('quick_info', { id }).then(i=>{marks.current.info_received=performance.now();return i;});
     Promise.all([infoPromise, decoded]).then(([i]) => {
-      if (!i) return;
+      if (!i || disposed) return;
       marks.current.info = performance.now();
       setInfo(i);
       // Même source Canvas pour l'affichage et les effets : évite le changement
@@ -139,8 +171,9 @@ export function Editor({ id }: { id: number }) {
       source.getContext('2d')!.drawImage(im,0,0);marks.current.source_canvas_done=performance.now();setImg(source);
 
       dispatch({ type: 'init', doc: createDocument({ w: i.w, h: i.h, ref: `capture:${i.id}` }) });
-    });
-  }, [id]);
+    }).catch(e=>{if(!disposed)setImageError(String(e));});
+    return ()=>{disposed=true;};
+  }, [id,project]);
 
   // Taille de la zone de canevas.
   useLayoutEffect(() => {
@@ -178,6 +211,44 @@ export function Editor({ id }: { id: number }) {
   }, [selected, doc]);
 
   const commit = useCallback((d: EditorDocument) => dispatch({ type: 'commit', doc: d }), []);
+  const saveProject=async(saveAs=false):Promise<boolean>=>{
+    if(saving.current||!latestDoc.current)return false;
+    saving.current=true;setImageError('');setProjectStatus('Enregistrement…');
+    try{
+      if(!original.current){
+        // Immutable native snapshot bytes, never Canvas.toDataURL/composite.
+        const png=await invoke<string>('project_original');
+        const d=latestDoc.current!;original.current={w:d.image.w,h:d.image.h,png};
+      }
+      const d=latestDoc.current!;
+      const json=serialize({format:'pshot',version:1,image:original.current,document:d});
+      const path=await invoke<string|null>('project_save',{json,saveAs});
+      if(!path){setProjectStatus('Enregistrement annulé');return false;}
+      savedDoc.current=d;setProjectStatus(`Projet enregistré : ${path}`);return true;
+    }catch(e){setImageError(String(e));setProjectStatus('Échec de l’enregistrement');return false;}
+    finally{saving.current=false;}
+  };
+  const openProject=async()=>{try{setImageError('');const opened=await invoke<boolean>('project_open');if(!opened)setProjectStatus('Ouverture annulée');}catch(e){setImageError(String(e));}};
+  const closing=useRef(false),allowClose=useRef(false);
+  const requestClose=async()=>{
+    if(closing.current)return;closing.current=true;
+    try{
+      if(importing.current||saving.current){setImageError('Attendez la fin de l’opération en cours');return;}
+      if(latestDoc.current&&latestDoc.current!==savedDoc.current){
+        const choice=await invoke<string>('project_confirm_close');
+        if(choice==='cancel'||!choice)return;
+        if(choice==='save'&&(!await saveProject()||latestDoc.current!==savedDoc.current))return;
+      }
+      allowClose.current=true;await win.close();
+    }catch(e){allowClose.current=false;setImageError(String(e));}
+    finally{closing.current=false;}
+  };
+  const closeHandler=useRef(requestClose);closeHandler.current=requestClose;
+  useEffect(()=>{
+    let disposed=false;let stop:(()=>void)|undefined;
+    void win.onCloseRequested?.(e=>{if(!allowClose.current){e.preventDefault();void closeHandler.current();}}).then(s=>{if(disposed)s();else stop=s;});
+    return ()=>{disposed=true;stop?.();};
+  },[]);
   const dropImages=async(files:File[])=>{
     if(importing.current||!latestDoc.current)return;
     importing.current=true;setImportBusy(true);setImageError('');
@@ -197,6 +268,8 @@ export function Editor({ id }: { id: number }) {
   // Clavier : outils (lettres du design), annuler/rétablir, suppression, Échap.
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
+      if(e.ctrlKey&&e.key.toLowerCase()==='s'){e.preventDefault();void saveProject(e.altKey);return;}
+      if(e.ctrlKey&&e.key.toLowerCase()==='o'){e.preventDefault();void openProject();return;}
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
       const k = e.key.toLowerCase();
       if (e.ctrlKey && k === 'z' && !e.shiftKey) { e.preventDefault(); dispatch({ type: 'undo' }); return; }
@@ -348,7 +421,7 @@ export function Editor({ id }: { id: number }) {
       sources: doc.sources?.map(({w,h,transform})=>({w,h,transform})),
       paletteColor: doc.annotations.find(a => a.id === selected)?.color ?? color,
       resizeAnchor: tr.current?.findOne('.bottom-right')?.getAbsolutePosition() ?? null,
-      controls: Array.from(document.querySelectorAll('[role="radio"], aside input, aside button')).map((el) => {
+      controls: Array.from(document.querySelectorAll('[role="radio"], aside input, aside button, header button')).map((el) => {
         const r = el.getBoundingClientRect();
         return { label: el.getAttribute('aria-label') ?? el.textContent, rect: [r.x, r.y, r.width, r.height] };
       }), canUndo: hist ? canUndo(hist) : false, canRedo: hist ? canRedo(hist) : false,
@@ -447,8 +520,9 @@ export function Editor({ id }: { id: number }) {
   return (
     <div className="ed-root" ref={root}>
       <TitleBar title={title} icon="image"
-        meta={<span className="t-sm t-3">{doc ? `${doc.annotations.length} annotation${doc.annotations.length > 1 ? 's' : ''}` : ''}</span>}
-        onMinimize={() => win.minimize()} onMaximize={() => win.toggleMaximize()} onClose={() => win.close()} />
+        actions={<><IconButton icon="folder" label="Ouvrir un projet (Ctrl+O)" onClick={()=>void openProject()} /><IconButton icon="save" label="Enregistrer le projet (Ctrl+S)" disabled={!doc} onClick={()=>void saveProject()} /><IconButton icon="file" label="Enregistrer le projet sous (Ctrl+Alt+S)" disabled={!doc} onClick={()=>void saveProject(true)} /></>}
+        meta={<span className="t-sm t-3">{doc ? `${doc.annotations.length} annotation${doc.annotations.length > 1 ? 's' : ''}${doc!==savedDoc.current?' · modifié':''}` : ''}</span>}
+        onMinimize={() => win.minimize()} onMaximize={() => win.toggleMaximize()} onClose={() => void requestClose()} />
       <div className="ed-body">
         <main className="ed-main" ref={main} onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect='copy';}}
           onDrop={e=>{e.preventDefault();void dropImages(Array.from(e.dataTransfer.files));}}>
@@ -502,6 +576,7 @@ export function Editor({ id }: { id: number }) {
         </main>
         <aside className="ps-panel ed-panel">
           <PanelSection title="Image">
+            {projectStatus&&<p role="status" className="t-sm t-3">{projectStatus}</p>}
             <p className="t-sm t-3">{importBusy?'Import en cours…':'Déposez des images ici pour les ajouter à droite (PNG, JPEG, WebP). Le recadrage sera retiré ; Annuler le restaure.'}</p>
             {imageError&&<p role="alert" className="t-sm t-3">{imageError}</p>}
             <IconButton icon="rotate" label="Rotation 90°" disabled={!doc} onClick={()=>doc&&commit(rotate(doc))} />

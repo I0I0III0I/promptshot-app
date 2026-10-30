@@ -1,0 +1,520 @@
+//! Editable projects: bounded IO, atomic replacement and launch routing.
+use std::path::{Path, PathBuf};
+const MAX_BYTES: u64 = 96 * 1024 * 1024;
+fn validate_json(json: &str) -> Result<(), String> {
+    use base64::Engine;
+    if json.len() as u64 > MAX_BYTES {
+        return Err("Projet limité à 96 Mo".into());
+    }
+    let f: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    if f["format"] != "pshot" || f["version"] != 1 {
+        return Err(format!(
+            "Format/version .pshot non pris en charge : {}",
+            f["version"]
+        ));
+    }
+    fn dims(w: u64, h: u64) -> Result<(), String> {
+        if w == 0 || h == 0 || w > 16384 || h > 16384 || w * h > 67108864 {
+            Err("Dimensions limitées à 16384 px / 64 Mpx".into())
+        } else {
+            Ok(())
+        }
+    }
+    dims(
+        f["document"]["w"].as_u64().unwrap_or(0),
+        f["document"]["h"].as_u64().unwrap_or(0),
+    )?;
+    let mut pixels = 0u64;
+    let mut raster =
+        |encoded: &str, w: u64, h: u64, format: image::ImageFormat| -> Result<(), String> {
+            dims(w, h)?;
+            pixels += w * h;
+            if pixels > 134217728 {
+                return Err("Sources limitées à 128 Mpx au total".into());
+            }
+            let bytes = base64::prelude::BASE64_STANDARD
+                .decode(encoded)
+                .map_err(|e| e.to_string())?;
+            // Animated containers multiply decoder memory beyond the pixel budget.
+            let mut offset = if format == image::ImageFormat::Png {
+                8
+            } else if format == image::ImageFormat::WebP {
+                12
+            } else {
+                bytes.len()
+            };
+            while offset + 8 <= bytes.len() {
+                let (kind, length, overhead) = if format == image::ImageFormat::Png {
+                    (
+                        &bytes[offset + 4..offset + 8],
+                        u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize,
+                        12,
+                    )
+                } else {
+                    (
+                        &bytes[offset..offset + 4],
+                        u32::from_le_bytes(bytes[offset + 4..offset + 8].try_into().unwrap())
+                            as usize,
+                        8,
+                    )
+                };
+                if kind == b"acTL" || kind == b"ANIM" || kind == b"ANMF" {
+                    return Err("Sources animées non prises en charge".into());
+                }
+                let padded = length
+                    + if format == image::ImageFormat::WebP {
+                        length % 2
+                    } else {
+                        0
+                    };
+                offset = offset
+                    .checked_add(overhead + padded)
+                    .ok_or("Raster invalide")?;
+            }
+            use image::{metadata::Orientation, ImageDecoder};
+            let reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
+            let mut decoder = reader.into_decoder().map_err(|e| e.to_string())?;
+            let mut actual = decoder.dimensions();
+            if matches!(
+                decoder.orientation().map_err(|e| e.to_string())?,
+                Orientation::Rotate90
+                    | Orientation::Rotate270
+                    | Orientation::Rotate90FlipH
+                    | Orientation::Rotate270FlipH
+            ) {
+                actual = (actual.1, actual.0);
+            }
+            if actual != (w as u32, h as u32) {
+                return Err("Dimensions source incohérentes".into());
+            }
+            Ok(())
+        };
+    raster(
+        f["image"]["png"].as_str().ok_or("PNG absent")?,
+        f["image"]["w"].as_u64().unwrap_or(0),
+        f["image"]["h"].as_u64().unwrap_or(0),
+        image::ImageFormat::Png,
+    )?;
+    if let Some(sources) = f["document"]["sources"].as_array() {
+        if sources.len() > 256 {
+            return Err("256 sources maximum".into());
+        }
+        for s in sources {
+            let r = s["ref"].as_str().ok_or("Source absente")?;
+            let (mime, data) = r
+                .split_once(";base64,")
+                .ok_or("Source embarquée attendue")?;
+            let format = match mime {
+                "data:image/png" => image::ImageFormat::Png,
+                "data:image/jpeg" => image::ImageFormat::Jpeg,
+                "data:image/webp" => image::ImageFormat::WebP,
+                _ => return Err("Raster local attendu".into()),
+            };
+            raster(
+                data,
+                s["w"].as_u64().unwrap_or(0),
+                s["h"].as_u64().unwrap_or(0),
+                format,
+            )?;
+        }
+    }
+    Ok(())
+}
+fn read_project(path: &Path) -> Result<String, String> {
+    use std::io::Read;
+    let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    if f.metadata().map_err(|e| e.to_string())?.len() > MAX_BYTES {
+        return Err("Projet limité à 96 Mo".into());
+    }
+    let mut bytes = Vec::new();
+    f.take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err("Projet limité à 96 Mo".into());
+    }
+    let json = String::from_utf8(bytes).map_err(|e| e.to_string())?;
+    validate_json(&json)?;
+    Ok(json)
+}
+fn atomic_write(path: &Path, json: &str) -> Result<(), String> {
+    use std::io::Write;
+    validate_json(json)?;
+    // Never replace an unsupported/corrupt target, even through Save As.
+    if path.exists() {
+        read_project(path)?;
+    }
+    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or("Dossier absent")?)
+        .map_err(|e| e.to_string())?;
+    tmp.write_all(json.as_bytes())
+        .and_then(|_| tmp.as_file().sync_all())
+        .map_err(|e| e.to_string())?;
+    tmp.persist(path).map_err(|e| e.to_string())?;
+    Ok(())
+}
+fn launch_paths(args: &[String], cwd: &Path) -> Vec<PathBuf> {
+    args.iter()
+        .skip(1)
+        .filter_map(|arg| {
+            let s = arg
+                .strip_prefix('"')
+                .and_then(|v| v.strip_suffix('"'))
+                .unwrap_or(arg);
+            let p = PathBuf::from(s);
+            if p.extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("pshot"))
+            {
+                Some(if p.is_absolute() { p } else { cwd.join(p) })
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager};
+#[derive(Clone, serde::Serialize)]
+pub struct Assignment {
+    pub json: String,
+    pub path: String,
+}
+struct Project {
+    assignment: Assignment,
+    accepted: bool,
+}
+#[derive(Default)]
+pub struct ProjectState {
+    windows: Mutex<HashMap<String, Project>>,
+    rejected: Mutex<HashSet<PathBuf>>,
+}
+pub fn pending(app: &AppHandle, label: &str) -> Option<serde_json::Value> {
+    app.state::<ProjectState>()
+        .windows
+        .lock()
+        .unwrap()
+        .get(label)
+        .map(|p| serde_json::to_value(&p.assignment).unwrap())
+}
+pub fn forget(app: &AppHandle, label: &str) {
+    app.state::<ProjectState>()
+        .windows
+        .lock()
+        .unwrap()
+        .remove(label);
+}
+fn open_path(app: &AppHandle, path: &Path) -> Result<(), String> {
+    let json = read_project(path)?;
+    let assignment = Assignment {
+        json,
+        path: path.to_string_lossy().into_owned(),
+    };
+    let label = crate::editor::create(app)?;
+    // pending() must never expose a document before editor_ready can show it.
+    crate::editor::prepare_project(app, &label);
+    app.state::<ProjectState>().windows.lock().unwrap().insert(
+        label.clone(),
+        Project {
+            assignment: assignment.clone(),
+            accepted: false,
+        },
+    );
+    if let Err(e) = app.emit_to(&label, "editor-load", assignment) {
+        if let Some(w) = app.get_webview_window(&label) {
+            let _ = w.destroy();
+        }
+        forget(app, &label);
+        return Err(e.to_string());
+    }
+    Ok(())
+}
+/// Both Windows launch paths consume project arguments, including refused files.
+/// Never fall through to a fresh capture when opening failed.
+pub fn handle_launch(app: &AppHandle, args: &[String], cwd: &Path) -> bool {
+    let paths = launch_paths(args, cwd);
+    if paths.is_empty() {
+        return false;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for path in paths {
+            if let Err(e) = open_path(&app, &path) {
+                let _ = rfd::MessageDialog::new()
+                    .set_title("Projet PromptShot refusé")
+                    .set_description(format!("{}\n{e}", path.display()))
+                    .set_level(rfd::MessageLevel::Error)
+                    .show();
+            }
+        }
+    });
+    true
+}
+#[tauri::command]
+pub async fn project_open(app: AppHandle) -> Result<bool, String> {
+    let path = tauri::async_runtime::spawn_blocking(|| {
+        rfd::FileDialog::new()
+            .set_title("Ouvrir un projet éditable")
+            .add_filter("Projet PromptShot", &["pshot"])
+            .pick_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(path) = path else { return Ok(false) };
+    open_path(&app, &path)?;
+    Ok(true)
+}
+#[tauri::command]
+pub fn project_accept(app: AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+    let st = app.state::<ProjectState>();
+    let mut windows = st.windows.lock().unwrap();
+    windows
+        .get_mut(window.label())
+        .ok_or("Projet absent")?
+        .accepted = true;
+    Ok(())
+}
+#[tauri::command]
+pub fn project_reject(app: AppHandle, window: tauri::WebviewWindow) {
+    let st = app.state::<ProjectState>();
+    if let Some(p) = st.windows.lock().unwrap().remove(window.label()) {
+        st.rejected
+            .lock()
+            .unwrap()
+            .insert(PathBuf::from(p.assignment.path));
+    };
+}
+#[tauri::command]
+pub fn project_original(app: AppHandle, window: tauri::WebviewWindow) -> Result<String, String> {
+    use base64::Engine;
+    let bytes = app
+        .state::<crate::quick::QuickState>()
+        .editor_original(window.label())
+        .ok_or("Source originale absente")?;
+    Ok(base64::prelude::BASE64_STANDARD.encode(bytes))
+}
+#[tauri::command]
+pub async fn project_save(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    json: String,
+    save_as: bool,
+) -> Result<Option<String>, String> {
+    let label = window.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        validate_json(&json)?;
+        let st = app.state::<ProjectState>();
+        let current = st
+            .windows
+            .lock()
+            .unwrap()
+            .get(&label)
+            .filter(|p| p.accepted)
+            .map(|p| p.assignment.clone());
+        let path = if !save_as {
+            current.as_ref().map(|p| PathBuf::from(&p.path))
+        } else {
+            None
+        };
+        let path = path.or_else(|| {
+            rfd::FileDialog::new()
+                .set_title("Enregistrer le projet éditable (sources incluses)")
+                .add_filter("Projet PromptShot", &["pshot"])
+                .set_file_name("Capture.pshot")
+                .save_file()
+        });
+        let Some(path) = path else { return Ok(None) };
+        if !path
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("pshot"))
+        {
+            return Err("Choisissez un nom portant l’extension .pshot".into());
+        }
+        if st.rejected.lock().unwrap().contains(&path) {
+            return Err("Ce projet a été refusé ; choisissez un autre fichier".into());
+        }
+        if let Some(p) = current.as_ref().filter(|p| Path::new(&p.path) == path) {
+            if read_project(&path)? != p.json {
+                return Err(
+                    "Le fichier a changé sur disque ; enregistrez sous un autre nom".into(),
+                );
+            }
+        }
+        atomic_write(&path, &json)?;
+        if read_project(&path)? != json {
+            return Err("Vérification de l’écriture échouée".into());
+        }
+        let path = path.to_string_lossy().into_owned();
+        st.windows.lock().unwrap().insert(
+            label,
+            Project {
+                assignment: Assignment {
+                    json,
+                    path: path.clone(),
+                },
+                accepted: true,
+            },
+        );
+        Ok(Some(path))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub async fn project_confirm_close() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(||{
+        match rfd::MessageDialog::new().set_title("Modifications non enregistrées").set_description("Enregistrer le projet avant de fermer ?\nOui : enregistrer · Non : abandonner · Annuler : rester dans l’éditeur").set_buttons(rfd::MessageButtons::YesNoCancel).show(){
+            rfd::MessageDialogResult::Yes=>"save",rfd::MessageDialogResult::No=>"discard",_=>"cancel"
+        }.to_owned()
+    }).await.map_err(|e|e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn dir() -> PathBuf {
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target/project-tests")
+            .join(format!(
+                "{}-{:?}",
+                std::process::id(),
+                std::thread::current().id()
+            ));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+    fn fixture() -> String {
+        r#"{"format":"pshot","version":1,"image":{"w":1,"h":1,"png":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAarVyFEAAAAASUVORK5CYII="},"document":{"w":1,"h":1,"image":{"w":1,"h":1,"ref":"capture:1","transform":[1,0,0,1,0,0]},"crop":null,"annotations":[]}}"#.into()
+    }
+    #[test]
+    fn roundtrip_exact_bytes_atomic_and_future_never_overwritten() {
+        let d = dir();
+        let p = d.join("été projet.pshot");
+        let json = fixture();
+        atomic_write(&p, &json).unwrap();
+        assert_eq!(read_project(&p).unwrap(), json);
+        let future = json.replace("\"version\":1", "\"version\":2");
+        std::fs::write(&p, &future).unwrap();
+        assert!(read_project(&p).unwrap_err().contains("version"));
+        assert!(atomic_write(&p, &json).is_err());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), future);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn argv_spaces_unicode_quotes_and_relative_cwd() {
+        let cwd = Path::new("C:/isolated tests");
+        assert_eq!(
+            launch_paths(&["app.exe".into(), "\"été capture.pshot\"".into()], cwd),
+            vec![cwd.join("été capture.pshot")]
+        );
+        assert!(
+            launch_paths(&["app.exe".into(), "--capture".into(), "area".into()], cwd).is_empty()
+        );
+    }
+    #[test]
+    fn source_headers_must_match_declared_dimensions_before_decode() {
+        use base64::Engine;
+        for format in [
+            image::ImageFormat::Png,
+            image::ImageFormat::Jpeg,
+            image::ImageFormat::WebP,
+        ] {
+            let mut raw = std::io::Cursor::new(Vec::new());
+            image::DynamicImage::new_rgb8(3, 2)
+                .write_to(&mut raw, format)
+                .unwrap();
+            let mime = match format {
+                image::ImageFormat::Png => "png",
+                image::ImageFormat::Jpeg => "jpeg",
+                _ => "webp",
+            };
+            let mut f: serde_json::Value = serde_json::from_str(&fixture()).unwrap();
+            f["document"]["sources"] = serde_json::json!([{"w":1,"h":1,"ref":format!("data:image/{mime};base64,{}",base64::prelude::BASE64_STANDARD.encode(raw.into_inner())),"transform":[1,0,0,1,0,0]}]);
+            assert!(validate_json(&f.to_string())
+                .unwrap_err()
+                .contains("Dimensions"));
+            f["document"]["sources"][0]["w"] = 3.into();
+            f["document"]["sources"][0]["h"] = 2.into();
+            assert!(validate_json(&f.to_string()).is_ok());
+        }
+    }
+    #[test]
+    fn jpeg_exif_orientation_uses_browser_display_dimensions_without_reencoding() {
+        use base64::Engine;
+        let mut raw = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(3, 2)
+            .write_to(&mut raw, image::ImageFormat::Jpeg)
+            .unwrap();
+        let raw = raw.into_inner();
+        let exif = b"Exif\0\0II\x2a\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+        let mut jpeg = raw[..2].to_vec();
+        jpeg.extend([0xff, 0xe1]);
+        jpeg.extend(((exif.len() + 2) as u16).to_be_bytes());
+        jpeg.extend(exif);
+        jpeg.extend(&raw[2..]);
+        let mut f: serde_json::Value = serde_json::from_str(&fixture()).unwrap();
+        f["document"]["sources"] = serde_json::json!([{"w":2,"h":3,"ref":format!("data:image/jpeg;base64,{}",base64::prelude::BASE64_STANDARD.encode(jpeg)),"transform":[1,0,0,1,0,0]}]);
+        assert!(validate_json(&f.to_string()).is_ok());
+    }
+    #[test]
+    fn failed_write_preserves_previous_bytes_and_removes_temporary_file() {
+        let d = dir();
+        let p = d.join("existing.pshot");
+        let old = fixture();
+        atomic_write(&p, &old).unwrap();
+        assert!(atomic_write(&p, "invalid").is_err());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), old);
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn readonly_target_failure_leaves_original_and_no_temporary_files() {
+        let d = dir();
+        let p = d.join("readonly.pshot");
+        let old = fixture();
+        atomic_write(&p, &old).unwrap();
+        let mut permissions = std::fs::metadata(&p).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&p, permissions.clone()).unwrap();
+        let result = atomic_write(&p, &old.replace("capture:1", "capture:2"));
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&p, permissions).unwrap();
+        assert!(result.is_err());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), old);
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn refuses_animated_png_before_browser_decode() {
+        use base64::Engine;
+        let mut f: serde_json::Value = serde_json::from_str(&fixture()).unwrap();
+        let mut bytes = base64::prelude::BASE64_STANDARD
+            .decode(f["image"]["png"].as_str().unwrap())
+            .unwrap();
+        // Valid acTL: two frames, infinite loop, inserted after IHDR.
+        let mut out = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut out, 1, 1);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.set_animated(2, 0).unwrap();
+            let mut w = enc.write_header().unwrap();
+            w.write_image_data(&[0, 0, 0, 255]).unwrap();
+            w.write_image_data(&[255, 0, 0, 255]).unwrap();
+        }
+        bytes.clear();
+        bytes.extend(out);
+        f["image"]["png"] = base64::prelude::BASE64_STANDARD.encode(bytes).into();
+        assert!(validate_json(&f.to_string()).unwrap_err().contains("anim"));
+    }
+    #[test]
+    fn rejects_oversized_files_before_allocating() {
+        let d = dir();
+        let p = d.join("big.pshot");
+        let f = std::fs::File::create(&p).unwrap();
+        f.set_len(MAX_BYTES + 1).unwrap();
+        assert!(read_project(&p).unwrap_err().contains("96"));
+        drop(f);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}

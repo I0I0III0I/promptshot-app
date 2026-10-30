@@ -56,6 +56,9 @@ pub(crate) struct EditorSnapshot {
 }
 
 impl QuickState {
+    pub(crate) fn editor_original(&self,label:&str)->Option<Vec<u8>>{
+        self.editors.lock().unwrap().get(label).map(|s|s.png.clone())
+    }
     pub(crate) fn editor_snapshot(&self, id: u64) -> Option<Arc<EditorSnapshot>> {
         // Même ordre que push : items -> closed. Aucun appel de fenêtre sous ces verrous.
         let items = self.items.lock().unwrap();

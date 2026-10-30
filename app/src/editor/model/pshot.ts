@@ -27,7 +27,8 @@ function integer(v: unknown, path: string, min = 1): number {
   const n = number(v, path, min); if (!Number.isSafeInteger(n)) fail(path, 'expected safe integer'); return n;
 }
 function string(v: unknown, path: string, nonempty = true): string {
-  if (typeof v !== 'string' || (nonempty && !v.length)) fail(path, 'expected string'); return v;
+  if (typeof v !== 'string' || (nonempty && !v.length)) fail(path, 'expected string');
+  if(path!=='image.png'&&!path.endsWith('.ref')&&v.length>1000000)fail(path,'text limit: 1000000 maximum');return v;
 }
 function choice(v: unknown, options: readonly unknown[], path: string): void {
   if (!options.includes(v)) fail(path, 'unknown option');
@@ -57,8 +58,8 @@ function annotation(v: unknown, path: string): RecordValue {
     case 'rect': case 'rectFill': case 'ellipse': case 'spotlight': case 'blur': case 'pixelate': case 'text': {
       rect(a, path); fields = ['x', 'y', 'w', 'h'];
       if (a.type === 'spotlight') { fields.push('dimOpacity'); number(a.dimOpacity, `${path}.dimOpacity`, 0, 1); }
-      if (a.type === 'blur') { fields.push('radius', 'mode'); positive(a.radius, `${path}.radius`); choice(a.mode, ['secure', 'soft'], `${path}.mode`); }
-      if (a.type === 'pixelate') { fields.push('blockSize', 'seed'); positive(a.blockSize, `${path}.blockSize`); integer(a.seed, `${path}.seed`, 0); }
+      if (a.type === 'blur') { fields.push('radius', 'mode'); integer(a.radius, `${path}.radius`); choice(a.mode, ['secure', 'soft'], `${path}.mode`); }
+      if (a.type === 'pixelate') { fields.push('blockSize', 'seed'); integer(a.blockSize, `${path}.blockSize`, 2); integer(a.seed, `${path}.seed`, 0); }
       if (a.type === 'text') {
         fields.push('text', 'style', 'fontSize', 'fontFamily', 'align');
         string(a.text, `${path}.text`, false); choice(a.style, TEXT_STYLES, `${path}.style`);
@@ -94,7 +95,7 @@ const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
  */
 function png(v: unknown, w: number, h: number): void {
   const encoded = string(v, 'image.png');
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) fail('image.png', 'invalid base64');
+  if (encoded.length>MAX_JSON || encoded.length%4!==0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) fail('image.png', 'invalid or oversized base64');
   const raw = atob(encoded);
   if (btoa(raw) !== encoded || raw.slice(0, 8) !== '\x89PNG\r\n\x1a\n') fail('image.png', 'not a PNG');
   const bytes = Uint8Array.from(raw, c => c.charCodeAt(0));
@@ -126,15 +127,18 @@ function validate(value: unknown): asserts value is PshotFile {
   keys(f, ['format', 'version', 'image', 'document'], 'root');
   const image = object(f.image, 'image'); keys(image, ['w', 'h', 'png'], 'image');
   const w = integer(image.w, 'image.w'), h = integer(image.h, 'image.h');
+  dimensions(w,h);
   png(image.png, w, h);
   const d = object(f.document, 'document'); keys(d, ['image', 'w', 'h', 'crop', 'annotations', ...(Object.hasOwn(d,'sources')?['sources']:[])], 'document');
+  let totalPixels=w*h;
   if(Object.hasOwn(d,'sources')){
     if(!Array.isArray(d.sources)||d.sources.length>256)fail('document.sources');
     Array.from(d.sources).forEach((v,i)=>{
       const path=`document.sources[${i}]`,s=object(v,path);keys(s,['w','h','ref','transform'],path);
       const sw=integer(s.w,`${path}.w`),sh=integer(s.h,`${path}.h`);matrix(s.transform,`${path}.transform`);
+      dimensions(sw,sh);totalPixels+=sw*sh;if(totalPixels>134217728)fail(path,'sources limit: 128 Mpx maximum');
       const ref=string(s.ref,`${path}.ref`);
-      const match=/^data:image\/(png|jpeg|webp);base64,((?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?)$/.exec(ref);
+      const match=/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]*={0,2})$/.exec(ref);
       if(!match||!match[2]||ref.length>48*1024*1024)fail(`${path}.ref`,'expected bounded embedded raster');
       if(match[1]==='png')png(match[2],sw,sh);
       else {
@@ -144,6 +148,7 @@ function validate(value: unknown): asserts value is PshotFile {
     });
   }
   const dw = integer(d.w, 'document.w'), dh = integer(d.h, 'document.h');
+  for (const [bw,bh] of [[w,h],[dw,dh]]) if (bw>16384 || bh>16384 || bw*bh>67108864) fail('dimensions','16384 px / 64 Mpx maximum');
   const source = object(d.image, 'document.image'); keys(source, ['w', 'h', 'ref', 'transform'], 'document.image');
   if (source.w !== w || source.h !== h) fail('document.image', 'source dimensions mismatch');
   string(source.ref, 'document.image.ref'); matrix(source.transform, 'document.image.transform');
@@ -151,7 +156,7 @@ function validate(value: unknown): asserts value is PshotFile {
     const c = object(d.crop, 'document.crop'); keys(c, ['x', 'y', 'w', 'h'], 'document.crop'); rect(c, 'document.crop');
     if ((c.x as number) < 0 || (c.y as number) < 0 || (c.x as number) + (c.w as number) > dw || (c.y as number) + (c.h as number) > dh) fail('document.crop', 'outside canvas');
   }
-  if (!Array.isArray(d.annotations)) fail('document.annotations', 'expected array');
+  if (!Array.isArray(d.annotations) || d.annotations.length>10000) fail('document.annotations', 'annotations limit: 10000 maximum');
   const ids = new Set<string>(); let count = 0;
   Array.from(d.annotations).forEach((v, i) => {
     const a = annotation(v, `document.annotations[${i}]`);
@@ -161,8 +166,12 @@ function validate(value: unknown): asserts value is PshotFile {
   });
 }
 /** Validate before stringify: NaN/undefined must not silently become null/disappear. */
-export function serialize(file: PshotFile): string { validate(file); return JSON.stringify(file); }
+const MAX_JSON=96*1024*1024;
+function dimensions(w:number,h:number):void{if(w>16384||h>16384||w*h>67108864)fail('dimensions','16384 px / 64 Mpx maximum');}
+function bounded(json:string):string{if(json.length>MAX_JSON || new TextEncoder().encode(json).length>MAX_JSON)fail('root','file limit: 96 Mo maximum');return json;}
+export function serialize(file: PshotFile): string { validate(file); return bounded(JSON.stringify(file)); }
 export function parse(json: string): PshotFile {
+  bounded(json);
   let value: unknown;
   try { value = JSON.parse(json); } catch { fail('root', 'invalid JSON'); }
   validate(value); return value;

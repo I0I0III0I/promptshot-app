@@ -28,6 +28,9 @@
   },
   "bundle": {
     "active": false,
+    "targets": ["nsis"],
+    "fileAssociations": [{"ext": ["pshot"], "name": "Projet PromptShot", "description": "Capture et annotations éditables", "role": "Editor"}],
+    "windows": {"nsis": {"installMode": "currentUser"}},
     "icon": [
       "icons/icon.ico",
       "icons/icon.png"

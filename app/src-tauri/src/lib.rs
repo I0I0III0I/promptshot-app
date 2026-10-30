@@ -1,4 +1,5 @@
 //! PromptShot : socle de l'application (zone de notification, raccourci global, navigation).
+mod project;
 mod palette;
 mod capture;
 mod editor;
@@ -33,6 +34,7 @@ pub fn run() {
         .manage(capture::CaptureState::default())
         .manage(quick::QuickState::default())
         .manage(editor::EditorState::default())
+        .manage(project::ProjectState::default())
         // Vignettes de la pile d'accès rapide : http://quick.localhost/<id>
         .register_uri_scheme_protocol("quick", |ctx, req| {
             let started=std::time::Instant::now();
@@ -55,6 +57,7 @@ pub fn run() {
         // 2e lancement : « promptshot.exe --capture <area|window|screen|timer> » déclenche ce mode
         // (sert aux bancs de test) ; sans argument, capture de zone.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if project::handle_launch(app, &args, std::path::Path::new(&_cwd)) { return; }
             if test_fixture::inject_if_requested(app,&args) { return; }
             // « --restore » ramène la dernière capture fermée (comme le menu de notification).
             if args.iter().any(|a| a == "--restore") { quick::restore(app); return; }
@@ -80,6 +83,12 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            project::project_open,
+            project::project_save,
+            project::project_accept,
+            project::project_reject,
+            project::project_original,
+            project::project_confirm_close,
             palette::pick_screen_color,
             palette::cancel_screen_color,
             settings::get_settings,
@@ -116,6 +125,7 @@ pub fn run() {
             capture::prepare_overlays(app.handle(), &screen::monitors())?;
             quick::prepare(app.handle())?;
             capture::trace("setup: fin");
+            project::handle_launch(app.handle(), &std::env::args().collect::<Vec<_>>(), &std::env::current_dir()?);
             Ok(())
         })
         .run(tauri::generate_context!())
