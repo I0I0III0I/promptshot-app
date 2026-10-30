@@ -1,8 +1,17 @@
-# Recette UI/UX V1 — préparation, non qualifiée
+# Recette UI/UX V1 — observation native partielle, non qualifiée
 
 Référence : condition de fin de `GOAL_V1.md`. Revue statique sur `0c8910b`, sans observation native. L'identité des composants DS copiés ne prouve pas la conformité de leur assemblage. Les étapes 11/12 et leurs nouveaux écrans doivent être inclus après intégration.
 
 Sources : `design/promptshot-ui/README.md`, CSS/composants/Showcase et quatre exports HTML sous `design/export-claude-design/` (Design System, Écran par feature, Parcours, Prototype). Identifiants ci-dessous : planches retrouvées dans les manifestes HTML par le réviseur. Les écarts de capture, Quick Access et inspecteur ont été relus directement par le parent.
+
+## Première comparaison native — éditeur (avant corrections)
+
+- Binaire construit après `955eb1c`, données SYNTH uniquement. Banc `tests/ui_review_harness.py --armed --label UI03_EDITOR` : fenêtre par défaut **1009,33 × 631,33 CSS**, puis client minimal exact **720 × 480 CSS**, mise à l'échelle 150 %. Aucune configuration d'écran changée. Captures et observations dans `tests/out/ui-review/UI03_EDITOR/`. UI01 est un échec de décodage OEM de tasklist avant lancement ; UI02 a capturé une taille légèrement inférieure au minimum car les bordures natives n'étaient pas ajoutées. UI03 corrige ce prérequis ; ne pas utiliser UI02 pour qualifier la taille minimale.
+- Référence réellement rendue : planche Annotate `b3114751-6834-44ae-a18a-8619b79a9c0f`, extraite sans modification du manifeste HTML fourni, screenshot `tests/out/ui-review/UI02_EDITOR/reference-editor.png`. Rendu Edge headless avec profil de test isolé ; le profil personnel verrouillé n'a pas été fermé ni utilisé.
+- **Écarts observés, toujours ouverts** : l'inspecteur commence par IMAGE et plusieurs longs paragraphes, au lieu d'outil/sélection → STYLE → COULEUR → IMAGE → CALQUES. Chemin du projet coupé et défilement horizontal indésirable. Actions rotation/miroirs empilées, propriétés de l'outil repoussées sous la zone visible. Nom du fichier/statut absents de la barre de titre. À la taille minimale, barre d'outils coupée par le panneau droit, et infobulles simultanées/décalées à examiner. Ce sont des défauts de fidélité/accès, pas des fonctions V2 manquantes.
+- Le scan des rectangles dans le seul viewport ne trouve aucun débordement horizontal ; **cela ne prouve pas l'accès aux outils**, car il ne détecte pas leur occultation par un ancêtre ou un autre panneau. Les captures montrent la coupure. Ne pas transformer ce scan en test de conformité vert.
+- La hiérarchie Copier primaire blanc / Exporter secondaire correspond au modèle et n'est pas un défaut à corriger. De même, l'espace libre du canevas dépend de la petite image SYNTH et ne suffit pas à démontrer un défaut de zoom.
+- Sorties intégrées : vérifications natives PNG/copie/OLE acceptation, refus et Échap réussies (voir DECISIONS étape 11). Quick Access erreurs/focus corrigés et testés automatiquement ; leur recette visuelle et clavier native reste ouverte. Réglages en cours d'intégration isolée. Aucune conformité complète ni clôture V1 revendiquée.
 
 ## Priorités avant livraison
 
