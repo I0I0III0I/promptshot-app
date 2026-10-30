@@ -5,6 +5,11 @@ import projectSource from '../../src-tauri/src/project.rs?raw';
 import {expect,it} from 'vitest';
 const sources:Record<string,string>={'src/lib.rs':libSource,'src/tray.rs':traySource,'tauri.conf.json':configSource};
 const native=(p:string)=>sources[p];
+it('permits the actual Tauri onCloseRequested destroy path for editor windows',()=>{
+ const caps=import.meta.glob('../../src-tauri/capabilities/*.json',{query:'?raw',import:'default',eager:true});
+ const editorCaps=Object.values(caps).map(c=>JSON.parse(c as string)).filter(c=>c.windows.includes('*')||c.windows.includes('editor-*'));
+ expect(editorCaps.flatMap(c=>c.permissions)).toContain('core:window:allow-destroy');
+});
 it('wires first and subsequent launch project routing before capture fallback',()=>{
  const lib=native('src/lib.rs');expect(lib).toContain('project::handle_launch(app, &args');expect(lib).toContain('project::handle_launch(app.handle()');
  expect(lib.indexOf('project::handle_launch(app, &args')).toBeLessThan(lib.indexOf('test_fixture::inject_if_requested'));

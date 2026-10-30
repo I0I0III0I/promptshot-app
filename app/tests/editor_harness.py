@@ -48,11 +48,20 @@ def keys_ctrl(vk, pump):
 def close_editors(pump):
     def match(t, c):
         return t == "PromptShot — éditeur"
-    while True:
+    deadline=time.monotonic()+15
+    while time.monotonic()<deadline:
         h = Q.find_window(match, timeout=0.5)
         if not h:
-            break
+            return
         u32.PostMessageW(h, 0x0010, 0, 0); pump(0.6)
+        dialog=Q.find_window(lambda t,c:t=='Modifications non enregistrées' and c=='#32770',timeout=1)
+        if dialog:
+            # These harnesses own only synthetic test documents. IDNO is locale-independent.
+            u32.GetDlgItem.restype=H.wintypes.HWND
+            button=u32.GetDlgItem(dialog,7)
+            assert button, 'bouton Non du dialogue absent'
+            u32.SendMessageW(button,0x00F5,0,0);pump(.5)  # BM_CLICK, including TaskDialog
+    raise AssertionError('fermeture des éditeurs de test expirée')
 
 
 def main():
