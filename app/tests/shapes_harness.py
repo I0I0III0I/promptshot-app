@@ -57,6 +57,8 @@ def main():
             sx,sy=screen(e,x,y)
             return ImageGrab.grab(bbox=(sx,sy,sx+1,sy+1),all_screens=True).convert('RGB').getpixel((0,0))
         inside_before=read_pixel(1300,1050);outside_before=read_pixel(400,500)
+        moved_target_before=read_pixel(2300,1050) if tool in ('blur','pixelate') else None
+        resized_target_before=read_pixel(2900,1050) if tool in ('blur','pixelate') else None
         masked_before=None
         x0,y0,x1,y1 = 700,700,1900,1400
         H.keys(key)
@@ -115,6 +117,40 @@ def main():
         if tool in ('blur','pixelate'):
             H.keys(0x1B);pump(.3);e=E.ed(pump)
             check('rétablir reproduit exactement les pixels masqués',pixel(1300,1050)==masked_before)
+            Q.click(screen(e,1300,1050),pump);e=E.ed(pump)
+            sx,sy=screen(e,1100,1000);tx,ty=screen(e,1900,1000)
+            H.place(sx,sy,pump);H.button(H.DOWN);pump(.15)
+            try:
+                H.send(tx,ty,0);pump(.6);e=E.ed(pump)
+                live=e['page'].get('previewAnnotations',e['page']['annotations'])
+                check('aperçu du masque suit le déplacement avant relâchement',live[0]['transform'][4]>100,preview=live[0]['transform'])
+                check('la nouvelle zone est masquée pendant le geste',pixel(2300,1050)!=moved_target_before,pixel=pixel(2300,1050),before=moved_target_before)
+                check('ancienne zone libérée pendant le geste',pixel(1300,1050)==inside_before)
+                check('historique inchangé pendant le geste',e['page']['annotations'][0]['transform'][4]==0)
+            finally:
+                H.button(H.UP);pump(.5)
+            e=E.ed(pump)
+            check('déplacement validé au relâchement',e['page']['annotations'][0]['transform'][4]>100)
+            a=e['page']['annotations'][0]
+            ax=a['x']+a['transform'][4];ay=a['y']+a['transform'][5]
+            anchor=e['page'].get('resizeAnchor')
+            check('poignée de redimensionnement présente',anchor is not None,selected=e['page']['selected'],anchor=anchor)
+            assert anchor is not None
+            sx=round(e['client'][0]+(e['page']['stage'][0]+anchor['x'])*e['scale'])
+            sy=round(e['client'][1]+(e['page']['stage'][1]+anchor['y'])*e['scale'])
+            tx=sx+round(500*gx*e['page']['zoom']*e['scale'])
+            ty=sy+round(150*gy*e['page']['zoom']*e['scale'])
+            H.place(sx,sy,pump);H.button(H.DOWN);pump(.15)
+            try:
+                H.send(tx,ty,0);pump(.6);e=E.ed(pump)
+                live=e['page'].get('previewAnnotations',e['page']['annotations'])
+                check('aperçu du masque suit le redimensionnement avant relâchement',live[0]['w']>a['w']+100,preview_width=live[0]['w'])
+                check('zone agrandie masquée pendant le geste',pixel(2900,1050)!=resized_target_before,pixel=pixel(2900,1050),before=resized_target_before)
+                check('largeur validée inchangée pendant le geste',e['page']['annotations'][0]['w']==a['w'])
+            finally:
+                H.button(H.UP);pump(.5)
+            e=E.ed(pump)
+            check('redimensionnement validé au relâchement',e['page']['annotations'][0]['w']>a['w']+100)
         if tool=='arrow':
             Q.click(screen(e,1300,1050),pump)
             e=E.ed(pump)

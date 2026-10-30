@@ -66,6 +66,9 @@ export function Editor({ id }: { id: number }) {
   const [zoom, setZoom] = useState<number | null>(null);
   const [view, setView] = useState({ w: 0, h: 0 });
   const [draft, setDraft] = useState<Gesture | null>(null);
+  const [livePrivacy, setLivePrivacy] = useState<Annotation | null>(null);
+  const privacyFrame = useRef<number | null>(null);
+  const pendingPrivacy = useRef<Annotation | null>(null);
   const strokePoints = useRef<Point[]>([]);
   const strokeWidth = useRef(20);
 
@@ -79,14 +82,15 @@ export function Editor({ id }: { id: number }) {
   const start = useRef<{ x: number; y: number } | null>(null);
   const frames = useRef<number[]>([]);
   const doc = hist?.present ?? null;
+  const previewDoc = doc && livePrivacy ? { ...doc, annotations: doc.annotations.map(a=>a.id===livePrivacy.id?livePrivacy:a) } : doc;
   // Raster de confidentialité en coordonnées document, indépendant des calques vectoriels.
-  const privacyKey = JSON.stringify(doc?.annotations.filter(a=>a.type==='blur'||a.type==='pixelate') ?? []);
+  const privacyKey = JSON.stringify(previewDoc?.annotations.filter(a=>a.type==='blur'||a.type==='pixelate') ?? []);
   const preview = useMemo(() => {
     if(!doc || !img || !doc.annotations.some(a=>a.type==='blur'||a.type==='pixelate'))return null;
     const canvas=document.createElement('canvas');canvas.width=doc.w;canvas.height=doc.h;
     const ctx=canvas.getContext('2d')!;
     ctx.setTransform(...doc.image.transform);ctx.drawImage(img,0,0,doc.image.w,doc.image.h);ctx.resetTransform();
-    const raster=redactPreview({width:doc.w,height:doc.h,data:ctx.getImageData(0,0,doc.w,doc.h).data},doc.annotations);
+    const raster=redactPreview({width:doc.w,height:doc.h,data:ctx.getImageData(0,0,doc.w,doc.h).data},previewDoc!.annotations);
     ctx.putImageData(new ImageData(new Uint8ClampedArray(raster.data),raster.width,raster.height),0,0);
     return canvas;
   }, [img, privacyKey, doc?.image, doc?.w, doc?.h]);
@@ -256,16 +260,33 @@ export function Editor({ id }: { id: number }) {
   };
 
   // Fin de déplacement / transformation : l'annotation reçoit la nouvelle géométrie (une entrée d'historique).
-  const onDragEnd = (a: Annotation, n: Konva.Node) => {
+  const clearPrivacyGesture = () => {
+    if(privacyFrame.current!==null)cancelAnimationFrame(privacyFrame.current);
+    privacyFrame.current=null;pendingPrivacy.current=null;setLivePrivacy(null);
+  };
+  useEffect(()=>()=>{if(privacyFrame.current!==null)cancelAnimationFrame(privacyFrame.current);},[]);
+  const onPrivacyGesture = (a: Annotation, n: Konva.Node, resizing=false) => {
+    if(a.type!=='blur'&&a.type!=='pixelate')return;
+    pendingPrivacy.current={...a,
+      w:resizing?Math.max(1,Math.round(a.w*n.scaleX())):a.w,
+      h:resizing?Math.max(1,Math.round(a.h*n.scaleY())):a.h,
+      transform:translate(a.transform,n.x()-a.x-a.transform[4],n.y()-a.y-a.transform[5])};
+    if(privacyFrame.current===null)privacyFrame.current=requestAnimationFrame(()=>{
+      privacyFrame.current=null;setLivePrivacy(pendingPrivacy.current);
+    });
+  };
+  const onDragEnd = (a: Annotation, n: Konva.Node, localOrigin: Point = { x: 0, y: 0 }) => {
     if (!doc) return;
-    const dx = n.x() - a.transform[4], dy = n.y() - a.transform[5];
+    clearPrivacyGesture();
+    const dx = n.x() - localOrigin.x - a.transform[4], dy = n.y() - localOrigin.y - a.transform[5];
     commit(updateAnnotation(doc, a.id, { ...a, transform: translate(a.transform, dx, dy) }));
   };
-  const onTransformEnd = (a: Annotation, n: Konva.Node) => {
+  const onTransformEnd = (a: Annotation, n: Konva.Node, localOrigin: Point = { x: 0, y: 0 }) => {
     if (!doc || !('w' in a)) return;
+    clearPrivacyGesture();
     const sx = n.scaleX(), sy = n.scaleY();
     n.scale({ x: 1, y: 1 });
-    const next = { ...a, w: Math.max(1, Math.round(a.w * sx)), h: Math.max(1, Math.round(a.h * sy)), transform: translate(a.transform, n.x() - a.transform[4], n.y() - a.transform[5]) } as Annotation;
+    const next = { ...a, w: Math.max(1, Math.round(a.w * sx)), h: Math.max(1, Math.round(a.h * sy)), transform: translate(a.transform, n.x() - localOrigin.x - a.transform[4], n.y() - localOrigin.y - a.transform[5]) } as Annotation;
     commit(updateAnnotation(doc, a.id, next));
   };
 
@@ -286,7 +307,9 @@ export function Editor({ id }: { id: number }) {
     const f = frames.current.slice(1).sort((a, b) => a - b);
     invoke('editor_report', { data: {
       w: doc.w, h: doc.h, crop: doc.crop, zoom: z, stage: [r.left, r.top], origin: [origin.x, origin.y], selected,
-      annotations: doc.annotations, controls: Array.from(document.querySelectorAll('[role="radio"], aside input')).map((el) => {
+      annotations: doc.annotations, previewAnnotations: previewDoc?.annotations,
+      resizeAnchor: tr.current?.findOne('.bottom-right')?.getAbsolutePosition() ?? null,
+      controls: Array.from(document.querySelectorAll('[role="radio"], aside input')).map((el) => {
         const r = el.getBoundingClientRect();
         return { label: el.getAttribute('aria-label') ?? el.textContent, rect: [r.x, r.y, r.width, r.height] };
       }), canUndo: hist ? canUndo(hist) : false, canRedo: hist ? canRedo(hist) : false,
@@ -310,7 +333,7 @@ export function Editor({ id }: { id: number }) {
       onDragStart={onDragStart} onDragEnd={(e) => { dragging.current=false; onDragEnd(a,e.target); }} />;
     if (a.type === 'counter') return <Group key={a.id} {...decompose(a.transform)} x={a.transform[4] + a.x} y={a.transform[5] + a.y}
       ref={(n) => { if (n && !isDraft) nodes.current.set(a.id, n); }} draggable={!isDraft} listening={!isDraft}
-      onDragStart={onDragStart} onDragEnd={(e) => { dragging.current = false; const n=e.target; n.x(n.x()-a.x); n.y(n.y()-a.y); onDragEnd(a,n); }}>
+      onDragStart={onDragStart} onDragEnd={(e) => { dragging.current = false; onDragEnd(a,e.target,a); }}>
       <KCircle annId={isDraft ? undefined : a.id} radius={a.radius} fill={a.color} opacity={a.opacity} />
       <KText annId={isDraft ? undefined : a.id} x={-a.radius} y={-a.radius} width={a.radius*2} height={a.radius*2}
         text={String(a.number)} align="center" verticalAlign="middle" fontSize={a.radius} fontFamily="Geist Variable" fill={cssVar(root.current,'--ps-white')} />
@@ -319,8 +342,8 @@ export function Editor({ id }: { id: number }) {
       width={a.w} height={a.h} ref={(n) => { if (n && !isDraft) nodes.current.set(a.id, n); }}
       annId={isDraft ? undefined : a.id} draggable={!isDraft} listening={!isDraft}
       fill={a.color} onDragStart={onDragStart}
-      onDragEnd={(e) => { dragging.current = false; const n = e.target; n.x(n.x() - a.x); n.y(n.y() - a.y); onDragEnd(a, n); }}
-      onTransformEnd={(e) => { const n = e.target; n.x(n.x() - a.x); n.y(n.y() - a.y); onTransformEnd(a, n); }}
+      onDragEnd={(e) => { dragging.current = false; onDragEnd(a,e.target,a); }}
+      onTransformEnd={(e) => { onTransformEnd(a,e.target,a); }}
       hitFunc={(ctx, shape) => { ctx.beginPath(); ctx.rect(0, 0, a.w, a.h); ctx.fillStrokeShape(shape); }}
       sceneFunc={(ctx) => drawText(ctx._context, { ...a, x: 0, y: 0 }, {
         light: cssVar(root.current, '--ps-white'), dark: cssVar(root.current, '--ps-black'),
@@ -348,8 +371,8 @@ export function Editor({ id }: { id: number }) {
       x={a.transform[4]+a.x} y={a.transform[5]+a.y} width={a.w} height={a.h} opacity={a.dimOpacity}
       ref={(n)=>{if(n&&!isDraft)nodes.current.set(a.id,n);}} annId={isDraft?undefined:a.id}
       draggable={!isDraft} listening={!isDraft} onDragStart={onDragStart}
-      onDragEnd={(e)=>{dragging.current=false;const n=e.target;n.x(n.x()-a.x);n.y(n.y()-a.y);onDragEnd(a,n);}}
-      onTransformEnd={(e)=>{const n=e.target;n.x(n.x()-a.x);n.y(n.y()-a.y);onTransformEnd(a,n);}}
+      onDragEnd={(e)=>{dragging.current=false;onDragEnd(a,e.target,a);}}
+      onTransformEnd={(e)=>{onTransformEnd(a,e.target,a);}}
       fill={cssVar(root.current,'--ps-black')}
       sceneFunc={(ctx)=>{const n=ctx._context;n.save();n.fillStyle=cssVar(root.current,'--ps-black');
         n.beginPath();n.rect(-doc!.w*3,-doc!.h*3,doc!.w*7,doc!.h*7);n.rect(0,0,a.w,a.h);n.fill('evenodd');n.restore();}}
@@ -359,8 +382,9 @@ export function Editor({ id }: { id: number }) {
       ref={(n)=>{if(n&&!isDraft)nodes.current.set(a.id,n);}} annId={isDraft?undefined:a.id}
       fill="transparent" stroke={isDraft||a.id===selected?selColor:undefined} strokeWidth={1/z}
       draggable={!isDraft} listening={!isDraft} onDragStart={onDragStart}
-      onDragEnd={(e)=>{dragging.current=false;const n=e.target;n.x(n.x()-a.x);n.y(n.y()-a.y);onDragEnd(a,n);}}
-      onTransformEnd={(e)=>{const n=e.target;n.x(n.x()-a.x);n.y(n.y()-a.y);onTransformEnd(a,n);}} />;
+      onDragMove={(e)=>onPrivacyGesture(a,e.target)} onTransform={(e)=>onPrivacyGesture(a,e.target,true)}
+      onDragEnd={(e)=>{dragging.current=false;onDragEnd(a,e.target,a);}}
+      onTransformEnd={(e)=>{onTransformEnd(a,e.target,a);}} />;
     if (a.type !== 'rect' && a.type !== 'rectFill' && a.type !== 'ellipse') return null;
     const t = decompose(a.transform);
     return (
@@ -375,8 +399,8 @@ export function Editor({ id }: { id: number }) {
         hitStrokeWidth={Math.max(a.thickness, 12 / z)} fillEnabled={a.type === 'rectFill'} fill={a.color}
         draggable={!isDraft} listening={!isDraft}
         onDragStart={onDragStart}
-        onDragEnd={(e) => { dragging.current = false; const n = e.target; n.x(n.x() - a.x); n.y(n.y() - a.y); onDragEnd(a, n); }}
-        onTransformEnd={(e) => { const n = e.target; n.x(n.x() - a.x); n.y(n.y() - a.y); onTransformEnd(a, n); }} />
+        onDragEnd={(e) => { dragging.current = false; onDragEnd(a,e.target,a); }}
+        onTransformEnd={(e) => { onTransformEnd(a,e.target,a); }} />
     );
   };
 
@@ -410,7 +434,7 @@ export function Editor({ id }: { id: number }) {
                 <Group x={origin.x} y={origin.y} scaleX={z} scaleY={z}>
                   <KImage image={img} {...decompose(doc.image.transform)} width={doc.image.w} height={doc.image.h} />
                   {preview && <Group clipFunc={(ctx)=>{
-                    ctx.beginPath();for(const a of doc.annotations){const r=privacyRect(a);if(r)ctx.rect(r.x,r.y,r.width,r.height);}
+                    ctx.beginPath();for(const a of previewDoc!.annotations){const r=privacyRect(a);if(r)ctx.rect(r.x,r.y,r.width,r.height);}
                   }}><KImage image={preview} width={doc.w} height={doc.h} globalCompositeOperation="copy" /></Group>}
                 </Group>
               </Layer>

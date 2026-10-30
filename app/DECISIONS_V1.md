@@ -33,6 +33,14 @@
 
 ## Contrôle en cours — étape 7
 
+### Revue indépendante : deux défauts, correction du suivi en direct
+
+- **P1 ouvert** : l'aperçu actuel ne rasterise que la source, et laisse les textes/formes antérieurs au flou ou à la pixelisation nets. Ne pas présenter ces masques comme qualifiés pour les annotations superposées. Compositeur Canvas ordonné délégué dans `.worktrees/compositor`, sans UI ni tests natifs concurrents ; intégration et test de rendu sur texte encore à faire.
+- **P2 corrigé sur portable** : aperçu raster transitoire synchronisé au déplacement et au redimensionnement, coalescé par RAF ; historique modifié seulement au relâchement. S55 rouge avant correction (zone cible encore lisible pendant le geste) ; S61 pixelisation **17/17**, S62 flou **17/17** après correction. Contrôles de pixels effectués bouton maintenu, pendant les deux gestes, pas seulement après validation. Source 1920 × 1200 ; aucune preuve de fluidité de ces effets en 4K.
+- Le contrôle des poignées a révélé un autre défaut de géométrie : les callbacks retranchaient x/y directement au nœud Konva avant commit. Sur un déplacement strictement horizontal, la prop y ne changeait pas, donc React-Konva ne rétablissait pas sa position ; la poignée descendait/remontait hors de l'objet. La géométrie locale est désormais soustraite dans le calcul du modèle sans déplacer le nœud. S58/S60 conservés rouges ; S61/S62 confirment la poignée réelle et le redimensionnement correct.
+- E23 : 13/14 ; tous les contrôles d'édition passent sur 1920 × 1200 (ouvertures 146,5–207,8 ms, p95 mouvement 16,8 ms), mais la précondition 4K échoue explicitement. Ce n'est pas une validation 4K.
+- Suite : 245 tests Vitest et 13 scénarios appFlow passent ; build natif réussi. Le diagnostic indépendant confirme que retirer la lecture RGBA ne suffisait pas ; transport PNG, disponibilité du prewarm, décodage/Canvas/RAF et placement/focus restent à instrumenter séparément. L'ancien chrono commence après le snapshot et n'est pas un délai complet clic → fenêtre.
+
 ### Mise à jour : spotlight, flou et pixelisation aléatoire raccordés
 
 - Helper aléatoire intégré sur `v1` par `5ce72ec` (source agent `4a7fd3c`) : 28 tests dédiés. La seed est enregistrée dans l'annotation ; le pavage irrégulier utilise des moyennes RGBA, pas un échantillonnage de pixels originaux.
