@@ -7,7 +7,7 @@ import type Konva from 'konva';
 import { Divider, FloatingBar, Icon, IconButton, Input, Segmented, Kbd, PanelSection, TitleBar, Tip } from '../ds/components';
 import { addAnnotation, crop as setCrop, createDocument, removeAnnotation, updateAnnotation } from './model/ops';
 import { cropGesture } from './cropGesture';
-import { privacyRect, redactPreview } from './privacyPreview';
+import { renderComposite } from './compositeDrawing';
 import { canRedo, canUndo, createHistory, push, redo, undo, type History } from './model/history';
 import { receiveAssignment } from './assignment';
 import { arrowGeometry } from './arrowGeometry';
@@ -88,15 +88,15 @@ export function Editor({ id }: { id: number }) {
   const frames = useRef<number[]>([]);
   const doc = hist?.present ?? null;
   const previewDoc = doc && livePrivacy ? { ...doc, annotations: doc.annotations.map(a=>a.id===livePrivacy.id?livePrivacy:a) } : doc;
-  // Raster de confidentialité en coordonnées document, indépendant des calques vectoriels.
-  const privacyKey = JSON.stringify(previewDoc?.annotations.filter(a=>a.type==='blur'||a.type==='pixelate') ?? []);
+  // Source et annotations antérieures au dernier masque : même ordre de peinture.
+  const lastPrivacy = doc?.annotations.reduce((last,a,i)=>a.type==='blur'||a.type==='pixelate'?i:last,-1) ?? -1;
+  const privacyKey = JSON.stringify(previewDoc?.annotations.slice(0,lastPrivacy+1) ?? []);
   const preview = useMemo(() => {
-    if(!doc || !img || !doc.annotations.some(a=>a.type==='blur'||a.type==='pixelate'))return null;
+    if(!doc || !img || lastPrivacy<0)return null;
     const canvas=document.createElement('canvas');canvas.width=doc.w;canvas.height=doc.h;
     const ctx=canvas.getContext('2d')!;
-    ctx.setTransform(...doc.image.transform);ctx.drawImage(img,0,0,doc.image.w,doc.image.h);ctx.resetTransform();
-    const raster=redactPreview({width:doc.w,height:doc.h,data:ctx.getImageData(0,0,doc.w,doc.h).data},previewDoc!.annotations);
-    ctx.putImageData(new ImageData(new Uint8ClampedArray(raster.data),raster.width,raster.height),0,0);
+    renderComposite(ctx,{...previewDoc!,annotations:previewDoc!.annotations.slice(0,lastPrivacy+1)},img,
+      {light:cssVar(root.current,'--ps-white'),dark:cssVar(root.current,'--ps-black')});
     return canvas;
   }, [img, privacyKey, doc?.image, doc?.w, doc?.h]);
   const marks = useRef<Record<string, number>>({ ...startupMarks, script: performance.now(), editor_render: performance.now() });
@@ -281,11 +281,12 @@ export function Editor({ id }: { id: number }) {
   };
   useEffect(()=>()=>{if(privacyFrame.current!==null)cancelAnimationFrame(privacyFrame.current);},[]);
   const onPrivacyGesture = (a: Annotation, n: Konva.Node, resizing=false) => {
-    if(a.type!=='blur'&&a.type!=='pixelate')return;
-    pendingPrivacy.current={...a,
+    if(lastPrivacy<0)return;
+    const offset='x' in a ? a : {x:0,y:0};
+    pendingPrivacy.current={...a,...('w' in a?{
       w:resizing?Math.max(1,Math.round(a.w*n.scaleX())):a.w,
-      h:resizing?Math.max(1,Math.round(a.h*n.scaleY())):a.h,
-      transform:translate(a.transform,n.x()-a.x-a.transform[4],n.y()-a.y-a.transform[5])};
+      h:resizing?Math.max(1,Math.round(a.h*n.scaleY())):a.h}:{}),
+      transform:translate(a.transform,n.x()-offset.x-a.transform[4],n.y()-offset.y-a.transform[5])} as Annotation;
     if(privacyFrame.current===null)privacyFrame.current=requestAnimationFrame(()=>{
       privacyFrame.current=null;setLivePrivacy(pendingPrivacy.current);
     });
@@ -447,15 +448,17 @@ export function Editor({ id }: { id: number }) {
               {/* Image sur son propre calque : elle n'est pas redessinée pendant un déplacement. */}
               <Layer listening={false}>
                 <Group x={origin.x} y={origin.y} scaleX={z} scaleY={z}>
-                  <KImage image={img} {...decompose(doc.image.transform)} width={doc.image.w} height={doc.image.h} />
-                  {preview && <Group clipFunc={(ctx)=>{
-                    ctx.beginPath();for(const a of previewDoc!.annotations){const r=privacyRect(a);if(r)ctx.rect(r.x,r.y,r.width,r.height);}
-                  }}><KImage image={preview} width={doc.w} height={doc.h} globalCompositeOperation="copy" /></Group>}
+                  {preview ? <KImage image={preview} width={doc.w} height={doc.h} /> :
+                    <KImage image={img} {...decompose(doc.image.transform)} width={doc.image.w} height={doc.image.h} />}
                 </Group>
               </Layer>
               <Layer>
                 <Group x={origin.x} y={origin.y} scaleX={z} scaleY={z} clipX={0} clipY={0} clipWidth={doc.w} clipHeight={doc.h}>
-                  {doc.annotations.map((a) => renderAnn(a))}
+                  {doc.annotations.map((a,i) => i<=lastPrivacy ?
+                    <Group key={`hit-${a.id}`} opacity={0}
+                      onDragMove={(e)=>onPrivacyGesture(a,e.target)} onTransform={(e)=>onPrivacyGesture(a,e.target,true)}>
+                      {renderAnn(a)}
+                    </Group> : renderAnn(a))}
                   {draft && renderAnn(draft, true)}
                   {doc.crop && <>
                     <KShape listening={false} sceneFunc={(ctx) => {

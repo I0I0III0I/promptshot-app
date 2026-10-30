@@ -33,6 +33,13 @@
 
 ## Contrôle en cours — étape 7
 
+### Correctif P1 intégré : composition dans l'ordre des calques
+
+- Compositeur agent intégré par `07d7d84` (source `0d68b70`), **30 tests ciblés** repassés dans le dépôt principal. Le rendu jusqu'au dernier masque contient désormais source et annotations dans leur ordre ; les annotations suivantes restent vectorielles au-dessus. Les objets restent sélectionnables via les nœuds de hit-testing, sans être redessinés au-dessus du masque ; l'aperçu transitoire couvre également les objets du préfixe composité.
+- P05_BLUR_ORDER et P06_PIXEL_ORDER : **8/8 chacun**, sur application native et source 1920 × 1200. Texte initial 230 pixels rouges ; après masque 0, annuler rétablit 230, rétablir retrouve 0. Un rectangle plein ajouté après le masque reste visible au-dessus ; son annulation ne réexpose pas le texte. Ces contrôles ne constituent pas une garantie d'anonymisation universelle ni une qualification de l'export PNG (étape 11 toujours à faire).
+- S63 pixelisation et S64 flou : **17/17 chacun** après raccordement du compositeur, dont contrôle de pixels pendant déplacement/redimensionnement et historique. Build natif et **275 tests Vitest + 13 scénarios appFlow** passent. Aucun écran reconfiguré ; contrôle global 4K toujours ouvert.
+- Limites : les 30 tests Canvas valident les opérations, matrices, ordre, état et perte raster via contexte instrumenté, pas une comparaison graphique de toutes les formes/styles. Les géométries de chaque outil en présence d'un masque et la fluidité 4K restent à étendre à la non-régression ; aucun rapport final V1 déclaré.
+
 ### Mesures d'ouverture segmentées (diagnostic, pas correction de performance)
 
 - E24_SPANS : 18/19 ; cinq traces cohérentes, mais précondition 4K absente (source 1920 × 1200). Les traces conservent `open_ms` historique et ajoutent `request_ms` depuis l'entrée `editor::open`, avant le snapshot. Ce second chrono inclut le snapshot, mais pas le temps d'acheminement du clic/CLI vers la commande.

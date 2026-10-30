@@ -39,7 +39,8 @@ def main():
         def red_count(name):
             sx,sy=E.to_screen(e,w*.235,h*.40);tx,ty=E.to_screen(e,w*.5,h*.58)
             patch=ImageGrab.grab(bbox=(sx,sy,tx,ty),all_screens=True).convert('RGB');patch.save(out/(name+'.png'))
-            return sum(1 for p in patch.getdata() if max(abs(a-b) for a,b in zip(p,(255,75,62)))<25)
+            pixels=patch.get_flattened_data() if hasattr(patch,'get_flattened_data') else patch.getdata()
+            return sum(1 for p in pixels if max(abs(a-b) for a,b in zip(p,(255,75,62)))<25)
         drag(0x54,w*.24,h*.42,w*.5,h*.58)
         before=red_count('before-mask')
         check('texte antérieur visible',before>10,red_pixels=before)
@@ -54,6 +55,14 @@ def main():
         E.keys_ctrl(0x59,pump);e=E.ed(pump)
         redone=red_count('redo-mask')
         check('rétablir reproduit le masquage',redone==after,before=after,after=redone)
+        # Commencer hors du masque pour créer un objet après lui, et non le sélectionner.
+        drag(0x46,w*.10,h*.40,w*.45,h*.58)
+        anns=e['page']['annotations']
+        check('annotation postérieure créée',len(anns)==3 and anns[-1]['type']=='rectFill')
+        later=red_count('later-vector')
+        check('annotation postérieure reste au-dessus du masque',later>before*2,red_pixels=later)
+        E.keys_ctrl(0x5A,pump);e=E.ed(pump)
+        check('retirer la dernière annotation ne réexpose pas le texte masqué',red_count('undo-later-vector')==after)
         E.close_editors(pump)
     finally:
         mires.close();app.kill();subprocess.run(['taskkill','/F','/IM',H.EXE.name],capture_output=True)
