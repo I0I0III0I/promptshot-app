@@ -7,6 +7,8 @@ Dépôt privé. Propriétaire : I0I0III0I.
 - `docs/cahier_des_charges_V3.md` : cahier des charges en vigueur (source du périmètre).
 - `docs/checklist_features_CleanShot.md` : checklist cochée des features retenues.
 - `design/promptshot-ui/` : kit prêt pour le code (tokens CSS et JSON, composants React, navigation, tests). **Source de vérité visuelle** ; voir son README pour l'intégration.
+- `design/promptshot-liquid-number/` : kit ciblé et planches de référence pour la scrollbar liquide et le champ numérique à flèches ; voir `docs/MISE_A_JOUR_CONTROLES_LIQUIDES.md`.
+- `design/archives/` : les deux archives originales fournies, conservées sans modification.
 - `design/export-claude-design/` : références visuelles, les 4 exports HTML d'origine (Design System, Écran par feature, Parcours, Prototype).
 - `design/source/` : sources extraites du prototype (template, React, scripts).
 - `references/` : captures de style (ne pas y mettre de données réelles de 360 Capital).

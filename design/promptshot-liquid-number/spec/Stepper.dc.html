@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>PromptShot — Champ numérique</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./promptshot.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#050506}
+.nf{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:12px}
+.nf__label{font-size:13px;color:var(--tx-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nf__label:hover{color:var(--tx)}
+.nf__help{grid-column:2;margin:-6px 0 0}
+</style>
+</helmet>
+<div class="{{ rootCls }}" style="width: 1440px; min-height: 1200px; background: var(--grad-app); color: var(--tx); font-family: 'Geist', system-ui, sans-serif">
+<div style="padding: 64px; display: flex; flex-direction: column; gap: 40px">
+
+  <header class="doc-head">
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      <p class="t-cap">07 · Champ numérique</p>
+      <h1 class="t-h1">Ajuster une mesure sans quitter le clavier.</h1>
+      <p class="t-sm t-3" style="max-width: 620px">Deux variantes du même contrôle : chevrons empilés pour les panneaux denses, boutons − / + pour une valeur isolée. Essayez : clic, maintien, Maj, molette sur un champ actif, flèches du clavier, glisser sur un libellé, saisie libre avec virgule.</p>
+    </div>
+    <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 10px">
+      <div class="ps-seg" role="group" aria-label="Thème">
+        <sc-for list="{{ themes }}" as="t" hint-placeholder-count="2"><button class="{{ t.cls }}" onClick="{{ t.pick }}"><i class="i i-14 {{ t.icon }}" aria-hidden="true"></i>{{ t.label }}</button></sc-for>
+      </div>
+    </div>
+  </header>
+
+  <div style="display: grid; grid-template-columns: 360px 360px minmax(0, 1fr); gap: 32px; align-items: start">
+
+    <!-- Variante A : chevrons empilés -->
+    <section style="display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: baseline; justify-content: space-between"><p class="t-cap">A · Chevrons empilés</p><span class="spec">panneaux denses</span></div>
+      <div class="ps-card" style="background: var(--s1)">
+        <div class="ps-section">
+          <p class="t-cap">Image</p>
+          <sc-for list="{{ dense }}" as="f" hint-placeholder-count="4">
+            <div class="nf">
+              <label class="nf__label ps-scrub" for="{{ f.id }}" onMouseDown="{{ f.scrub }}" title="Glisser horizontalement pour ajuster">{{ f.label }}</label>
+              <div style="display: flex; align-items: center; gap: 6px; min-width: 0">
+                <div class="{{ f.boxCls }}" style="flex: 1; min-width: 0">
+                  <input id="{{ f.id }}" class="{{ f.rollCls }}" value="{{ f.text }}" inputMode="decimal" autoComplete="off" role="spinbutton" aria-valuenow="{{ f.v }}" aria-valuemin="{{ f.min }}" aria-valuemax="{{ f.max }}" aria-invalid="{{ f.invalid }}"
+                         onFocus="{{ f.onFocus }}" onBlur="{{ f.onBlur }}" onChange="{{ f.onChange }}" onKeyDown="{{ f.onKey }}" onWheel="{{ f.onWheel }}">
+                  <span class="ps-num__unit">{{ f.unit }}</span>
+                  <div class="ps-num__arrows">
+                    <button class="{{ f.upCls }}" tabIndex="-1" aria-label="Augmenter" disabled="{{ f.atMax }}" onMouseDown="{{ f.upPress }}"><i class="i i-chevron" aria-hidden="true"></i></button>
+                    <button class="{{ f.downCls }}" tabIndex="-1" aria-label="Diminuer" disabled="{{ f.atMin }}" onMouseDown="{{ f.downPress }}"><i class="i i-chevron" aria-hidden="true"></i></button>
+                  </div>
+                </div>
+                <sc-if value="{{ f.lockable }}" hint-placeholder-val="{{ false }}"><button class="{{ lockCls }}" onClick="{{ flipLock }}" aria-label="Verrouiller le ratio" aria-pressed="{{ locked }}"><i class="i i-lock i-14" aria-hidden="true"></i></button></sc-if>
+                <sc-if value="{{ f.spacer }}" hint-placeholder-val="{{ false }}"><span style="width: 28px; flex: none" aria-hidden="true"></span></sc-if>
+              </div>
+              <sc-if value="{{ f.hasNote }}" hint-placeholder-val="{{ false }}"><p class="{{ f.noteCls }}">{{ f.note }}</p></sc-if>
+            </div>
+          </sc-for>
+        </div>
+        <div class="ps-section" style="border-bottom: 0">
+          <p class="t-cap">Quick Access</p>
+          <sc-for list="{{ dense2 }}" as="f" hint-placeholder-count="1">
+            <div class="nf">
+              <label class="nf__label ps-scrub" for="{{ f.id }}" onMouseDown="{{ f.scrub }}" title="Glisser horizontalement pour ajuster">{{ f.label }}</label>
+              <div class="{{ f.boxCls }}">
+                <input id="{{ f.id }}" class="{{ f.rollCls }}" value="{{ f.text }}" inputMode="decimal" autoComplete="off" role="spinbutton" aria-valuenow="{{ f.v }}" aria-valuemin="{{ f.min }}" aria-valuemax="{{ f.max }}" aria-invalid="{{ f.invalid }}"
+                       onFocus="{{ f.onFocus }}" onBlur="{{ f.onBlur }}" onChange="{{ f.onChange }}" onKeyDown="{{ f.onKey }}" onWheel="{{ f.onWheel }}">
+                <span class="ps-num__unit">{{ f.unit }}</span>
+                <div class="ps-num__arrows">
+                  <button class="{{ f.upCls }}" tabIndex="-1" aria-label="Augmenter" disabled="{{ f.atMax }}" onMouseDown="{{ f.upPress }}"><i class="i i-chevron" aria-hidden="true"></i></button>
+                  <button class="{{ f.downCls }}" tabIndex="-1" aria-label="Diminuer" disabled="{{ f.atMin }}" onMouseDown="{{ f.downPress }}"><i class="i i-chevron" aria-hidden="true"></i></button>
+                </div>
+              </div>
+              <sc-if value="{{ f.hasNote }}" hint-placeholder-val="{{ false }}"><p class="{{ f.noteCls }}">{{ f.note }}</p></sc-if>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </section>
+
+    <!-- Variante B : − / + -->
+    <section style="display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: baseline; justify-content: space-between"><p class="t-cap">B · Boutons − / +</p><span class="spec">valeur isolée</span></div>
+      <div class="ps-card" style="background: var(--s1); padding: 16px; display: flex; flex-direction: column; gap: 4px">
+        <sc-for list="{{ solo }}" as="f" hint-placeholder-count="3">
+          <div class="ps-row" style="min-height: 48px; border-bottom: 1px solid var(--line)">
+            <label class="ps-row__label ps-scrub" for="{{ f.id }}" onMouseDown="{{ f.scrub }}" title="Glisser horizontalement pour ajuster">{{ f.label }}</label>
+            <div class="{{ f.pmCls }}">
+              <button class="{{ f.downIconCls }}" tabIndex="-1" aria-label="Diminuer" disabled="{{ f.atMin }}" onMouseDown="{{ f.downPress }}"><i class="i i-minus i-14" aria-hidden="true"></i></button>
+              <input id="{{ f.id }}" class="{{ f.rollCls }}" value="{{ f.textUnit }}" inputMode="decimal" autoComplete="off" role="spinbutton" aria-valuenow="{{ f.v }}" aria-valuemin="{{ f.min }}" aria-valuemax="{{ f.max }}" aria-invalid="{{ f.invalid }}"
+                     onFocus="{{ f.onFocus }}" onBlur="{{ f.onBlur }}" onChange="{{ f.onChange }}" onKeyDown="{{ f.onKey }}" onWheel="{{ f.onWheel }}">
+              <button class="{{ f.upIconCls }}" tabIndex="-1" aria-label="Augmenter" disabled="{{ f.atMax }}" onMouseDown="{{ f.upPress }}"><i class="i i-plus i-14" aria-hidden="true"></i></button>
+            </div>
+          </div>
+        </sc-for>
+        <sc-for list="{{ soloNotes }}" as="n" hint-placeholder-count="0"><p class="{{ n.cls }}">{{ n.text }}</p></sc-for>
+      </div>
+      <div class="ps-card" style="background: var(--s1); padding: 16px; display: flex; flex-direction: column; gap: 10px">
+        <p class="t-cap">Quand utiliser laquelle</p>
+        <p class="t-sm t-2">A dans l’inspecteur, les réglages et les tailles : plusieurs valeurs alignées, 32 px de haut.</p>
+        <p class="t-sm t-2">B pour une seule valeur qu’on ajuste souvent par petits pas : minuteur, zoom, opacité d’une capture épinglée.</p>
+      </div>
+    </section>
+
+    <!-- Comportements -->
+    <section style="display: flex; flex-direction: column; gap: 12px">
+      <p class="t-cap">Comportements</p>
+      <div style="display: flex; flex-direction: column">
+        <div class="ps-row" style="min-height: 34px; border-bottom: 1px solid var(--line)"><span class="ps-row__label">Clic sur une flèche</span><span class="t-mono">± 1 pas</span></div>
+        <div class="ps-row" style="min-height: 34px; border-bottom: 1px solid var(--line)"><span class="ps-row__label">Maintien</span><span class="t-mono">400 ms, puis 80 → 30 ms</span></div>
+        <div class="ps-row" style="min-height: 34px; border-bottom: 1px solid var(--line)"><span class="ps-row__label">Maj</span><span class="t-mono">× 10</span></div>
+        <div class="ps-row" style="min-height: 34px; border-bottom: 1px solid var(--line)"><span class="ps-row__label">↑ ↓ · Page ↑ ↓ · Début Fin</span><span class="t-mono">pas · × 10 · min max</span></div>
+        <div class="ps-row" style="min-height: 34px; border-bottom: 1px solid var(--line)"><span class="ps-row__label">Molette</span><span class="t-mono">champ actif seulement</span></div>
+        <div class="ps-row" style="min-height: 34px; border-bottom: 1px solid var(--line)"><span class="ps-row__label">Glisser sur le libellé</span><span class="t-mono">4 px = 1 pas</span></div>
+        <div class="ps-row" style="min-height: 34px; border-bottom: 1px solid var(--line)"><span class="ps-row__label">Saisie libre</span><span class="t-mono">« 1 280 », « 2,5 s », « 64px »</span></div>
+        <div class="ps-row" style="min-height: 34px; border-bottom: 1px solid var(--line)"><span class="ps-row__label">Entrée · Échap</span><span class="t-mono">valider · annuler</span></div>
+        <div class="ps-row" style="min-height: 34px; border-bottom: 1px solid var(--line)"><span class="ps-row__label">Hors bornes</span><span class="t-mono">ramené à min / max</span></div>
+        <div class="ps-row" style="min-height: 34px"><span class="ps-row__label">Valeur changée</span><span class="t-mono">défilement 5 px · 120 ms</span></div>
+      </div>
+      <div class="rule rule--dont" style="margin-top: 8px"><i class="i i-close" aria-hidden="true"></i><span>La molette ne modifie jamais un champ survolé mais inactif : faire défiler le panneau ne doit rien changer.</span></div>
+      <div class="rule rule--do"><i class="i i-check" aria-hidden="true"></i><span>Les flèches ne prennent pas le focus : la saisie clavier reste dans le champ.</span></div>
+    </section>
+  </div>
+
+  <!-- États -->
+  <section style="display: flex; flex-direction: column; gap: 16px">
+    <p class="t-cap">États · équivalents statiques</p>
+    <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px">
+      <div style="display: flex; flex-direction: column; gap: 10px"><div class="ps-input ps-num"><input aria-label="Exemple" value="64" readOnly="{{ true }}"><span class="ps-num__unit">px</span><div class="ps-num__arrows"><button class="ps-num__arrow ps-num__arrow--up" tabIndex="-1" aria-label="Augmenter"><i class="i i-chevron" aria-hidden="true"></i></button><button class="ps-num__arrow" tabIndex="-1" aria-label="Diminuer"><i class="i i-chevron" aria-hidden="true"></i></button></div></div><p class="t-sm" style="font-weight: 500">Défaut</p></div>
+      <div style="display: flex; flex-direction: column; gap: 10px"><div class="ps-input ps-num"><input aria-label="Exemple" value="64" readOnly="{{ true }}"><span class="ps-num__unit">px</span><div class="ps-num__arrows"><button class="ps-num__arrow ps-num__arrow--up is-hover" tabIndex="-1" aria-label="Augmenter"><i class="i i-chevron" aria-hidden="true"></i></button><button class="ps-num__arrow" tabIndex="-1" aria-label="Diminuer"><i class="i i-chevron" aria-hidden="true"></i></button></div></div><p class="t-sm" style="font-weight: 500">Survol flèche</p></div>
+      <div style="display: flex; flex-direction: column; gap: 10px"><div class="ps-input ps-num"><input aria-label="Exemple" value="68" readOnly="{{ true }}"><span class="ps-num__unit">px</span><div class="ps-num__arrows"><button class="ps-num__arrow ps-num__arrow--up is-press" tabIndex="-1" aria-label="Augmenter"><i class="i i-chevron" aria-hidden="true"></i></button><button class="ps-num__arrow" tabIndex="-1" aria-label="Diminuer"><i class="i i-chevron" aria-hidden="true"></i></button></div></div><p class="t-sm" style="font-weight: 500">Pressé · maintien</p></div>
+      <div style="display: flex; flex-direction: column; gap: 10px"><div class="ps-input ps-num is-focus"><input aria-label="Exemple" value="64" readOnly="{{ true }}"><span class="ps-num__unit">px</span><div class="ps-num__arrows"><button class="ps-num__arrow ps-num__arrow--up" tabIndex="-1" aria-label="Augmenter"><i class="i i-chevron" aria-hidden="true"></i></button><button class="ps-num__arrow" tabIndex="-1" aria-label="Diminuer"><i class="i i-chevron" aria-hidden="true"></i></button></div></div><p class="t-sm" style="font-weight: 500">Focus · saisie</p></div>
+      <div style="display: flex; flex-direction: column; gap: 10px"><div class="ps-input ps-num"><input aria-label="Exemple" value="0" readOnly="{{ true }}"><span class="ps-num__unit">px</span><div class="ps-num__arrows"><button class="ps-num__arrow ps-num__arrow--up" tabIndex="-1" aria-label="Augmenter"><i class="i i-chevron" aria-hidden="true"></i></button><button class="ps-num__arrow" tabIndex="-1" aria-label="Diminuer" disabled=""><i class="i i-chevron" aria-hidden="true"></i></button></div></div><p class="t-sm" style="font-weight: 500">Minimum atteint</p></div>
+      <div style="display: flex; flex-direction: column; gap: 10px"><div class="ps-input ps-num is-error"><input aria-label="Exemple" value="6a4" readOnly="{{ true }}"><span class="ps-num__unit">px</span><div class="ps-num__arrows"><button class="ps-num__arrow ps-num__arrow--up" tabIndex="-1" aria-label="Augmenter"><i class="i i-chevron" aria-hidden="true"></i></button><button class="ps-num__arrow" tabIndex="-1" aria-label="Diminuer"><i class="i i-chevron" aria-hidden="true"></i></button></div></div><p class="t-sm" style="font-weight: 500">Saisie invalide</p></div>
+    </div>
+  </section>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1200}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.DEFS = {
+      marge:    { label: 'Marge', unit: 'px', min: 0, max: 256, step: 4, dec: 0, v: 64 },
+      epaisseur:{ label: 'Épaisseur', unit: 'px', min: 1, max: 24, step: 1, dec: 0, v: 4 },
+      largeur:  { label: 'Largeur', unit: 'px', min: 1, max: 7680, step: 1, dec: 0, v: 1280, lockable: true },
+      hauteur:  { label: 'Hauteur', unit: 'px', min: 1, max: 4320, step: 1, dec: 0, v: 720 },
+      delai:    { label: 'Fermeture', unit: 's', min: 1, max: 30, step: 0.5, dec: 1, v: 8 },
+      minuteur: { label: 'Minuteur', unit: 's', min: 0, max: 10, step: 1, dec: 0, v: 3 },
+      zoom:     { label: 'Zoom', unit: '%', min: 25, max: 800, step: 25, dec: 0, v: 100 },
+      opacite:  { label: 'Opacité épinglée', unit: '%', min: 20, max: 100, step: 10, dec: 0, v: 80 }
+    };
+    const vals = {};
+    Object.keys(this.DEFS).forEach((k) => { vals[k] = this.DEFS[k].v; });
+    this.state = { theme: 'dark', vals: vals, draft: {}, focus: null, roll: {}, notes: {}, pressed: null, locked: true };
+    this.hold = null; this.noteT = {}; this.lastWheel = 0;
+  }
+  componentWillUnmount() { this.stopHold(); Object.keys(this.noteT).forEach((k) => clearTimeout(this.noteT[k])); }
+
+  /* ------- arithmétique ------- */
+  snap(id, x) {
+    const d = this.DEFS[id];
+    const n = Math.round((x - d.min) / d.step) * d.step + d.min;
+    return Number(Math.max(d.min, Math.min(d.max, n)).toFixed(d.dec));
+  }
+  fmt(id, x) {
+    const d = this.DEFS[id];
+    return Number(x).toLocaleString('fr-FR', { minimumFractionDigits: d.dec, maximumFractionDigits: d.dec });
+  }
+  parse(txt) {
+    const clean = String(txt).replace(/[\s  ]/g, '').replace(/(px|%|s|ms)$/i, '').replace(',', '.');
+    if (!/^-?\d*\.?\d+$/.test(clean)) return null;
+    const n = Number(clean);
+    return Number.isFinite(n) ? n : null;
+  }
+  note(id, text, kind) {
+    clearTimeout(this.noteT[id]);
+    this.setState((st) => ({ notes: Object.assign({}, st.notes, { [id]: { text: text, kind: kind } }) }));
+    this.noteT[id] = setTimeout(() => this.setState((st) => { const n = Object.assign({}, st.notes); delete n[id]; return { notes: n }; }), 2600);
+  }
+
+  /* Applique une valeur ; gère le ratio verrouillé largeur/hauteur. */
+  setVal(id, x, dir) {
+    const v = this.snap(id, x);
+    this.setState((st) => {
+      if (v === st.vals[id]) return null;
+      const vals = Object.assign({}, st.vals, { [id]: v });
+      if (st.locked && (id === 'largeur' || id === 'hauteur')) {
+        const other = id === 'largeur' ? 'hauteur' : 'largeur';
+        const ratio = st.vals[other] / st.vals[id];
+        vals[other] = this.snap(other, Math.round(v * ratio));
+      }
+      const r = st.roll[id] || { n: 0 };
+      const draft = Object.assign({}, st.draft);
+      if (st.focus === id) draft[id] = this.fmt(id, v);
+      return { vals: vals, draft: draft, roll: Object.assign({}, st.roll, { [id]: { n: r.n + 1, dir: dir || (v > st.vals[id] ? 'up' : 'down') } }) };
+    });
+  }
+  bump(id, dir, mult) {
+    const d = this.DEFS[id];
+    this.setVal(id, this.state.vals[id] + dir * d.step * mult, dir > 0 ? 'up' : 'down');
+  }
+
+  /* ------- maintien : 400 ms puis répétition qui accélère ------- */
+  press(id, dir, e) {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();                       // la flèche ne vole pas le focus du champ
+    const mult = e.shiftKey ? 10 : 1;
+    this.stopHold();
+    this.bump(id, dir, mult);
+    this.setState({ pressed: id + (dir > 0 ? ':up' : ':down') });
+    let i = 0;
+    const rep = () => { this.bump(id, dir, mult); i++; this.hold.t = setTimeout(rep, Math.max(30, 80 - i * 5)); };
+    const up = () => this.stopHold();
+    this.hold = { t: setTimeout(rep, 400), up: up };
+    window.addEventListener('mouseup', up);
+  }
+  stopHold() {
+    if (!this.hold) return;
+    clearTimeout(this.hold.t);
+    window.removeEventListener('mouseup', this.hold.up);
+    this.hold = null;
+    if (this.state.pressed) this.setState({ pressed: null });
+  }
+
+  /* ------- glisser sur le libellé ------- */
+  scrub(id, e) {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    const start = e.clientX, v0 = this.state.vals[id], d = this.DEFS[id];
+    const move = (ev) => this.setVal(id, v0 + Math.round((ev.clientX - start) / 4) * d.step * (ev.shiftKey ? 10 : 1));
+    const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
+  /* ------- saisie libre ------- */
+  focusIn(id) { this.setState((st) => ({ focus: id, draft: Object.assign({}, st.draft, { [id]: this.fmt(id, st.vals[id]) }) })); }
+  change(id, e) { const val = e.target.value; this.setState((st) => ({ draft: Object.assign({}, st.draft, { [id]: val }) })); }
+  commit(id) {
+    const d = this.DEFS[id];
+    const raw = this.state.draft[id];
+    const n = raw === undefined ? this.state.vals[id] : this.parse(raw);
+    if (n === null) this.note(id, 'Saisissez un nombre, ex. ' + this.fmt(id, d.v) + ' ' + d.unit + '.', 'error');
+    else {
+      if (n > d.max) this.note(id, 'Ramené au maximum : ' + this.fmt(id, d.max) + ' ' + d.unit + '.', 'info');
+      else if (n < d.min) this.note(id, 'Ramené au minimum : ' + this.fmt(id, d.min) + ' ' + d.unit + '.', 'info');
+      this.setVal(id, n);
+    }
+    this.setState((st) => { const dr = Object.assign({}, st.draft); delete dr[id]; return { draft: dr, focus: st.focus === id ? null : st.focus }; });
+  }
+  cancel(id, el) {
+    this.setState((st) => { const dr = Object.assign({}, st.draft); delete dr[id]; return { draft: dr }; });
+    if (el && el.blur) setTimeout(() => el.blur(), 0);
+  }
+  key(id, e) {
+    const d = this.DEFS[id];
+    const m = e.shiftKey ? 10 : 1;
+    if (e.key === 'ArrowUp') { e.preventDefault(); this.commitDraftSilently(id); this.bump(id, 1, m); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); this.commitDraftSilently(id); this.bump(id, -1, m); }
+    else if (e.key === 'PageUp') { e.preventDefault(); this.bump(id, 1, 10); }
+    else if (e.key === 'PageDown') { e.preventDefault(); this.bump(id, -1, 10); }
+    else if (e.key === 'Home') { e.preventDefault(); this.setVal(id, d.min, 'down'); }
+    else if (e.key === 'End') { e.preventDefault(); this.setVal(id, d.max, 'up'); }
+    else if (e.key === 'Enter') { e.preventDefault(); this.commit(id); this.focusIn(id); }
+    else if (e.key === 'Escape') { e.preventDefault(); this.cancel(id, e.currentTarget); }
+  }
+  /* Si l'utilisateur a tapé une valeur valide puis presse ↑/↓, on part de cette valeur. */
+  commitDraftSilently(id) {
+    const n = this.parse(this.state.draft[id]);
+    if (n !== null && n !== this.state.vals[id]) this.state.vals[id] = this.snap(id, n);
+  }
+  wheel(id, e) {
+    if (this.state.focus !== id) return;      // jamais sur un champ simplement survolé
+    const now = Date.now();
+    if (now - this.lastWheel < 40) return;
+    this.lastWheel = now;
+    this.bump(id, e.deltaY < 0 ? 1 : -1, e.shiftKey ? 10 : 1);
+  }
+
+  field(id) {
+    const s = this.state, d = this.DEFS[id], v = s.vals[id];
+    const editing = s.focus === id && s.draft[id] !== undefined;
+    const note = s.notes[id];
+    const r = s.roll[id];
+    const err = !!(note && note.kind === 'error');
+    return {
+      id: 'nf-' + id, label: d.label, unit: d.unit, v: v, min: d.min, max: d.max, lockable: !!d.lockable, spacer: id === 'hauteur',
+      text: editing ? s.draft[id] : this.fmt(id, v),
+      textUnit: editing ? s.draft[id] : this.fmt(id, v) + ' ' + d.unit,
+      rollCls: r && !editing ? 'ps-roll-' + r.dir + '-' + (r.n % 2 ? 'a' : 'b') : '',
+      atMin: v <= d.min, atMax: v >= d.max,
+      invalid: err ? 'true' : 'false',
+      boxCls: 'ps-input ps-num' + (err ? ' is-error' : ''),
+      pmCls: 'ps-num-pm' + (err ? ' is-error' : ''),
+      upCls: 'ps-num__arrow ps-num__arrow--up' + (s.pressed === id + ':up' ? ' is-press' : ''),
+      downCls: 'ps-num__arrow' + (s.pressed === id + ':down' ? ' is-press' : ''),
+      upIconCls: 'ps-iconbtn' + (s.pressed === id + ':up' ? ' is-press' : ''),
+      downIconCls: 'ps-iconbtn' + (s.pressed === id + ':down' ? ' is-press' : ''),
+      hasNote: !!note, note: note ? note.text : '', noteCls: 'ps-help nf__help' + (err ? ' is-error' : ''),
+      upPress: (e) => this.press(id, 1, e), downPress: (e) => this.press(id, -1, e),
+      scrub: (e) => this.scrub(id, e),
+      onFocus: () => this.focusIn(id), onBlur: () => this.commit(id),
+      onChange: (e) => this.change(id, e), onKey: (e) => this.key(id, e), onWheel: (e) => this.wheel(id, e)
+    };
+  }
+
+  renderVals() {
+    const s = this.state;
+    const solo = ['minuteur', 'zoom', 'opacite'];
+    return {
+      rootCls: 'ps' + (s.theme === 'light' ? ' ps-light' : ''),
+      themes: [['dark', 'Sombre', 'i-moon'], ['light', 'Clair', 'i-sun']].map((x) => ({ label: x[1], icon: x[2], cls: s.theme === x[0] ? 'is-on' : '', pick: () => this.setState({ theme: x[0] }) })),
+      dense: ['marge', 'epaisseur', 'largeur', 'hauteur'].map((id) => this.field(id)),
+      dense2: ['delai'].map((id) => this.field(id)),
+      solo: solo.map((id) => this.field(id)),
+      soloNotes: solo.filter((id) => s.notes[id]).map((id) => ({ text: this.DEFS[id].label + ' · ' + s.notes[id].text, cls: 'ps-help' + (s.notes[id].kind === 'error' ? ' is-error' : '') })),
+      locked: s.locked ? 'true' : 'false',
+      lockCls: 'ps-iconbtn ps-iconbtn--sm' + (s.locked ? ' is-active' : ''),
+      flipLock: () => this.setState({ locked: !s.locked })
+    };
+  }
+}
+</script>
+</body>
+</html>

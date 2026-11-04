@@ -10,8 +10,11 @@ Kit prêt à intégrer dans le projet Tauri 2 + React + TypeScript. Source uniqu
 | `src/styles/tailwind-theme.css` | Optionnel. Expose les tokens à Tailwind v4 (`bg-s1`, `text-tx-2`, `rounded-md`…). |
 | `tokens/tokens.json` | Mêmes tokens au format W3C Design Tokens, pour Style Dictionary, Tokens Studio (Figma) ou un export TS/JSON. |
 | `src/components/` | Composants React typés, sans dépendance externe. |
+| `src/components/GooeyScroll.tsx`, `NumberField.tsx` | Scrollbar liquide « fluide aimanté » et champ numérique à flèches (planches 06 et 07). Physique et utilitaires purs dans `src/lib/`. |
 | `src/flow/appFlow.ts` | Navigation de l'app (reducer pur), reprise du prototype cliquable. |
 | `tests/appFlow.test.ts` | 13 cas de navigation, dont les cas limites. |
+| `tests/liquid-number.test.ts` | 25 cas : arrondi, saisie libre fr-FR, bornes, fusion et arrêt de la physique. |
+| `demo/liquid-number.html` | Démo autonome hors ligne de la scrollbar et du champ numérique. |
 | `examples/Showcase.tsx` | Page de démo qui utilise tous les composants dans les deux thèmes. |
 
 ## Intégration (5 min)

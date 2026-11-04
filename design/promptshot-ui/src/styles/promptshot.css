@@ -307,6 +307,34 @@
 .ann-handle{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;background:var(--ps-white);border:1.5px solid var(--ps-black);border-radius:2px}
 .sel-frame{position:absolute;outline:1.5px solid var(--sel);outline-offset:3px}
 
+
+/* 5.14 Champ numérique (stepper) — 2 variantes : chevrons empilés (dense) / − + latéraux (valeur isolée) */
+.ps-num{padding-right:0;gap:6px}
+.ps-num input{font-family:var(--ps-mono);font-variant-numeric:tabular-nums;text-align:right}
+.ps-num__unit{font-family:var(--ps-mono);font-size:11px;color:var(--tx-3);flex:none}
+.ps-num__arrows{display:flex;flex-direction:column;align-self:stretch;width:20px;flex:none;border-left:1px solid var(--line-2);margin-left:2px}
+.ps-num__arrow{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;border:0;padding:0;background:transparent;color:var(--tx-3);cursor:pointer;transition:background-color var(--ps-d-2) var(--ps-ease-out),color var(--ps-d-2) var(--ps-ease-out)}
+.ps-num__arrow + .ps-num__arrow{border-top:1px solid var(--line-2)}
+.ps-num__arrow:first-child{border-top-right-radius:5px} .ps-num__arrow:last-child{border-bottom-right-radius:5px}
+.ps-num__arrow:hover,.ps-num__arrow.is-hover{background:var(--s4);color:var(--tx)}
+.ps-num__arrow:active,.ps-num__arrow.is-press{background:var(--sel-soft);color:var(--sel)}
+.ps-num__arrow[disabled]{opacity:.3;pointer-events:none}
+.ps-num__arrow .i{width:12px;height:12px}
+.ps-num__arrow--up .i{transform:rotate(180deg)}
+.ps-num-pm{display:inline-flex;align-items:center;gap:2px;height:var(--ps-h-md);padding:2px;border-radius:var(--ps-r-sm);background:var(--s2);border:1px solid var(--line-2);transition:border-color var(--ps-d-2) var(--ps-ease-out),box-shadow var(--ps-d-2) var(--ps-ease-out)}
+.ps-num-pm input{all:unset;width:76px;text-align:center;font-family:var(--ps-mono);font-size:var(--ps-fs-body);font-variant-numeric:tabular-nums;color:var(--tx)}
+.ps-num-pm:focus-within,.ps-num-pm.is-focus{border-color:var(--focus);box-shadow:0 0 0 3px var(--sel-soft)}
+.ps-num-pm.is-error{border-color:var(--danger);box-shadow:0 0 0 3px rgba(255,75,62,.16)}
+.ps-num-pm .ps-iconbtn{width:26px;height:26px}
+.ps-num-pm .ps-iconbtn.is-press{background:var(--sel-soft);color:var(--sel)}
+.ps-scrub{cursor:ew-resize;user-select:none}
+.ps-roll-up-a{animation:ps-roll-up-a 120ms var(--ps-ease-out)} .ps-roll-up-b{animation:ps-roll-up-b 120ms var(--ps-ease-out)}
+.ps-roll-down-a{animation:ps-roll-down-a 120ms var(--ps-ease-out)} .ps-roll-down-b{animation:ps-roll-down-b 120ms var(--ps-ease-out)}
+@keyframes ps-roll-up-a{from{transform:translateY(5px);opacity:.25}to{transform:none;opacity:1}}
+@keyframes ps-roll-up-b{from{transform:translateY(5px);opacity:.25}to{transform:none;opacity:1}}
+@keyframes ps-roll-down-a{from{transform:translateY(-5px);opacity:.25}to{transform:none;opacity:1}}
+@keyframes ps-roll-down-b{from{transform:translateY(-5px);opacity:.25}to{transform:none;opacity:1}}
+
 /* ---------- 6. DOC (planches du design system) ---------- */
 .doc{padding:64px;display:flex;flex-direction:column;gap:56px;background:var(--grad-app);min-height:100%}
 .doc-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding-bottom:24px;border-bottom:1px solid var(--line)}
@@ -331,9 +359,33 @@
   .ps-goo__side{opacity:1;transform:none} .ps-goo__drop{transform:translateX(36px)}
 }
 
+/* ---------- 9. SCROLLBAR LIQUIDE (composant GooeyScroll) ---------- */
+.ps-lscroll{display:flex;min-width:0;min-height:0}
+.ps-lscroll--v{flex-direction:row}
+.ps-lscroll--h{flex-direction:column}
+.ps-lscroll__vp{flex:1;min-width:0;min-height:0;scrollbar-width:none;-ms-overflow-style:none;outline:none}
+.ps-lscroll--v .ps-lscroll__vp{overflow-y:auto;overflow-x:hidden}
+.ps-lscroll--h .ps-lscroll__vp{overflow-x:auto;overflow-y:hidden}
+.ps-lscroll__vp::-webkit-scrollbar{display:none}
+.ps-lscroll__bar{position:relative;flex:none;cursor:pointer;outline:none;border-radius:8px;touch-action:none;user-select:none}
+.ps-lscroll--v .ps-lscroll__bar{width:32px}
+.ps-lscroll--h .ps-lscroll__bar{height:32px}
+.ps-lscroll__bar.is-held{cursor:grabbing}
+.ps-lscroll__bar:focus{outline:none}
+.ps-lscroll__bar:focus-visible{box-shadow:0 0 0 2px var(--focus)}
+.ps-lscroll__line{position:absolute;background:var(--line-2);border-radius:1px;transition:background-color var(--ps-d-2) var(--ps-ease-out)}
+.ps-lscroll--v .ps-lscroll__line{left:15px;top:0;bottom:0;width:2px}
+.ps-lscroll--h .ps-lscroll__line{top:15px;left:0;right:0;height:2px}
+.ps-lscroll__bar:hover .ps-lscroll__line,.ps-lscroll__bar.is-held .ps-lscroll__line{background:var(--s4)}
+.ps-lscroll__goo{position:absolute;inset:0;pointer-events:none}
+.ps-lscroll__blob{position:absolute;background:var(--sel);border-radius:999px}
+.ps-lscroll__bar.is-hidden{visibility:hidden}
+@media (prefers-reduced-motion:reduce){.ps-lscroll__blob{transition:none !important}}
+/* (voir aussi section 8) */
+.ps-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
 /* ---------- 8. HELPERS POUR LES COMPOSANTS REACT ---------- */
 .ps-root{min-height:100%;background:var(--bg);color:var(--tx)}
-.ps-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .ps-sr:focus-visible + .ps-check,.ps-sr:focus-visible + .ps-radio{outline:2px solid var(--focus);outline-offset:2px}
 .ps-choice{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:var(--ps-fs-body);color:var(--tx)}
 .ps-slider__input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
