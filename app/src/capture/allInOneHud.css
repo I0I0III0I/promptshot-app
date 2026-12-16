@@ -40,3 +40,8 @@
 
 /* C11 : loupe détourée sur fond clair comme sombre. */
 .ps-loupe__lens { box-shadow: 0 0 0 1px rgba(255,255,255,.22), 0 0 0 2px rgba(0,0,0,.45), var(--float-sh); }
+
+/* S3 « Copier du texte » : toast de confirmation ; la fenêtre native est réduite à sa taille (360 × 64). */
+.aio-toast-host{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.aio-toast{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;font-size:var(--ps-fs-body);color:var(--tx);white-space:nowrap}
+.aio-toast svg{color:var(--ok)}

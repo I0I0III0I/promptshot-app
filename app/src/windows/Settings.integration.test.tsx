@@ -65,6 +65,14 @@ it.each([['0', 1], ['61', 60], ['1.5', 2], ['', 3]] as const)('enregistre %j dè
   expect(Number(input('Durée du minuteur').getAttribute('aria-valuenow'))).toBe(expected);
   expect(disk.timerSeconds).toBe(expected);
 });
+it('C9 : « Son de capture » est actif par défaut et se coupe dans l’onglet Capture', async () => {
+  await act(async () => root.render(<PsRoot><Settings /></PsRoot>)); await settle();
+  await click('Capture');
+  expect(button('Son de capture').getAttribute('aria-checked')).toBe('true');
+  await click('Son de capture');
+  expect(disk.captureSound).toBe(false);
+  expect(button('Son de capture').getAttribute('aria-checked')).toBe('false');
+});
 it('un changement de thème est appliqué et enregistré immédiatement, puis confirmé', async () => {
   await act(async () => root.render(<PsRoot><Settings /></PsRoot>)); await settle();
   await click('Clair');

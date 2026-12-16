@@ -13,7 +13,7 @@ import type { WinInfo } from './windowHit';
  * à monter (zone, fenêtre ou minuteur) ; la clé de session remonte le composant avec un état neuf.
  * La fenêtre est transparente : en zone et fenêtre, l'image figée est affichée dessous (fenêtre native).
  */
-interface Start { rect?: import('./geometry').Rect; sessionId?: string; axis?: ScrollAxis; allInOne?: boolean; mode: 'area' | 'window' | 'timer' | 'scroll'; active: number; windows?: WinInfo[]; seconds?: number; showMagnifier?: boolean; showCrosshair?: boolean }
+interface Start { rect?: import('./geometry').Rect; sessionId?: string; axis?: ScrollAxis; allInOne?: boolean; initialMode?: 'scroll' | 'ocr'; copyText?: boolean; mode: 'area' | 'window' | 'timer' | 'scroll'; active: number; windows?: WinInfo[]; seconds?: number; showMagnifier?: boolean; showCrosshair?: boolean }
 
 export function Overlay({ index }: { index: number }) {
   const generation = useRef(0);
@@ -51,7 +51,7 @@ export function Overlay({ index }: { index: number }) {
 
   if (!mon || !session) return null;
   const end = () => setSession(current => current?.key === session.key ? null : current);
-  if (session.allInOne) return <AllInOne key={session.key} initialActive={session.active} sessionId={session.sessionId} seconds={session.seconds} mon={mon} onEnd={end} showMagnifier={session.showMagnifier} showCrosshair={session.showCrosshair} />;
+  if (session.allInOne) return <AllInOne key={session.key} initialMode={session.initialMode} copyText={session.copyText} initialActive={session.active} sessionId={session.sessionId} seconds={session.seconds} mon={mon} onEnd={end} showMagnifier={session.showMagnifier} showCrosshair={session.showCrosshair} />;
   switch (session.mode) {
     case 'scroll': return session.sessionId ? <ScrollCapture key={session.key} sessionId={session.sessionId} axis={session.axis ?? 'vertical'}/> : null;
     case 'area': return <AllInOne key={session.key} initialActive={session.active} sessionId={session.sessionId} seconds={session.seconds} mon={mon} onEnd={end} showMagnifier={session.showMagnifier} showCrosshair={session.showCrosshair} />;

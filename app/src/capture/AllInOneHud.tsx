@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as RMouse
 import { flushSync } from 'react-dom';
 import { listen } from '@tauri-apps/api/event';
 import type { SelectionMessage } from './api';
-import { Button, IconButton, NumberField, Segmented, Kbd, Divider } from '../ds/components';
+import { Button, Icon, IconButton, NumberField, Segmented, Kbd, Divider } from '../ds/components';
 import { captureApi, type Monitor, type ScrollAxis } from './api';
 import { contains, move, nudge, toEdge, toPhys, type Handle, type Pt, type Rect } from './geometry';
 import { RecognitionPanel, type FrozenRecognitionSnapshot } from '../editor/RecognitionPanel';
@@ -30,11 +30,25 @@ const timerReason: Record<string, string> = {
   ocr: 'Le texte est lu sur l’écran figé : pas de minuteur.',
   scroll: 'La capture défilante démarre à votre premier coup de molette.',
 };
+/** S3 « Copier du texte » : messages humains, jamais le détail technique. */
+const COPY_TEXT_FAILED: Record<string, string> = {
+  no_text: 'Aucun texte reconnu dans cette zone. Tracez une autre zone.',
+  language_unavailable: 'Aucune langue de reconnaissance n’est installée sur cette machine.',
+  clipboard_unavailable: 'Le presse-papiers est occupé par une autre application. Réessayez.',
+  busy: 'Une reconnaissance est déjà en cours. Réessayez dans un instant.',
+  stale_selection: 'Cette sélection n’est plus active. Relancez la capture.',
+  invalid_pixels: 'Zone trop grande pour la reconnaissance. Tracez une zone plus petite.',
+};
+export const copyTextFailure = (error: unknown) =>
+  COPY_TEXT_FAILED[(error as { code?: string })?.code ?? ''] ?? 'La reconnaissance du texte a échoué. Réessayez.';
+/** Durée du toast « Texte copié » avant la fin de la capture (le natif cache l'overlay à 1,6 s). */
+export const COPY_TOAST_MS = 1500;
+
 /** Un clic sans glisser (moins de 4 px CSS) ne crée pas de zone d'un pixel. */
 const CLICK_SLOP = 4;
 
 /** All-In-One : écran vierge où l'on trace partout (C1), badge de mesure collé à la zone (C2). */
-export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, showMagnifier = true, showCrosshair = true }: { initialActive?: number; sessionId?: string; seconds?: number; mon: Monitor; onEnd: () => void; showMagnifier?: boolean; showCrosshair?: boolean }) {
+export function AllInOne({ mon, onEnd, sessionId, initialActive, initialMode, copyText = false, seconds = 3, showMagnifier = true, showCrosshair = true }: { initialActive?: number; initialMode?: 'scroll' | 'ocr'; copyText?: boolean; sessionId?: string; seconds?: number; mon: Monitor; onEnd: () => void; showMagnifier?: boolean; showCrosshair?: boolean }) {
   const linked = !!sessionId && initialActive !== undefined;
   const [active, setActive] = useState(initialActive ?? mon.index);
   const activeRef = useRef(active); activeRef.current = active;
@@ -47,7 +61,9 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
   const [timerOn, setTimerOn] = useState(false);
   const [scrollAxis, setScrollAxis] = useState<ScrollAxis>('vertical');
   const previous = restoreSelection(mon, lastSelection.get(mon.index) ?? null);
-  const [localState, setState] = useState(() => emptySelection(mon));
+  // S3 : le menu de notification peut ouvrir directement Défilement ou Texte (copie directe).
+  const [localState, setState] = useState(() => initialMode ? selectMode(emptySelection(mon), initialMode) : emptySelection(mon));
+  const [copied, setCopied] = useState<number | null>(null);
   const state = !owner && mirror ? mirror.state : localState;
   const preset: RatioPreset = state.locked && state.ratio
     ? ratios.find(option => {
@@ -108,6 +124,22 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
     if (remote('confirm')) return;
     if (submitting.current || dimensionError || recognition) return;
     if (state.empty && needsRect(state.mode)) { if (previous) reuse(); return; }
+    if(state.mode==='ocr' && copyText) {
+      if(!sessionId){setError('Cette sélection n’est plus active. Relancez la capture.');return;}
+      submitting.current = true; setBusy(true); setError('');
+      try {
+        const request = captureRequest(state);
+        const result = await captureApi.copyText(sessionId, request.index, request.rect);
+        if (result.sessionId !== sessionId) throw { code: 'stale_selection' };
+        // Le natif a terminé la capture ; cet overlay ne garde que le toast, puis se ferme.
+        if (live.current) { setCopied(result.lines); window.setTimeout(() => { if (live.current) onEnd(); }, COPY_TOAST_MS); }
+        return; // submitting reste levé : plus aucune action sur cette sélection.
+      } catch (e) {
+        submitting.current = false;
+        if (live.current) { setBusy(false); setError(copyTextFailure(e)); }
+      }
+      return;
+    }
     if(state.mode==='ocr') {
       if(!sessionId){setError('Cette sélection n’est plus active. Relancez la capture.');return;}
       const request=captureRequest(state);
@@ -322,6 +354,10 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
   const displayDimensionError=!owner&&mirror?Object.values(mirror.dimensionErrors).filter(Boolean).join(' · '):dimensionError;
   const timerUsable = state.mode === 'area' || state.mode === 'screen';
   const showGhost = owner && empty && !!previous && !recognition;
+  // S3 : confirmation « Texte copié » (la fenêtre est réduite au toast côté natif, l'écran est rendu).
+  if (copied !== null) return <div className="aio-toast-host">
+    <div className="ps-float aio-toast ps-anim-float-in" role="status"><Icon name="check" />Texte copié{copied > 1 ? ` · ${copied} lignes` : ''}</div>
+  </div>;
   return <div data-testid="aio-surface" onPointerDown={down} onPointerMove={updatePointer} onPointerUp={up} onContextMenu={context}
     onPointerCancel={abortPointer} onLostPointerCapture={abortPointer} onPointerLeave={() => setHover(null)}
     style={{ position: 'fixed', inset: 0, userSelect: 'none', touchAction: 'none', cursor: needsRect(state.mode) ? 'crosshair' : 'default', overflow: 'hidden' }}>
@@ -356,7 +392,7 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
           <Button variant="ghost" size="sm" icon="restore" disabled={!previous || displayBusy || !needsRect(state.mode)} onClick={() => {if(!remote('previous'))reuse();}}>Dernière sélection</Button>
         </span>
         <Button variant="ghost" size="sm" disabled={displayBusy} onClick={() => void cancel()}>Annuler<Kbd keys="Échap" /></Button>
-        <Button variant="primary" size="sm" disabled={displayBusy || !!displayDimensionError || empty || linked&&!owner&&!mirror} onClick={() => void confirm()}>{state.mode==='ocr'?'Reconnaître le texte':'Capturer'}<Kbd keys="↵" /></Button>
+        <Button variant="primary" size="sm" disabled={displayBusy || !!displayDimensionError || empty || linked&&!owner&&!mirror} onClick={() => void confirm()}>{state.mode==='ocr'?(copyText?'Copier le texte':'Reconnaître le texte'):'Capturer'}<Kbd keys="↵" /></Button>
       </div>
       {needsRect(state.mode) && (empty
         ? <div className="aio-hud__row aio-hud__hint" role="group" aria-label="Dimensions et ratio">
@@ -377,7 +413,7 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
       {state.mode === 'screen' && <div className="aio-hud__row aio-hud__hint"><span className="t-sm t-2 aio-hint">Plein écran · {mon.w} × {mon.h} px{mon.primary ? ' · écran principal' : ''}</span></div>}
       {state.mode === 'scroll' && <Segmented options={[{value:'vertical',label:'Vertical'},{value:'horizontal',label:'Horizontal'}]} value={!owner&&mirror?mirror.scrollAxis:scrollAxis} ariaLabel="Axe de défilement" onChange={axis => { if (!submitting.current&&!remote('axis',axis)) setScrollAxis(axis); }} />}
 
-      {displayBusy && <span className="ps-help" role="status">Capture en cours…</span>}
+      {displayBusy && <span className="ps-help" role="status">{state.mode === 'ocr' && copyText ? 'Reconnaissance du texte…' : 'Capture en cours…'}</span>}
       {(displayDimensionError || displayError) && <span className="ps-help is-error" role="alert">{displayDimensionError || displayError}</span>}
     </div>}
   </div>;

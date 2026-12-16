@@ -167,6 +167,7 @@ pub fn run() {
             capture::selection_relay,
             capture::all_in_one_choose,
             capture::all_in_one_ocr,
+            capture::all_in_one_copy_text,
             capture::all_in_one_ocr_capabilities,
             capture::scroll_start,
             capture::scroll_begin,
@@ -218,7 +219,7 @@ pub fn run() {
             tray::install(app.handle())?;
             capture::trace("setup: tray + raccourci ok");
             capture::prepare_overlays(app.handle(), &screen::monitors())?;
-            quick::prepare(app.handle())?;
+            // S14 : l'accès rapide n'est plus créé ici (mémoire au repos) mais à la première capture.
             capture::trace("setup: fin");
             project::handle_launch(app.handle(), &std::env::args().collect::<Vec<_>>(), &std::env::current_dir()?);
             // Premier lancement : carte d'accueil (une seule fois, indicateur dans les réglages).

@@ -31,6 +31,7 @@ const SHORTCUT_ROWS: { key: ShortcutKey; label: string; description?: string; ic
   { key: 'shortcutScreen', label: 'Plein écran', icon: 'screen' },
   { key: 'shortcutTimer', label: 'Plein écran avec minuteur', icon: 'timer' },
   { key: 'shortcutScroll', label: 'Défilante', icon: 'scroll' },
+  { key: 'shortcutText', label: 'Copier du texte', description: 'Tracez une zone : son texte part dans le presse-papiers.', icon: 'ocr' },
   { key: 'shortcutHistory', label: 'Ouvrir l’historique', icon: 'history' },
 ];
 
@@ -163,6 +164,9 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
         { title: 'Précision', rows: [
           { label: 'Afficher la loupe', keywords: 'zoom pixel', render: () => <SettingRow label="Afficher la loupe" description="Agrandit les pixels autour du curseur pendant la sélection."><Toggle label="Afficher la loupe" checked={settings.showMagnifier} onChange={v => change('showMagnifier', v)} /></SettingRow> },
           { label: 'Afficher le viseur', keywords: 'croix réticule', render: () => <SettingRow label="Afficher le viseur" description="Lignes guides qui suivent le curseur."><Toggle label="Afficher le viseur" checked={settings.showCrosshair} onChange={v => change('showCrosshair', v)} /></SettingRow> },
+        ] },
+        { title: 'Retour', rows: [
+          { label: 'Son de capture', keywords: 'obturateur bruit audio déclic', render: () => <SettingRow label="Son de capture" description="Un déclic discret quand la capture est prise."><Toggle label="Son de capture" checked={settings.captureSound} onChange={v => change('captureSound', v)} /></SettingRow> },
         ] },
         { title: 'Minuteur', rows: [
           { label: 'Durée du minuteur', keywords: 'délai compte à rebours secondes', render: () => <SettingRow label="Durée du minuteur" description={fieldNote('timerSeconds', 'Pour « Plein écran avec minuteur ».')}><NumberField label="Durée du minuteur" hideLabel min={1} max={60} step={1} unit="s" value={settings.timerSeconds} onChange={v => change('timerSeconds', v)} /></SettingRow> },

@@ -4,7 +4,7 @@ import { shortcutProblem } from './shortcut';
 export const EDITOR_TOOLS = ['arrow', 'line', 'rect', 'rectFill', 'ellipse', 'text', 'counter', 'pencil', 'highlighter', 'blur', 'pixelate', 'spotlight'] as const;
 export type EditorDefaultTool = typeof EDITOR_TOOLS[number];
 /** Raccourcis globaux, un par action (vide = aucun). `areaShortcut` porte la capture tout-en-un. */
-export const SHORTCUT_KEYS = ['areaShortcut', 'shortcutArea', 'shortcutWindow', 'shortcutScreen', 'shortcutTimer', 'shortcutScroll', 'shortcutHistory'] as const;
+export const SHORTCUT_KEYS = ['areaShortcut', 'shortcutArea', 'shortcutWindow', 'shortcutScreen', 'shortcutTimer', 'shortcutScroll', 'shortcutText', 'shortcutHistory'] as const;
 export type ShortcutKey = typeof SHORTCUT_KEYS[number];
 
 export interface Settings {
@@ -21,9 +21,13 @@ export interface Settings {
   shortcutScreen: string;
   shortcutTimer: string;
   shortcutScroll: string;
+  /** « Copier du texte » : zone reconnue puis texte copié (S3). */
+  shortcutText: string;
   shortcutHistory: string;
   showMagnifier: boolean;
   showCrosshair: boolean;
+  /** Son d'obturateur court à la capture (C9). */
+  captureSound: boolean;
   timerSeconds: number;
   quickAccessSeconds: number;
   quickAccessPosition: 'bottom-left' | 'bottom-right';
@@ -35,8 +39,8 @@ export interface Settings {
 }
 export const defaults = (): Settings => ({
   version: 1, favoriteColors: [], theme: 'system', launchAtStartup: false, saveDirectory: '', imageFormat: 'png',
-  areaShortcut: 'Ctrl+Shift+S', shortcutArea: '', shortcutWindow: '', shortcutScreen: '', shortcutTimer: '', shortcutScroll: '', shortcutHistory: '',
-  showMagnifier: true, showCrosshair: true, timerSeconds: 3,
+  areaShortcut: 'Ctrl+Shift+S', shortcutArea: '', shortcutWindow: '', shortcutScreen: '', shortcutTimer: '', shortcutScroll: '', shortcutText: '', shortcutHistory: '',
+  showMagnifier: true, showCrosshair: true, captureSound: true, timerSeconds: 3,
   quickAccessSeconds: 8, quickAccessPosition: 'bottom-left', quickAccessSize: 'medium',
   editorDefaultTool: 'rect', editorThickness: 4, welcomeShown: false,
 });

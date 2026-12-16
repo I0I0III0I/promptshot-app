@@ -21,6 +21,7 @@ const ENTRIES: &[(&str, &str, &str, Option<ShortcutOf>)] = &[
     ("screen", "Plein écran", "screen", Some(|s| &s.shortcut_screen)),
     ("timer", "Plein écran avec minuteur", "timer", Some(|s| &s.shortcut_timer)),
     ("scroll", "Défilante", "scroll", Some(|s| &s.shortcut_scroll)),
+    ("text", "Copier du texte", "ocr", Some(|s| &s.shortcut_text)),
     ("-", "", "", None),
     ("pin", "Épingler la dernière capture", "pin", None),
     ("restore", "Rouvrir la dernière capture fermée", "restore", None),
@@ -104,7 +105,7 @@ macro_rules! menu_icons {
         }
     };
 }
-menu_icons!("apps", "area", "window", "screen", "timer", "scroll", "pin", "restore", "history", "settings", "close");
+menu_icons!("apps", "area", "window", "screen", "timer", "scroll", "ocr", "pin", "restore", "history", "settings", "close");
 
 /// PNG décodé et ramené à `size` px (les fichiers sont dessinés pour 16/20/24/32 px).
 fn scaled(png: &[u8], size: u32) -> Option<Image<'static>> {
@@ -156,7 +157,9 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             "window" => crate::capture::trigger(app, crate::capture::Mode::Window, 200),
             "screen" => crate::capture::trigger(app, crate::capture::Mode::Screen, 200),
             "timer" => crate::capture::trigger(app, crate::capture::Mode::Timer, 200),
-            "scroll" => crate::capture::trigger(app, crate::capture::Mode::Scroll, 200),
+            // S3 : tout-en-un ouvert directement sur Défilement, ou sur Texte avec copie directe.
+            "scroll" => crate::capture::trigger_all_in_one_with(app, crate::capture::AioStart::Scroll, 200),
+            "text" => crate::capture::trigger_all_in_one_with(app, crate::capture::AioStart::Text, 200),
             "pin" => pin_last(app),
             "restore" => crate::quick::restore(app),
             "history" => {
@@ -242,7 +245,7 @@ mod tests {
         assert_eq!(
             labels,
             [
-                "Capturer", "Zone", "Fenêtre", "Plein écran", "Plein écran avec minuteur", "Défilante",
+                "Capturer", "Zone", "Fenêtre", "Plein écran", "Plein écran avec minuteur", "Défilante", "Copier du texte",
                 "Épingler la dernière capture", "Rouvrir la dernière capture fermée", "Historique", "Réglages",
                 "Quitter PromptShot"
             ]

@@ -597,6 +597,7 @@ fn publish_ready(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<
                         if let Some(w) = b.get_webview_window(&session.owner) {
                             hide_hud(&w);
                         }
+                        crate::capture::shutter(&b);
                         flow(&b, json!({"type":"CONFIRM"}));
                         crate::quick::push_encoded_with_presentation(
                             &b,

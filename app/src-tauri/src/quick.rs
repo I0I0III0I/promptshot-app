@@ -120,8 +120,35 @@ impl QuickState {
     }
 }
 
-/// Fenêtre créée une fois au démarrage, cachée (même principe que les overlays de capture).
-pub fn prepare(app: &AppHandle) -> tauri::Result<()> {
+/// S14 : la fenêtre n'existe plus au démarrage (mémoire au repos < 150 Mo). Elle est créée à la
+/// première capture : préchauffée pendant la sélection (`prewarm`), sinon au dépôt de la première
+/// carte (`ensure`). Ensuite elle reste créée, cachée entre deux captures (comme les overlays).
+static PREPARING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Crée la fenêtre si besoin, sans jamais la doubler. Hors des rappels IPC synchrones (WebView2
+/// ne crée pas de vue pendant qu'il en sert une) : fil principal de la boucle, ou tâche asynchrone.
+pub fn ensure(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+    let built = match app.get_webview_window(LABEL) { Some(w) => Ok(w), None => build(app) };
+    PREPARING.store(false, Ordering::SeqCst);
+    built
+}
+
+/// Préchauffe la fenêtre en tâche de fond (file du fil principal), dès qu'une capture commence :
+/// la première carte apparaît alors aussi vite qu'avant. Sans effet si elle existe ou se prépare.
+pub fn prewarm(app: &AppHandle, delay_ms: u64) {
+    if app.get_webview_window(LABEL).is_some() || PREPARING.swap(true, Ordering::SeqCst) { return; }
+    let a = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+        let b = a.clone();
+        let queued = a.run_on_main_thread(move || {
+            if let Err(e) = ensure(&b) { eprintln!("accès rapide : {e}"); }
+        });
+        if queued.is_err() { PREPARING.store(false, Ordering::SeqCst); }
+    });
+}
+
+fn build(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     let w = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?w=quick".into()))
         .title("PromptShot — accès rapide")
         .decorations(false)
@@ -137,7 +164,7 @@ pub fn prepare(app: &AppHandle) -> tauri::Result<()> {
     // La pile n'apparaît jamais dans les captures suivantes (ni dans l'écran figé).
     screen::exclude_from_capture(w.hwnd()?.0 as _);
     crate::capture::webview_memory(&w, true);
-    Ok(())
+    Ok(w)
 }
 
 /// Nouvelle capture : vignette calculée depuis les pixels BGRA (pas de décodage du PNG).
@@ -176,6 +203,9 @@ pub(crate) fn push_encoded_with_presentation(app: &AppHandle, mode: Mode, rect: 
     let (cx, cy) = screen::cursor();
     let monitor = mons.iter().find(|m| m.contains(cx, cy)).or_else(|| mons.iter().find(|m| m.primary)).cloned()
         .unwrap_or_else(|| mons[0].clone());
+    // S14 : première capture sans préchauffage (plein écran immédiat) : la fenêtre naît ici ; sa page
+    // relit la pile au chargement (quick_list), aucune carte n'est perdue.
+    if let Err(e) = ensure(app) { eprintln!("accès rapide : {e}"); }
     let st = app.state::<QuickState>();
     let id = st.next.fetch_add(1, Ordering::SeqCst) + 1;
     // Arc<Vec> moves each existing buffer without reallocating/copying payload
@@ -208,6 +238,8 @@ pub(crate) fn restore_history_snapshot(st: &QuickState, entry: crate::history_st
     Ok(id)
 }
 pub(crate) fn restore_history(app: &AppHandle, entry: crate::history_store::Entry) -> Result<u64, String> {
+    // Fil principal via run_on_main_thread (history_adapter), jamais un rappel IPC synchrone.
+    ensure(app).map_err(|e| e.to_string())?;
     let id = restore_history_snapshot(&app.state::<QuickState>(), entry, &screen::monitors(), screen::cursor())?;
     changed(app);
     Ok(id)
@@ -351,7 +383,11 @@ fn restore_closed(st: &QuickState, mons: &[Monitor], (cx, cy): (i32, i32)) -> Re
 
 fn try_restore(app: &AppHandle) -> Result<(), String> {
     let st = app.state::<QuickState>();
-    if restore_closed(&st, &screen::monitors(), screen::cursor())? { changed(app); }
+    if restore_closed(&st, &screen::monitors(), screen::cursor())? {
+        // Peut venir d'une commande synchrone : création différée, la page relit la pile.
+        prewarm(app, 0);
+        changed(app);
+    }
     Ok(())
 }
 

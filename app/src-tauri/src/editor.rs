@@ -59,8 +59,19 @@ pub fn request_quit(app:&AppHandle){
     let pool=app.state::<EditorState>().pool.ready();
     let open=app.webview_windows().keys().any(|l|l.starts_with("editor-")&&Some(l)!=pool.as_ref());
     if !open{app.exit(0);return;}
-    std::thread::spawn(||{
-        rfd::MessageDialog::new().set_title("Projets ouverts").set_description("Fermez les éditeurs en enregistrant ou en abandonnant leurs modifications, puis choisissez à nouveau Quitter PromptShot.").show();
+    // S10 : dialogue natif homogène (titre PromptShot, boutons nommés).
+    let app=app.clone();
+    std::thread::spawn(move||{
+        let choice=crate::dialogs::choose(None,crate::dialogs::Level::Warning,
+            "Des captures sont encore ouvertes dans l’éditeur",
+            "Enregistrez ou abandonnez leurs modifications, puis choisissez à nouveau « Quitter PromptShot ».",
+            &["Afficher les éditeurs","Plus tard"],1);
+        if choice==0 {
+            let pool=app.state::<EditorState>().pool.ready();
+            for (label,w) in app.webview_windows() {
+                if label.starts_with("editor-")&&Some(&label)!=pool.as_ref() { let _=w.unminimize(); let _=w.set_focus(); }
+            }
+        }
     });
 }
 

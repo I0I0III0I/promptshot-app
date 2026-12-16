@@ -45,6 +45,13 @@ pub struct Capabilities {
     max_dimension: u32,
     max_pixels: u64,
 }
+impl Recognition {
+    /// Texte reconnu (S3 « Copier du texte »).
+    pub(crate) fn text(&self) -> &str { &self.text }
+}
+impl Capabilities {
+    pub(crate) fn languages(&self) -> &[String] { &self.available_languages }
+}
 #[derive(Default)]
 struct Admission(Arc<AtomicBool>);
 #[derive(Debug)]

@@ -171,9 +171,13 @@ pub struct Settings {
     pub shortcut_screen: String,
     pub shortcut_timer: String,
     pub shortcut_scroll: String,
+    /// S3 : « Copier du texte » (OCR direct vers le presse-papiers).
+    pub shortcut_text: String,
     pub shortcut_history: String,
     pub show_magnifier: bool,
     pub show_crosshair: bool,
+    /// C9 : son d'obturateur court à la capture effective.
+    pub capture_sound: bool,
     pub timer_seconds: u32,
     pub quick_access_seconds: u32,
     pub quick_access_position: String,
@@ -201,9 +205,11 @@ impl Default for Settings {
             shortcut_screen: String::new(),
             shortcut_timer: String::new(),
             shortcut_scroll: String::new(),
+            shortcut_text: String::new(),
             shortcut_history: String::new(),
             show_magnifier: true,
             show_crosshair: true,
+            capture_sound: true,
             timer_seconds: 3,
             quick_access_seconds: 8,
             quick_access_position: "bottom-left".into(),
@@ -224,6 +230,7 @@ pub enum Action {
     Screen,
     Timer,
     Scroll,
+    Text,
     History,
 }
 impl Settings {
@@ -236,6 +243,7 @@ impl Settings {
             (self.shortcut_screen.as_str(), Action::Screen),
             (self.shortcut_timer.as_str(), Action::Timer),
             (self.shortcut_scroll.as_str(), Action::Scroll),
+            (self.shortcut_text.as_str(), Action::Text),
             (self.shortcut_history.as_str(), Action::History),
         ]
         .into_iter()
@@ -506,6 +514,7 @@ fn run(app: &AppHandle, action: Action) {
         Action::Screen => trigger(app, Mode::Screen, 0),
         Action::Timer => trigger(app, Mode::Timer, 0),
         Action::Scroll => trigger(app, Mode::Scroll, 0),
+        Action::Text => crate::capture::trigger_all_in_one_with(app, crate::capture::AioStart::Text, 0),
         Action::History => {
             if let Err(e) = crate::history_window::show(app) {
                 eprintln!("historique : {e}");
@@ -1087,6 +1096,22 @@ mod tests {
         assert!(saved.welcome_shown);
         assert_eq!(saved.theme, "dark");
         assert_eq!(saved.shortcut_window, "Ctrl+Alt+W");
+    }
+    #[test]
+    fn capture_sound_defaults_on_and_older_files_gain_it() {
+        assert!(Settings::default().capture_sound);
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        old.as_object_mut().unwrap().remove("captureSound");
+        old.as_object_mut().unwrap().remove("shortcutText");
+        let s = decode(&old.to_string()).unwrap();
+        assert!(s.capture_sound);
+        assert_eq!(s.shortcut_text, "");
+        let mut off = Settings::default();
+        off.capture_sound = false;
+        off.shortcut_text = "Ctrl+Shift+T".into();
+        let back = decode(&serde_json::to_string(&off).unwrap()).unwrap();
+        assert!(!back.capture_sound);
+        assert!(back.bindings().contains(&("Ctrl+Shift+T", Action::Text)));
     }
     #[test]
     fn shortcut_labels_use_french_vocabulary() {

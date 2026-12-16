@@ -19,6 +19,8 @@ export const captureApi = {
   /** Rectangle en pixels physiques ABSOLUS (bureau virtuel). */
   finish: (index: number, rect: Rect) => invoke<void>('finish_area', { index, rect }),
   ocrCapabilities: () => invoke<import('../editor/ocr').OcrCapabilities>('all_in_one_ocr_capabilities'),
+  /** S3 « Copier du texte » : OCR natif de la zone figée, texte copié, capture terminée. */
+  copyText: (sessionId: string, index: number, rect: Rect) => invoke<{ sessionId: string; lines: number }>('all_in_one_copy_text', { sessionId, index, rect }),
   ocr: (sessionId: string, index: number, rect: Rect, language: import('../editor/ocr').OcrLanguage) => invoke<import('../editor/ocr').OcrResult & {sessionId:string}>('all_in_one_ocr', {sessionId,index,rect,language}),
   /** `rect` (absolu, physique) : minuteur appliqué à une zone (C6) ; capturée en direct à la fin du compte. */
   choose: (mode: 'window' | 'screen' | 'timer', index: number, rect?: Rect) => invoke<void>('all_in_one_choose', { mode, index, ...(rect ? { rect } : {}) }),

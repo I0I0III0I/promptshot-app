@@ -93,6 +93,22 @@ impl Mode {
     }
 }
 
+/// Mode initial du tout-en-un (S3) : le menu de notification ouvre directement « Défilement »
+/// ou « Copier du texte » (Texte, puis copie directe dans le presse-papiers).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AioStart { Area, Scroll, Text }
+
+impl AioStart {
+    /// Champs ajoutés au « capture-start » : mode présélectionné et copie directe du texte.
+    pub(crate) fn payload(self, payload: &mut serde_json::Value) {
+        match self {
+            AioStart::Area => {}
+            AioStart::Scroll => payload["initialMode"] = json!("scroll"),
+            AioStart::Text => { payload["initialMode"] = json!("ocr"); payload["copyText"] = json!(true); }
+        }
+    }
+}
+
 /// One immutable preferences snapshot per capture; shared by every monitor's overlay.
 pub(crate) fn start_payload(mode: Mode, active: usize, windows: serde_json::Value, settings: &crate::settings::Settings) -> serde_json::Value {
     json!({ "mode": mode, "active": active, "windows": windows,
@@ -110,6 +126,8 @@ struct Session {
     active: usize,
     mode: Mode,
     all_in_one: bool,
+    /// S3 : « Copier du texte » (OCR direct vers le presse-papiers).
+    copy_text: bool,
     /// Bound to these exact frames, zero until capture-start is published.
     ocr_generation: u64,
     timer_seconds: u32,
@@ -211,24 +229,33 @@ pub fn prepare_overlays(app: &AppHandle, mons: &[Monitor]) -> tauri::Result<()> 
 }
 
 /// Déclenche une capture. `delay_ms` laisse par exemple le menu de notification disparaître.
+/// « Défilante » ouvre le tout-en-un réglé sur Défilement (S3).
 pub fn trigger(app: &AppHandle, mode: Mode, delay_ms: u64) {
-    // Direct Zone uses the same bounded shared selection domain as the shortcut.
-    trigger_entry(app, mode, delay_ms, mode == Mode::Area);
+    match mode {
+        Mode::Scroll => trigger_all_in_one_with(app, AioStart::Scroll, delay_ms),
+        // Direct Zone uses the same bounded shared selection domain as the shortcut.
+        _ => trigger_entry(app, mode, delay_ms, mode == Mode::Area, AioStart::Area),
+    }
 }
 
 /// Reuses the existing configurable shortcut; V1 direct entry points remain unchanged.
 pub fn trigger_all_in_one(app: &AppHandle, delay_ms: u64) {
-    trigger_entry(app, Mode::Area, delay_ms, true);
+    trigger_all_in_one_with(app, AioStart::Area, delay_ms);
 }
 
-fn trigger_entry(app: &AppHandle, mode: Mode, delay_ms: u64, all_in_one: bool) {
+/// Tout-en-un ouvert sur un mode précis (S3 : Défilement, Copier du texte).
+pub fn trigger_all_in_one_with(app: &AppHandle, start: AioStart, delay_ms: u64) {
+    trigger_entry(app, Mode::Area, delay_ms, true, start);
+}
+
+fn trigger_entry(app: &AppHandle, mode: Mode, delay_ms: u64, all_in_one: bool, start: AioStart) {
     trace("trigger");
     let t0 = Instant::now();
     let a = app.clone();
     std::thread::spawn(move || {
         if delay_ms > 0 { std::thread::sleep(std::time::Duration::from_millis(delay_ms)); }
         let b = a.clone();
-        let _ = a.run_on_main_thread(move || begin(&b, mode, t0, all_in_one));
+        let _ = a.run_on_main_thread(move || begin(&b, mode, t0, all_in_one, start));
     });
 }
 
@@ -243,7 +270,7 @@ pub fn active(app: &AppHandle) -> bool {
     selecting || st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some() || scroll_capture::worker_busy()
 }
 
-fn begin(app: &AppHandle, mode: Mode, t0: Instant, all_in_one: bool) {
+fn begin(app: &AppHandle, mode: Mode, t0: Instant, all_in_one: bool, start: AioStart) {
     if crate::palette::active() { return; }
     trace("begin");
     let st = app.state::<CaptureState>();
@@ -257,7 +284,7 @@ fn begin(app: &AppHandle, mode: Mode, t0: Instant, all_in_one: bool) {
     let mons = screen::monitors();
     let active = active_monitor(&mons);
     match mode {
-        Mode::Scroll => begin(app, Mode::Area, t0, true),
+        Mode::Scroll => begin(app, Mode::Area, t0, true, AioStart::Scroll),
         Mode::Screen => {
             // Plein écran immédiat : l'écran du curseur, sans interface.
             let f = Frame::grab(&mons[active]);
@@ -271,7 +298,7 @@ fn begin(app: &AppHandle, mode: Mode, t0: Instant, all_in_one: bool) {
         Mode::Timer => {
             // Compte à rebours sur l'écran du curseur ; l'écran n'est PAS figé (on capture ce qui se passe à la fin).
             *st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Session {
-                frames: vec![], t0, timings, painted: vec![], active, mode, all_in_one: false, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: Some(mons[active].clone()), timer_rect: None, expect_paint: 1, windows: vec![], window_targets: vec![],
+                frames: vec![], t0, timings, painted: vec![], active, mode, all_in_one: false, copy_text: false, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: Some(mons[active].clone()), timer_rect: None, expect_paint: 1, windows: vec![], window_targets: vec![],
             });
             if let Err(e) = prepare_overlays(app, &mons) { eprintln!("overlays : {e}"); }
             show_overlay(app, &mons[active]);
@@ -295,13 +322,14 @@ fn begin(app: &AppHandle, mode: Mode, t0: Instant, all_in_one: bool) {
             timings.insert("ecran_fige_ms".into(), ms(t0));
             let n = frames.len();
             *st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Session {
-                frames, t0, timings, painted: vec![], active, mode, all_in_one, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: None, timer_rect: None, expect_paint: n, windows: windows.clone(), window_targets,
+                frames, t0, timings, painted: vec![], active, mode, all_in_one, copy_text: start == AioStart::Text, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: None, timer_rect: None, expect_paint: n, windows: windows.clone(), window_targets,
             });
             // 3. Interface de sélection au-dessus.
             if let Err(e) = prepare_overlays(app, &mons) { eprintln!("overlays : {e}"); }
             for m in &mons { show_overlay(app, m); }
             let mut payload = start_payload(mode, active, json!(windows), &settings);
             payload["allInOne"] = json!(all_in_one);
+            if all_in_one { start.payload(&mut payload); }
             emit_start(app, payload);
             if let Some(s) = st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() { s.timings.insert("overlays_affiches_ms".into(), ms(t0)); }
             flow(app, json!({ "type": "START", "mode": if mode == Mode::Window { "window" } else { "area" } }));
@@ -435,6 +463,9 @@ pub fn overlay_painted(app: AppHandle, index: usize, dpr: f64, inner_w: f64, inn
         s.timings.insert("clavier_obtenu".into(), if fg { 1.0 } else { 0.0 });
         s.timings.insert("clavier_ms".into(), ms(s.t0));
         test_hook(&app, "ready.json", &json!({ "timings": s.timings, "overlays": s.painted }));
+        drop(g);
+        // S14 : la sélection est prête ; l'accès rapide se prépare pendant que l'on trace la zone.
+        crate::quick::prewarm(&app, 250);
     }
 }
 
@@ -487,12 +518,27 @@ fn compose(frames: &[Frame], r: Rect) -> Vec<u8> {
     out
 }
 
+/// C9 : son d'obturateur court (WAV embarqué de 6 Ko, généré pour PromptShot).
+static SHUTTER: &[u8] = include_bytes!("../sounds/shutter.wav");
+
+/// Joue le son de capture si le réglage « Son de capture » est actif. Asynchrone (SND_ASYNC) :
+/// rend la main tout de suite, aucune latence ajoutée ; volume des sons système (SND_SYSTEM).
+/// Appelé à la capture effective (pixels pris), jamais à l'ouverture de l'overlay.
+pub(crate) fn shutter(app: &AppHandle) {
+    if !crate::settings::snapshot(app).capture_sound { return; }
+    use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT, SND_SYSTEM};
+    // SND_MEMORY : le pointeur désigne l'image WAV en mémoire (statique, valide pendant la lecture).
+    unsafe { PlaySoundW(SHUTTER.as_ptr().cast(), std::ptr::null_mut(), SND_ASYNC | SND_MEMORY | SND_NODEFAULT | SND_SYSTEM) };
+    test_hook_pub("shutter.json", &json!({ "played": true }));
+}
+
 /// Fin commune : encodage PNG hors du fil principal, mémorisation, sorties de test.
 fn deliver(app: &AppHandle, mode: Mode, rect: Rect, pixels: Vec<u8>, timings: BTreeMap<String, f64>) {
     deliver_with_presentation(app, mode, rect, pixels, timings, None);
 }
 
 fn deliver_with_presentation(app: &AppHandle, mode: Mode, rect: Rect, pixels: Vec<u8>, timings: BTreeMap<String, f64>, presentation_shadow: Option<bool>) {
+    shutter(app);
     flow(app, json!({ "type": "CONFIRM" }));
     let app2 = app.clone();
     std::thread::spawn(move || {
@@ -500,12 +546,12 @@ fn deliver_with_presentation(app: &AppHandle, mode: Mode, rect: Rect, pixels: Ve
             Ok(png) => png,
             Err(error) => {
                 // Sans ce message, la capture disparaissait en silence (panique du thread).
+                // S10 : dialogue natif homogène, sans détail technique (gardé dans le journal).
                 eprintln!("capture : {error}");
-                rfd::MessageDialog::new()
-                    .set_title("PromptShot — Capture")
-                    .set_description(format!("La capture n'a pas pu être enregistrée ({error}). Réessayez."))
-                    .set_level(rfd::MessageLevel::Error)
-                    .show();
+                crate::dialogs::error(
+                    "La capture n’a pas pu être enregistrée",
+                    "Réessayez. Si le problème persiste, fermez quelques applications puis redémarrez PromptShot.",
+                );
                 return;
             }
         };
@@ -599,6 +645,100 @@ pub async fn all_in_one_ocr(window: tauri::WebviewWindow, session_id: String, in
     Ok(result)
 }
 
+/// Langue de « Copier du texte » : la première langue préférée installée (même ordre que le panneau).
+fn preferred_language(available: &[String]) -> Option<&'static str> {
+    ["fr-FR", "en-US"].into_iter().find(|l| available.iter().any(|a| a == l))
+}
+
+/// Lignes non vides du texte reconnu (message de confirmation).
+fn text_lines(text: &str) -> usize { text.lines().filter(|l| !l.trim().is_empty()).count() }
+
+/// Toast de confirmation : 360 × 64 px CSS, centré en bas de la zone de travail, à 32 px du bord.
+fn toast_rect((wl, _wt, wr, wb): (i32, i32, i32, i32), scale: f64) -> (i32, i32, i32, i32) {
+    let (w, h, margin) = ((360.0 * scale).round() as i32, (64.0 * scale).round() as i32, (32.0 * scale).round() as i32);
+    (wl + (wr - wl - w) / 2, wb - margin - h, w, h)
+}
+const TOAST_MS: u64 = 1600;
+
+/// S3 « Copier du texte » : reconnaissance locale de la zone figée, texte copié dans le presse-papiers,
+/// puis fin de la capture. L'overlay appelant devient un petit toast (« Texte copié ») le temps de le lire ;
+/// le reste de l'écran est rendu tout de suite.
+#[tauri::command]
+pub async fn all_in_one_copy_text(app: AppHandle, window: tauri::WebviewWindow, session_id: String, index: usize, rect: Rect,
+    st: State<'_, CaptureState>) -> Result<serde_json::Value, serde_json::Value> {
+    let pixels = {
+        let guard = st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let s = guard.as_ref().ok_or_else(|| json!({"code":"stale_selection"}))?;
+        if !s.copy_text || !crate::aio_ocr::authorize(window.label(), index, &session_id, s.ocr_generation, s.all_in_one) {
+            return Err(json!({"code":"stale_selection"}));
+        }
+        let f = s.frames.get(index).ok_or_else(|| json!({"code":"invalid_pixels"}))?;
+        let m = &f.mon;
+        crate::aio_ocr::final_crop([m.x, m.y, m.w, m.h], [rect.x, rect.y, rect.w, rect.h], |x, y, w, h| f.read(x, y, w, h))
+            .map_err(|_| json!({"code":"invalid_pixels"}))?
+    };
+    let as_json = |e: crate::ocr_adapter::CommandError| serde_json::to_value(e).unwrap_or(json!({"code":"ocr_failed"}));
+    let caps = crate::ocr_adapter::local_capabilities().await.map_err(as_json)?;
+    let language = preferred_language(caps.languages()).ok_or_else(|| json!({"code":"language_unavailable"}))?;
+    let result = crate::ocr_adapter::recognize_frozen(rect.w as u32, rect.h as u32, pixels, language.into()).await.map_err(as_json)?;
+    let text = result.text().trim_end();
+    if text.trim().is_empty() { return Err(json!({"code":"no_text"})); }
+    {
+        // Annulée pendant la reconnaissance : rien n'est copié.
+        let guard = st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !guard.as_ref().is_some_and(|s| s.copy_text && s.ocr_generation.to_string() == session_id) {
+            return Err(json!({"code":"stale_selection"}));
+        }
+    }
+    arboard::Clipboard::new().and_then(|mut c| c.set_text(text.to_owned())).map_err(|e| {
+        eprintln!("copier du texte : presse-papiers : {e}");
+        json!({"code":"clipboard_unavailable"})
+    })?;
+    let lines = text_lines(text);
+    let (a, keep, id) = (app.clone(), window.label().to_owned(), session_id.clone());
+    let _ = app.run_on_main_thread(move || finish_copy_text(&a, &id, &keep));
+    Ok(json!({ "sessionId": session_id, "lines": lines, "language": language }))
+}
+
+/// Fin de « Copier du texte » sur le fil principal : écran figé et autres overlays retirés,
+/// l'overlay appelant réduit au toast, puis caché s'il n'a pas servi entre-temps à une autre capture.
+fn finish_copy_text(app: &AppHandle, session_id: &str, keep: &str) {
+    let st = app.state::<CaptureState>();
+    let session = {
+        let mut guard = st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !guard.as_ref().is_some_and(|s| s.ocr_generation.to_string() == session_id) { return; }
+        guard.take()
+    };
+    let Some(session) = session else { return };
+    // Réduire d'abord l'overlay au toast (l'écran figé est encore dessous : aucun éclair), puis rendre l'écran.
+    let monitor = session.frames.iter().find(|f| label(f.mon.index) == keep).map(|f| f.mon.clone());
+    if let (Some(w), Some(m)) = (app.get_webview_window(keep), monitor) {
+        if let Ok(h) = w.hwnd() {
+            let (x, y, pw, ph) = toast_rect(screen::work_area(&m), m.scale);
+            screen::place_rect(h.0 as _, x, y, pw, ph, true);
+        }
+    }
+    st.transparent.lock().unwrap_or_else(std::sync::PoisonError::into_inner).discard_prepared();
+    hide_window_overlays(&session_overlays(app, &session), Some(keep));
+    frozen::close_all();
+    flow(app, json!({ "type": "CANCEL" }));
+    let generation = st.selection_id.load(Ordering::SeqCst);
+    let (a, keep) = (app.clone(), keep.to_owned());
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(TOAST_MS));
+        let b = a.clone();
+        let _ = a.run_on_main_thread(move || {
+            let st = b.state::<CaptureState>();
+            // Une nouvelle capture a repris cet overlay (plein écran) : on n'y touche plus.
+            if st.selection_id.load(Ordering::SeqCst) != generation { return; }
+            if let Some(w) = b.get_webview_window(&keep) {
+                if let Ok(h) = w.hwnd() { screen::hide(h.0 as _); }
+                webview_memory(&w, true);
+            }
+        });
+    });
+}
+
 /// C6 : une zone n'accompagne que le minuteur, et doit tenir entièrement sur l'écran choisi.
 fn timer_zone(mode: Mode, m: &Monitor, rect: Option<Rect>) -> Result<Option<Rect>, String> {
     let Some(r) = rect else { return Ok(None) };
@@ -656,7 +796,7 @@ pub fn all_in_one_choose(app: AppHandle, mode: String, index: usize, rect: Optio
             end_session(&app);
             *st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Session {
                 frames: vec![], t0, timings, painted: vec![], active: index, mode: Mode::Timer,
-                all_in_one: false, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: Some(monitor.clone()), timer_rect, expect_paint: 1, windows: vec![], window_targets: vec![],
+                all_in_one: false, copy_text: false, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: Some(monitor.clone()), timer_rect, expect_paint: 1, windows: vec![], window_targets: vec![],
             });
             show_overlay(&app, &monitor);
             let mut payload = start_payload(Mode::Timer, index, json!([]), &settings);
@@ -783,6 +923,7 @@ pub fn finish_window_transparent(app: AppHandle, window: tauri::WebviewWindow, r
             match result {
                 Ok((png, thumb)) => {
                     let rect = Rect { x: target.x, y: target.y, w: target.w as i32, h: target.h as i32 };
+                    shutter(&b);
                     flow(&b, json!({ "type": "CONFIRM" }));
                     // Metadata is captured by this accepted request's closure.
                     // Source PNG/thumbnail stay untouched; no baked duplicate effect.
@@ -919,6 +1060,72 @@ impl TestOut for Vec<u8> { fn bytes(&self) -> std::io::Result<Vec<u8>> { Ok(self
 
 #[cfg(test)]
 mod all_in_one_tests {
+    #[test]
+    fn tray_entries_open_the_all_in_one_on_scroll_or_direct_text_copy() {
+        use super::*;
+        let mut p = json!({});
+        AioStart::Area.payload(&mut p);
+        assert_eq!(p, json!({}));
+        AioStart::Scroll.payload(&mut p);
+        assert_eq!(p, json!({ "initialMode": "scroll" }));
+        let mut p = json!({});
+        AioStart::Text.payload(&mut p);
+        assert_eq!(p, json!({ "initialMode": "ocr", "copyText": true }));
+        // « Défilante » (menu, raccourci, --capture scroll) passe par le tout-en-un réglé sur Défilement.
+        let source = include_str!("capture.rs");
+        assert!(source.contains("Mode::Scroll => trigger_all_in_one_with(app, AioStart::Scroll, delay_ms)"));
+        let tray = include_str!("tray.rs");
+        assert!(tray.contains("\"text\" => crate::capture::trigger_all_in_one_with(app, crate::capture::AioStart::Text, 200)"));
+        assert!(tray.contains("\"scroll\" => crate::capture::trigger_all_in_one_with(app, crate::capture::AioStart::Scroll, 200)"));
+    }
+    #[test]
+    fn copy_text_prefers_french_then_english_and_counts_visible_lines() {
+        use super::*;
+        assert_eq!(preferred_language(&["en-US".into(), "fr-FR".into()]), Some("fr-FR"));
+        assert_eq!(preferred_language(&["en-US".into()]), Some("en-US"));
+        assert_eq!(preferred_language(&["de-DE".into()]), None);
+        assert_eq!(text_lines("Bonjour\n\n  \nle monde\r\n"), 2);
+        assert_eq!(text_lines(""), 0);
+    }
+    #[test]
+    fn copy_text_toast_sits_centered_above_the_taskbar_at_each_scale() {
+        use super::*;
+        assert_eq!(toast_rect((0, 0, 1920, 1040), 1.0), (780, 944, 360, 64));
+        assert_eq!(toast_rect((-2560, -1440, 0, 0), 2.0), (-1640, -192, 720, 128));
+    }
+    #[test]
+    fn shutter_is_a_small_embedded_pcm_wave_played_asynchronously_at_effective_capture() {
+        use super::*;
+        assert!(SHUTTER.len() < 30 * 1024, "{} octets", SHUTTER.len());
+        assert_eq!(&SHUTTER[0..4], b"RIFF");
+        assert_eq!(&SHUTTER[8..12], b"WAVE");
+        let source = include_str!("capture.rs");
+        assert!(source.contains("SND_ASYNC | SND_MEMORY"));
+        // Capture effective : livraison (zone, fenêtre, plein écran, minuteur), WGC, défilante ; jamais begin().
+        let deliver = source.split("fn deliver_with_presentation").nth(1).unwrap();
+        assert!(deliver[..200].contains("shutter(app);"));
+        let begin = source.split("fn begin(").nth(1).unwrap().split("\nfn show_overlay").next().unwrap();
+        assert!(!begin.contains("shutter("));
+        assert!(include_str!("scroll_capture.rs").contains("crate::capture::shutter(&b);"));
+    }
+    #[test]
+    fn native_message_dialogs_all_go_through_the_dialogs_module() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|e| e == "rs") && path.file_name().unwrap() != "dialogs.rs" {
+                let text = std::fs::read_to_string(&path).unwrap();
+                assert!(!text.contains(concat!("rfd::", "MessageDialog")), "{}", path.display());
+            }
+        }
+    }
+    #[test]
+    fn quick_access_is_not_created_at_startup_but_prewarmed_by_the_first_capture() {
+        let lib = include_str!("lib.rs");
+        assert!(!lib.contains(concat!("quick::", "prepare(")));
+        assert!(include_str!("capture.rs").contains("crate::quick::prewarm(&app, 250);"));
+        assert!(include_str!("quick.rs").contains("if let Err(e) = ensure(app)"));
+    }
     #[test]
     fn configurable_shortcut_dispatches_all_in_one_without_a_second_registration() {
         let source = include_str!("settings.rs");

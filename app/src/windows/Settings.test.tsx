@@ -22,7 +22,7 @@ describe('fenêtre Réglages', () => {
   });
   it('dessine un enregistreur par action avec le vocabulaire « Maj »', () => {
     const html = renderToStaticMarkup(<PsRoot><Settings initialSettings={{ ...defaults(), shortcutArea: 'Ctrl+Shift+A' }} initialTab="shortcuts" /></PsRoot>);
-    for (const label of ['Capture tout-en-un', 'Zone', 'Fenêtre', 'Plein écran', 'Plein écran avec minuteur', 'Défilante', 'Ouvrir l’historique']) expect(html).toContain(label);
+    for (const label of ['Capture tout-en-un', 'Zone', 'Fenêtre', 'Plein écran', 'Plein écran avec minuteur', 'Défilante', 'Copier du texte', 'Ouvrir l’historique']) expect(html).toContain(label);
     expect(html).toContain('aria-label="Zone : Ctrl + Maj + A"');
     expect(html).toContain('>Maj<');
     expect(html).not.toContain('>Shift<');
