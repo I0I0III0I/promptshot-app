@@ -25,7 +25,7 @@ afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.unstubAl
 // Avant : Commencer/Arrêter et aucun scroll_begin automatique. Désormais : Terminer (↵) + Annuler, aperçu et taille cumulée.
 it('selects physical content then hands off to an automatic native live HUD, not finish_area',async()=>{
  await drawDefault(host,mon,1);
- await act(async()=>button('Défilement').click());
+ await act(async()=>button('Défilante').click());
  await act(async()=>button('Capturer').click());
  expect(native.invoke).toHaveBeenCalledWith('scroll_start',{sessionId:'42',index:0,rect:{x:-1600,y:-900,w:1280,h:720}});
  expect(native.invoke.mock.calls.some(([c])=>c==='finish_area')).toBe(false);

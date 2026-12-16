@@ -6,6 +6,8 @@ import { Button, Icon, IconButton, NumberField, Segmented, Kbd, Divider } from '
 import { captureApi, type Monitor, type ScrollAxis } from './api';
 import { contains, move, nudge, toEdge, toPhys, type Handle, type Pt, type Rect } from './geometry';
 import { RecognitionPanel, type FrozenRecognitionSnapshot } from '../editor/RecognitionPanel';
+import { getSettings } from '../settings/api';
+import type { OcrLanguageSetting } from '../settings/model';
 import '../editor/editor.css';
 import './allInOneHud.css';
 import { Loupe, Crosshair } from './Loupe';
@@ -22,7 +24,7 @@ const handles: Array<[Handle, number, number, string]> = [
 
 // Overlay lifetime only: never writes settings or an unrelated persistent store.
 const lastSelection = new Map<number, SelectionState>();
-const modes = [{ value: 'area', label: 'Zone', icon: 'area' }, { value: 'window', label: 'Fenêtre', icon: 'window' }, { value: 'screen', label: 'Plein écran', icon: 'screen' }, { value: 'ocr', label: 'Texte', icon: 'ocr' }, { value: 'scroll', label: 'Défilement', icon: 'scroll' }] as const;
+const modes = [{ value: 'area', label: 'Zone', icon: 'area' }, { value: 'window', label: 'Fenêtre', icon: 'window' }, { value: 'screen', label: 'Plein écran', icon: 'screen' }, { value: 'ocr', label: 'Texte', icon: 'ocr' }, { value: 'scroll', label: 'Défilante', icon: 'scroll' }] as const;
 const ratios = [{ value: 'free', label: 'Libre' }, { value: '1:1', label: '1:1' }, { value: '4:3', label: '4:3' }, { value: '16:9', label: '16:9' }, { value: '9:16', label: '9:16' }] as const;
 /** C6 : le minuteur agit en Zone et en Plein écran ; ailleurs il est désactivé avec la raison. */
 const timerReason: Record<string, string> = {
@@ -47,7 +49,7 @@ export const COPY_TOAST_MS = 1500;
 /** Un clic sans glisser (moins de 4 px CSS) ne crée pas de zone d'un pixel. */
 const CLICK_SLOP = 4;
 
-/** All-In-One : écran vierge où l'on trace partout (C1), badge de mesure collé à la zone (C2). */
+/** Capture tout-en-un : écran vierge où l'on trace partout (C1), badge de mesure collé à la zone (C2). */
 export function AllInOne({ mon, onEnd, sessionId, initialActive, initialMode, copyText = false, seconds = 3, showMagnifier = true, showCrosshair = true }: { initialActive?: number; initialMode?: 'scroll' | 'ocr'; copyText?: boolean; sessionId?: string; seconds?: number; mon: Monitor; onEnd: () => void; showMagnifier?: boolean; showCrosshair?: boolean }) {
   const linked = !!sessionId && initialActive !== undefined;
   const [active, setActive] = useState(initialActive ?? mon.index);
@@ -72,6 +74,9 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, initialMode, co
       return state.ratio![0] * h === state.ratio![1] * w;
     })?.value ?? 'free' : 'free';
   const [recognition,setRecognition]=useState<FrozenRecognitionSnapshot>();
+  // Réglages > Reconnaissance de texte : lu une fois par session (lecture seule).
+  const [ocrLanguage,setOcrLanguage]=useState<OcrLanguageSetting>('auto');
+  useEffect(()=>{let live=true;getSettings().then(s=>{if(live)setOcrLanguage(s.ocrLanguage);}).catch(()=>{});return()=>{live=false;};},[]);
   const [error, setError] = useState('');
   const [dimensionErrors, setDimensionErrors] = useState({ w: '', h: '' });
   const dimensionError = [dimensionErrors.w, dimensionErrors.h].filter(Boolean).join(' · ');
@@ -378,7 +383,7 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, initialMode, co
       {showCrosshair && <Crosshair p={hover.p} dpr={dpr} />}
       {showMagnifier && <Loupe index={mon.index} p={hover.p} cursorCss={hover.css} avoid={hudBox} />}
     </>}
-    {recognition ? <RecognitionPanel snapshot={recognition} onClose={()=>setRecognition(undefined)}/> : hud && <div ref={hudRef} className={`ps-float aio-hud ps-anim-float-in${hudTop ? ' is-top' : ''}`} onPointerDown={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onContextMenu={e => e.stopPropagation()}
+    {recognition ? <RecognitionPanel snapshot={recognition} preferredLanguage={ocrLanguage} onClose={()=>setRecognition(undefined)}/> : hud && <div ref={hudRef} className={`ps-float aio-hud ps-anim-float-in${hudTop ? ' is-top' : ''}`} onPointerDown={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onContextMenu={e => e.stopPropagation()}
       onPointerEnter={() => setOverHud(true)} onPointerLeave={() => setOverHud(false)}>
       <div className="aio-hud__row" role="group" aria-label="Modes et actions de capture">
         <Segmented options={modes} value={state.mode} onChange={pickMode} ariaLabel="Mode de capture" />

@@ -90,3 +90,8 @@
   .history-card, .history-notice, .history-selection, .history-empty { animation:none; }
   .history-card, .history-thumb, .history-filter, .history-gauge > span { transition:none; }
 }
+
+/* X3 : entrée et sortie de la fenêtre avec les jetons de mouvement du DS. */
+.history-window { animation:ps-fade-in var(--ps-move-in) both; }
+.history-window.ps-anim-pop-out { animation:ps-pop-out var(--ps-move-out) both; }
+@media (prefers-reduced-motion: reduce) { .history-window, .history-window.ps-anim-pop-out { animation:none; } }

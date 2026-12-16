@@ -37,7 +37,7 @@ it('opens the real panel from editor OCR control, recognizes automatically in Fr
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  try{
   await act(async()=>root.render(<Editor id={7}/>));
-  const trigger=host.querySelector<HTMLButtonElement>('[aria-label="Copier le texte (OCR / QR)"]');expect(trigger).not.toBeNull();expect(trigger!.disabled).toBe(false);
+  const trigger=host.querySelector<HTMLButtonElement>('[aria-label="Copier le texte ou un QR code"]');expect(trigger).not.toBeNull();expect(trigger!.disabled).toBe(false);
   await act(async()=>trigger!.click());expect(host.querySelector('[aria-label="Reconnaissance locale"]')).not.toBeNull();
   // No manual language check nor « Reconnaître » step: opening the panel starts OCR.
   const calls=native.invoke.mock.calls.filter(c=>c[0]==='editor_ocr');expect(calls).toHaveLength(1);

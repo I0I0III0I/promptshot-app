@@ -16,7 +16,7 @@ it('previews typed zero and Auto immediately, then commits margin and ratio once
  await act(async()=>input().focus());
  await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input(),'0');input().dispatchEvent(new Event('input',{bubbles:true}));});
  expect(preview).toHaveBeenLastCalledWith(expect.objectContaining({padding:0,ratio:'auto'}),false);expect(history.present.padding).toBe(12);
- expect(host.querySelector('[aria-label="Ratio du fond"] [aria-checked="true"]')?.textContent).toBe('Auto');
+ expect(host.querySelector('[aria-label="Ratio du fond"] [aria-checked="true"]')?.textContent).toBe('Libre');
  await act(async()=>input().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
  expect(history.present).toMatchObject({padding:0,ratio:'auto'});history=undo(history);expect(history.present).toMatchObject({padding:12,ratio:'1:1'});
  history=redo(history);await act(async()=>render());await setNumber(input(),'24');expect(history.present).toMatchObject({padding:24,ratio:'auto'});

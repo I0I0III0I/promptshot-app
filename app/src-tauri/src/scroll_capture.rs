@@ -147,7 +147,8 @@ pub(super) fn start(
         if let Ok(h) = window.hwnd() {
             screen::place(h.0 as _, &monitor, true);
         }
-        return Err(format!("Placement des commandes impossible : {e}"));
+        eprintln!("défilante : placement des commandes : {e}");
+        return Err("Les commandes de la capture défilante n’ont pas pu s’afficher. Recommencez.".into());
     }
     super::end_session(app); // frozen pixels discarded; never fed into the stitcher
     *st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Live {
@@ -178,7 +179,8 @@ pub(super) fn start(
         json!({"sessionId":id,"initiator":window.label(),"axis":axis}),
     ) {
         st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        return Err(format!("Transition défilante impossible : {e}"));
+        eprintln!("défilante : transition : {e}");
+        return Err("La capture défilante n’a pas pu démarrer. Recommencez.".into());
     }
     // Restore only this compact HUD. Siblings and frozen desktop stay hidden.
     if let Err(e) = window.show() {
@@ -272,7 +274,8 @@ fn arm_timer(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<(), 
     if let Err(e) = spawn {
         let mut guard = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(s) = guard.as_mut() {
-            fail(app, s, format!("Timer indisponible : {e}"));
+            eprintln!("défilante : minuteur : {e}");
+            fail(app, s, "La capture défilante n’a pas pu démarrer. Annulez puis recommencez.".into());
         }
         return Err(e.to_string());
     }
@@ -480,7 +483,8 @@ fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
         WORKER.store(false, Ordering::SeqCst);
         clock.release();
         if let Some(s) = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
-            fail(app, s, format!("Worker indisponible : {e}"));
+            eprintln!("défilante : assemblage : {e}");
+            fail(app, s, "La capture défilante n’a pas pu démarrer. Annulez puis recommencez.".into());
         }
     }
 }
@@ -528,7 +532,7 @@ fn publish_ready(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
-            return Err("Worker occupé".into());
+            return Err("Assemblage déjà en cours : patientez un instant.".into());
         }
         if !s.core.as_ref().is_some_and(|core| core.ready()) {
             WORKER.store(false, Ordering::SeqCst);
@@ -624,7 +628,8 @@ fn publish_ready(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<
         let mut guard = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(s) = guard.as_mut() {
             s.busy = false;
-            fail(app, s, format!("Worker indisponible : {e}"));
+            eprintln!("défilante : assemblage : {e}");
+            fail(app, s, "La capture défilante n’a pas pu démarrer. Annulez puis recommencez.".into());
         }
     }
     Ok(())

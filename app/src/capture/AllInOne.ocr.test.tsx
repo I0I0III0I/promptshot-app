@@ -14,8 +14,8 @@ const clipboard=vi.fn();
 function deferred<T>(){let resolve!:(v:T)=>void,reject!:(e:unknown)=>void;const promise=new Promise<T>((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}
 const button=(text:string)=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.includes(text))!;
 async function click(text:string){await act(async()=>button(text).click());}
-/** E15 language choice: DS Segmented « Langue OCR » (Français / Anglais), never a free-form fallback. */
-async function chooseLanguage(label:'Français'|'Anglais'){const radio=Array.from(host.querySelectorAll<HTMLButtonElement>('[aria-label="Langue OCR"] [role="radio"]')).find(b=>b.textContent===label)!;expect(radio,label).toBeDefined();await act(async()=>radio.click());}
+/** E15 language choice: DS Segmented « Langue de reconnaissance » (Français / Anglais), never a free-form fallback. */
+async function chooseLanguage(label:'Français'|'Anglais'){const radio=Array.from(host.querySelectorAll<HTMLButtonElement>('[aria-label="Langue de reconnaissance"] [role="radio"]')).find(b=>b.textContent===label)!;expect(radio,label).toBeDefined();await act(async()=>radio.click());}
 const ocrCalls=()=>native.invoke.mock.calls.filter(([cmd])=>cmd==='all_in_one_ocr');
 async function escape(){await act(async()=>{(host.querySelector<HTMLElement>('[aria-label="Reconnaissance locale"]')??window).dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));});}
 // C1 : écran vierge à l'ouverture ; on trace l'ancienne zone par défaut (1280 × 720 centrée).
@@ -101,7 +101,7 @@ it('selects Texte with physical ratio geometry and recognizes into the existing 
  expect(host.querySelector('[data-handle]')).toBeNull();
  expect(host.querySelector('[aria-label="Reconnaissance locale"]')?.getAttribute('style')).toContain('right: 0');
  expect(host.querySelector('[aria-label="Texte reconnu"]')?.textContent).toBe('SYNTH English');
- expect(host.querySelector('[aria-label="Langue OCR"]')).not.toBeNull();expect(clipboard).not.toHaveBeenCalled();
+ expect(host.querySelector('[aria-label="Langue de reconnaissance"]')).not.toBeNull();expect(clipboard).not.toHaveBeenCalled();
  expect(native.invoke.mock.calls.some(([cmd])=>['finish_area','editor_ocr','all_in_one_choose','timer_fire'].includes(cmd))).toBe(false);
  await click('Copier le texte');expect(clipboard).toHaveBeenCalledWith('SYNTH English');
  await escape();expect(host.querySelector('[aria-label="Mode de capture"]')).not.toBeNull();

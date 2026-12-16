@@ -6,6 +6,14 @@ export type EditorDefaultTool = typeof EDITOR_TOOLS[number];
 /** Raccourcis globaux, un par action (vide = aucun). `areaShortcut` porte la capture tout-en-un. */
 export const SHORTCUT_KEYS = ['areaShortcut', 'shortcutArea', 'shortcutWindow', 'shortcutScreen', 'shortcutTimer', 'shortcutScroll', 'shortcutText', 'shortcutHistory'] as const;
 export type ShortcutKey = typeof SHORTCUT_KEYS[number];
+/** Langue de la reconnaissance de texte (« auto » = première langue installée, français d’abord). */
+export const OCR_LANGUAGE_SETTINGS = ['auto', 'fr-FR', 'en-US'] as const;
+export type OcrLanguageSetting = typeof OCR_LANGUAGE_SETTINGS[number];
+/** Identifiants stables des préréglages de fond (editor/model/backgroundPresets.ts), « none » = aucun. */
+export const DEFAULT_BACKGROUNDS = ['none', 'tide', 'signal', 'ember', 'dawn', 'lagoon', 'iris', 'flare', 'mint', 'graphite', 'paper', 'noir',
+  'nuit-bleue', 'nuit-rose', 'braise', 'glacier', 'aube', 'citron', 'ocean', 'prisme', 'halo'] as const;
+export type DefaultBackground = typeof DEFAULT_BACKGROUNDS[number];
+export const BACKGROUND_PADDING_MAX = 512;
 
 export interface Settings {
   version: 1;
@@ -36,6 +44,12 @@ export interface Settings {
   editorThickness: number;
   /** Carte d'accueil du premier lancement déjà présentée. */
   welcomeShown: boolean;
+  /** Langue utilisée par la reconnaissance automatique (éditeur et capture Texte). */
+  ocrLanguage: OcrLanguageSetting;
+  /** Fond appliqué à l’ouverture d’une nouvelle capture (jamais à un projet rouvert). */
+  defaultBackground: DefaultBackground;
+  /** Marge de ce fond, en pixels. */
+  defaultBackgroundPadding: number;
 }
 export const defaults = (): Settings => ({
   version: 1, favoriteColors: [], theme: 'system', launchAtStartup: false, saveDirectory: '', imageFormat: 'png',
@@ -43,6 +57,7 @@ export const defaults = (): Settings => ({
   showMagnifier: true, showCrosshair: true, captureSound: true, timerSeconds: 3,
   quickAccessSeconds: 8, quickAccessPosition: 'bottom-left', quickAccessSize: 'medium',
   editorDefaultTool: 'rect', editorThickness: 4, welcomeShown: false,
+  ocrLanguage: 'auto', defaultBackground: 'none', defaultBackgroundPadding: 64,
 });
 export class SettingsValidationError extends Error {
   constructor(public readonly field: keyof Settings, message: string) {
@@ -65,10 +80,12 @@ export function validateSettings(input: unknown): Settings {
   oneOf('version', [1]); oneOf('theme', ['dark', 'light', 'system']); oneOf('imageFormat', ['png', 'jpg']);
   oneOf('quickAccessPosition', ['bottom-left', 'bottom-right']); oneOf('quickAccessSize', ['small', 'medium', 'large']);
   oneOf('editorDefaultTool', EDITOR_TOOLS);
+  oneOf('ocrLanguage', OCR_LANGUAGE_SETTINGS); oneOf('defaultBackground', DEFAULT_BACKGROUNDS);
   for (const [key, min, max, message] of [
     ['timerSeconds', 1, 60, 'Saisissez une durée entière de 1 à 60 secondes.'],
     ['quickAccessSeconds', 0, 300, 'Saisissez une durée entière de 0 à 300 secondes (0 = jamais).'],
     ['editorThickness', 1, 32, 'Saisissez une épaisseur entière de 1 à 32 px.'],
+    ['defaultBackgroundPadding', 0, BACKGROUND_PADDING_MAX, `Saisissez une marge entière de 0 à ${BACKGROUND_PADDING_MAX} px.`],
   ] as const) {
     if (!Number.isInteger(s[key]) || (s[key] as number) < min || (s[key] as number) > max) throw new SettingsValidationError(key, message);
   }

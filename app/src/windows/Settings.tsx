@@ -1,21 +1,25 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import { Button, GooeyScroll, Icon, IconButton, Input, NumberField, Segmented, Swatch, Toggle, SettingRow, TitleBar, PanelSection, Skeleton, useTheme, type IconName } from '../ds/components';
 import { getSettings, setSettings } from '../settings/api';
-import { EDITOR_TOOLS, SettingsValidationError, validateSettings, type EditorDefaultTool, type Settings as SettingsModel, type ShortcutKey } from '../settings/model';
+import { BACKGROUND_PADDING_MAX, DEFAULT_BACKGROUNDS, EDITOR_TOOLS, SettingsValidationError, validateSettings, type DefaultBackground, type EditorDefaultTool, type OcrLanguageSetting, type Settings as SettingsModel, type ShortcutKey } from '../settings/model';
+import { BACKGROUND_PRESET_LABELS, backgroundSwatch } from '../editor/model/backgroundPresetLabels';
 import { ShortcutRecorder } from '../settings/ShortcutRecorder';
 import { settingsError } from '../settings/errors';
+import { animateOut } from '../capture/motion';
 import './Settings.css';
 
-export type SettingsTab = 'general' | 'shortcuts' | 'capture' | 'quick' | 'editor' | 'history' | 'about';
+export type SettingsTab = 'general' | 'shortcuts' | 'capture' | 'quick' | 'editor' | 'background' | 'recognition' | 'history' | 'about';
 const TABS: { id: SettingsTab; label: string; icon: IconName; hint: string }[] = [
   { id: 'general', label: 'Général', icon: 'settings', hint: 'Apparence, démarrage et enregistrement.' },
   { id: 'shortcuts', label: 'Raccourcis', icon: 'keyboard', hint: 'Des raccourcis valables partout dans Windows.' },
   { id: 'capture', label: 'Capture', icon: 'area', hint: 'Précision de la sélection et minuteur.' },
   { id: 'quick', label: 'Accès rapide', icon: 'layers', hint: 'La pile de vignettes qui apparaît après chaque capture.' },
   { id: 'editor', label: 'Éditeur', icon: 'annotate', hint: 'Comment l’éditeur s’ouvre, et vos couleurs.' },
+  { id: 'background', label: 'Arrière-plan', icon: 'background', hint: 'Le fond posé sur chaque nouvelle capture ouverte dans l’éditeur.' },
+  { id: 'recognition', label: 'Reconnaissance de texte', icon: 'ocr', hint: 'Lecture du texte des captures, entièrement sur ce PC.' },
   { id: 'history', label: 'Historique', icon: 'history', hint: 'Les captures récentes, gardées sur ce PC.' },
   { id: 'about', label: 'À propos', icon: 'info', hint: '' },
 ];
@@ -24,6 +28,15 @@ const TOOL_LABELS: Record<EditorDefaultTool, [string, IconName]> = {
   ellipse: ['Ellipse', 'ellipse'], text: ['Texte', 'text'], counter: ['Compteur', 'counter'], pencil: ['Crayon', 'pencil'],
   highlighter: ['Surligneur', 'highlighter'], blur: ['Flou', 'blur'], pixelate: ['Pixeliser', 'pixelate'], spotlight: ['Projecteur', 'spotlight'],
 };
+const OCR_LANGUAGE_OPTIONS: { value: OcrLanguageSetting; label: string }[] = [
+  { value: 'auto', label: 'Automatique' }, { value: 'fr-FR', label: 'Français' }, { value: 'en-US', label: 'Anglais' },
+];
+const OCR_LANGUAGE_HELP: Record<OcrLanguageSetting, string> = {
+  auto: 'Français s’il est installé sur ce PC, sinon anglais.',
+  'fr-FR': 'Le texte est toujours lu en français.',
+  'en-US': 'Le texte est toujours lu en anglais.',
+};
+const backgroundLabel = (id: DefaultBackground) => id === 'none' ? 'Aucun' : BACKGROUND_PRESET_LABELS[id];
 const SHORTCUT_ROWS: { key: ShortcutKey; label: string; description?: string; icon: IconName }[] = [
   { key: 'areaShortcut', label: 'Capture tout-en-un', description: 'Tous les modes depuis un seul raccourci.', icon: 'apps' },
   { key: 'shortcutArea', label: 'Zone', icon: 'area' },
@@ -94,7 +107,7 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
     if (!settings) return;
     const next = { ...settings, [key]: value };
     try { validateSettings(next); }
-    catch (e) { setFieldErrors(f => ({ ...f, [key]: e instanceof Error ? e.message : String(e) })); return; }
+    catch (e) { setFieldErrors(f => ({ ...f, [key]: e instanceof SettingsValidationError ? e.message : settingsError(e) })); return; }
     setFieldErrors(f => { const { [key]: _, ...rest } = f; return rest; }); setError('');
     setLocal(next);
     if (key === 'theme') setPref(value as SettingsModel['theme']);
@@ -119,7 +132,12 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
     setError('');
     try { await invoke(name, args); } catch (e) { setError(settingsError(e)); }
   }
-  function close() { getCurrentWindow().close().catch(e => setError(settingsError(e))); }
+  // X3 : sortie animée (jetons DS), immédiate en mouvement réduit.
+  function close() {
+    const el = document.querySelector('.settings-window');
+    void animateOut(el, 'ps-anim-pop-out', 140).then(() => getCurrentWindow().close())
+      .catch(e => { el?.classList.remove('ps-anim-pop-out'); setError(settingsError(e)); });
+  }
   function minimize() { getCurrentWindow().minimize().catch(e => setError(settingsError(e))); }
 
   // L'erreur s'ajoute sous la description (le chemin du dossier, l'aide) sans la remplacer.
@@ -128,7 +146,7 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
     : description;
 
   const sections = useMemo<Record<SettingsTab, Section[]>>(() => {
-    if (!settings) return { general: [], shortcuts: [], capture: [], quick: [], editor: [], history: [], about: [] };
+    if (!settings) return { general: [], shortcuts: [], capture: [], quick: [], editor: [], background: [], recognition: [], history: [], about: [] };
     const owner = (key: ShortcutKey) => (value: string) => {
       const other = SHORTCUT_ROWS.find(r => r.key !== key && settings[r.key] === value);
       return other ? other.label : null;
@@ -207,6 +225,25 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
           </div> },
         ] },
       ],
+      background: [
+        { title: 'Nouvelle capture', rows: [
+          { label: 'Fond par défaut', keywords: 'arrière-plan fond dégradé couleur aucun ' + DEFAULT_BACKGROUNDS.map(backgroundLabel).join(' '), render: () => <div className="settings-backgrounds">
+            <div className="settings-backgrounds__head">
+              <span className="t-body">Fond par défaut</span>
+              <span className="t-sm t-3">{fieldNote('defaultBackground', settings.defaultBackground === 'none' ? 'Aucun : la capture s’ouvre telle quelle.' : `${backgroundLabel(settings.defaultBackground)} : posé à l’ouverture, modifiable ou retirable dans l’éditeur.`)}</span>
+            </div>
+            <BackgroundChoice value={settings.defaultBackground} onChange={v => change('defaultBackground', v)} />
+          </div> },
+          { label: 'Marge du fond', keywords: 'arrière-plan marge espace bord pixels', render: () => <SettingRow label="Marge du fond" description={fieldNote('defaultBackgroundPadding', settings.defaultBackground === 'none' ? 'Utilisée quand un fond par défaut est choisi.' : 'Espace entre la capture et le bord du fond.')}><NumberField label="Marge du fond" hideLabel min={0} max={BACKGROUND_PADDING_MAX} step={8} unit="px" value={settings.defaultBackgroundPadding} disabled={settings.defaultBackground === 'none'} onChange={v => change('defaultBackgroundPadding', v)} /></SettingRow> },
+          { label: 'Projets rouverts', keywords: 'arrière-plan pshot projet', render: () => <p className="t-sm t-3 settings-aside">Un projet .pshot rouvert garde toujours son propre fond.</p> },
+        ] },
+      ],
+      recognition: [
+        { title: 'Langue', rows: [
+          { label: 'Langue par défaut', keywords: 'reconnaissance texte ocr langue français anglais automatique lecture', render: () => <SettingRow label="Langue par défaut" description={fieldNote('ocrLanguage', OCR_LANGUAGE_HELP[settings.ocrLanguage])}><Segmented ariaLabel="Langue par défaut" value={settings.ocrLanguage} options={OCR_LANGUAGE_OPTIONS} onChange={v => change('ocrLanguage', v)} /></SettingRow> },
+          { label: 'Où elle s’applique', keywords: 'reconnaissance texte ocr capture tout-en-un éditeur', render: () => <p className="t-sm t-3 settings-aside">Utilisée par « Copier le texte » dans l’éditeur et par le mode Texte de la capture tout-en-un. Vous pouvez changer de langue à tout moment dans le panneau.</p> },
+        ] },
+      ],
       history: [
         { title: 'Conservation', rows: [
           { label: 'Durée de conservation', keywords: 'historique trente jours supprimer purge', render: () => <SettingRow label="Durée de conservation" description="Les captures de plus de 30 jours sont effacées automatiquement. Les projets .pshot ne sont jamais supprimés."><span className="t-mono settings-value">30 jours</span></SettingRow> },
@@ -252,6 +289,26 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
         </GooeyScroll>
       </main>
     </div>
+  </div>;
+}
+
+/** Groupe de pastilles (un seul arrêt de tabulation, flèches pour se déplacer) : « Aucun » puis les préréglages. */
+function BackgroundChoice({ value, onChange }: { value: DefaultBackground; onChange: (value: DefaultBackground) => void }) {
+  const group = useRef<HTMLDivElement>(null);
+  const index = Math.max(0, DEFAULT_BACKGROUNDS.indexOf(value));
+  const move = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const last = DEFAULT_BACKGROUNDS.length - 1;
+    const next = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? Math.min(last, index + 1) : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? Math.max(0, index - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? last : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    if (next !== index) onChange(DEFAULT_BACKGROUNDS[next]);
+    group.current?.querySelectorAll<HTMLButtonElement>('button')[next]?.focus();
+  };
+  return <div ref={group} className="settings-bg-grid" role="radiogroup" aria-label="Fond par défaut" onKeyDown={move}>
+    {DEFAULT_BACKGROUNDS.map((id, i) => <button key={id} type="button" role="radio" aria-checked={i === index} aria-label={backgroundLabel(id)} data-tip={backgroundLabel(id)} tabIndex={i === index ? 0 : -1}
+      className={`settings-bg-swatch${i === index ? ' is-on' : ''}${id === 'none' ? ' is-none' : ''}`} style={id === 'none' ? undefined : { background: backgroundSwatch(id) }} onClick={() => onChange(id)}>
+      {id === 'none' && <Icon name="close" size={14} />}
+    </button>)}
   </div>;
 }
 

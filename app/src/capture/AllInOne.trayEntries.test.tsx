@@ -36,9 +36,9 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-it('opens directly on Défilement when the tray asks for a scrolling capture', async () => {
+it('opens directly on Défilante when the tray asks for a scrolling capture', async () => {
   await open({ initialMode: 'scroll' });
-  expect(checked()).toBe('Défilement');
+  expect(checked()).toBe('Défilante');
   expect(host.querySelector('[aria-label="Axe de défilement"]')).not.toBeNull();
   await drawDefault(host, mon);
   await act(async () => button('Capturer')!.click());

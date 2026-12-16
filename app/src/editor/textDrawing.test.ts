@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawText, fitTextBox, layoutText } from './textDrawing';
+import { drawText, fitTextBox, layoutText, shadowContour } from './textDrawing';
 import { IDENTITY, TEXT_STYLES, type TextAnnotation } from './model/types';
 
 const annotation = (patch: Partial<TextAnnotation> = {}): TextAnnotation => ({
@@ -51,7 +51,7 @@ describe('drawText', () => {
     expect(glyphs.map(c => c.args)).toEqual(expectedLayout.lines.map(l => [l.text,l.x,l.y]));
     expect(glyphs.every(c => c.state.globalAlpha === 0.3 && c.state.textBaseline === 'top')).toBe(true);
     expect(glyphs.every(c => c.state.textAlign === 'left' && c.state.direction === 'ltr')).toBe(true);
-    expect(calls.filter(c => c.method === 'strokeText')).toHaveLength(style === 'outlined' ? expectedLayout.lines.length : 0);
+    expect(calls.filter(c => c.method === 'strokeText')).toHaveLength(style === 'outlined' || style === 'shadow' ? expectedLayout.lines.length : 0);
     // Box styles: ONE fitted rounded silhouette (one fill, one shadow), no fillRect.
     expect(calls.filter(c => c.method === 'fillRect')).toHaveLength(0);
     expect(calls.filter(c => c.method === 'fill')).toHaveLength(['filled', 'banner', 'speech'].includes(style) ? 1 : 0);
@@ -191,5 +191,28 @@ describe('premium text boxes (A5/A6)', () => {
     const size = fitTextBox(annotation({ style: 'filled', text: 'abc\nabcdef', fontSize: 10 }), measure);
     expect(size.w).toBeGreaterThan(60);
     expect(size.h).toBeGreaterThan(24);
+  });
+});
+
+describe('A7 : style « ombre » lisible quelle que soit l’encre', () => {
+  it('le halo se densifie avec la luminance de l’encre, clair derrière une encre très sombre', () => {
+    const alpha = (c: string) => shadowContour(c, 32).alpha;
+    expect(alpha('#C8FF4D')).toBeGreaterThanOrEqual(0.7); // lime
+    expect(alpha('#FAFAFA')).toBeGreaterThanOrEqual(0.7); // blanc
+    expect(alpha('#FFD43B')).toBeGreaterThan(alpha('#FF8A3D')); // jaune > orange
+    expect(alpha('#FF8A3D')).toBeGreaterThan(alpha('#3D7BFF')); // orange > bleu
+    expect(alpha('#3D7BFF')).toBeGreaterThanOrEqual(0.15);
+    expect(shadowContour('#C8FF4D', 32).color).toMatch(/^rgba\(0,0,0,/);
+    expect(shadowContour('#050506', 32).color).toMatch(/^rgba\(255,255,255,/);
+  });
+  it('le contour est tracé derrière les glyphes, flou compensé par le zoom, puis l’ombre douce', () => {
+    const { ctx, calls } = canvas();
+    drawText(ctx, annotation({ style: 'shadow', color: '#C8FF4D', opacity: 1, fontSize: 20, text: 'lime', transform: [2, 0, 0, 2, 0, 0] }), inks);
+    const stroke = calls.find(c => c.method === 'strokeText')!, glyph = calls.find(c => c.method === 'fillText')!;
+    expect(calls.indexOf(stroke)).toBeLessThan(calls.indexOf(glyph));
+    expect(stroke.state.strokeStyle).toBe(shadowContour('#C8FF4D', 20).color);
+    expect(stroke.state.lineJoin).toBe('round');
+    expect(glyph.state.fillStyle).toBe('#C8FF4D');
+    expect(Number(glyph.state.shadowBlur)).toBeGreaterThan(0);
   });
 });

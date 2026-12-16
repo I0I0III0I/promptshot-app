@@ -10,3 +10,6 @@
 .welcome__actions { display: flex; justify-content: flex-end; gap: var(--ps-s-2); margin-top: auto; }
 @keyframes welcome-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .welcome { animation: none; } }
+/* X3 : sortie (classe DS) prioritaire sur l'entrée locale. */
+.welcome.ps-anim-pop-out { animation: ps-pop-out var(--ps-move-out) both; }
+@media (prefers-reduced-motion: reduce) { .welcome.ps-anim-pop-out { animation: none; } }

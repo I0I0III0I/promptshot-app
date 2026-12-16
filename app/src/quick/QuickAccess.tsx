@@ -23,7 +23,7 @@ const api = {
   layout: (w: number, h: number, rects: unknown) => invoke<void>('quick_layout', { w, h, rects }),
 };
 
-const MODE_LABEL: Record<string, string> = { area: 'Zone', window: 'Fenêtre', screen: 'Plein écran', timer: 'Minuteur', scroll: 'Défilement' };
+const MODE_LABEL: Record<string, string> = { area: 'Zone', window: 'Fenêtre', screen: 'Plein écran', timer: 'Minuteur', scroll: 'Défilante' };
 type Action = 'copy' | 'save' | 'annotate' | 'close' | 'drag' | 'pin';
 /** X1 : phrases sans jargon ; seuls copie et enregistrement ont des causes connues à expliquer. */
 const FAILED: Record<Action, string> = {

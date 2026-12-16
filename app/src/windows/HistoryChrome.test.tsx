@@ -30,7 +30,8 @@ it('reports maximize rejection instead of silently closing or hiding history', a
     await act(async () => root.render(<HistoryWindow />));
     const max = host.querySelector<HTMLButtonElement>('button[aria-label="Agrandir"]'); expect(max).not.toBeNull();
     await act(async () => max!.click());
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain('native refused');
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('La fenêtre n’a pas pu être agrandie. Réessayez.');
+    expect(host.textContent).not.toContain('native refused');
     expect(host.querySelector('.history-window')).not.toBeNull(); expect(native.close).not.toHaveBeenCalled();
   } finally { await act(async () => root.unmount()); host.remove(); }
 });

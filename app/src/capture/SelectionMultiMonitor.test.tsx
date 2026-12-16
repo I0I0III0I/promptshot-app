@@ -48,7 +48,7 @@ it('keeps one primary HUD and one rectangle on the last clicked screen, with own
   await act(async()=>emit('selection-state',{sessionId:'old',active:0,revision:99999,snapshot:null}));
   expect(hosts[0].querySelector('[data-testid="aio-selection"]')).toBeNull();
   const button=(text:string)=>[...document.querySelectorAll('button')].find(b=>b.textContent?.includes(text))!;
-  await act(async()=>button('Défilement').click());await act(async()=>button('Capturer').click());
+  await act(async()=>button('Défilante').click());await act(async()=>button('Capturer').click());
   expect(bus.invoke).toHaveBeenCalledWith('scroll_start',{sessionId:'501',index:1,rect:{x:-2385,y:-1185,w:150,h:75}});
   await act(async()=>emit('scroll-started',{sessionId:'501',initiator:'overlay-1'}));
   expect(hosts[0].textContent).toBe('');

@@ -4,6 +4,7 @@ import {readQrFinalDocument,type QrResult} from './qr';
 import './recognition.css';
 import {localOcrCapabilities,recognizeFinalDocument,type OcrCapabilities,type OcrLanguage,type OcrResult} from './ocr';
 import type {EditorDocument} from './model/types';
+import type {OcrLanguageSetting} from '../settings/model';
 export interface RecognitionSnapshot {doc:EditorDocument;source:CanvasImageSource;colors:{light:string;dark:string};sources:ReadonlyMap<string,CanvasImageSource>}
 export interface FrozenRecognitionSnapshot {capabilities:()=>Promise<OcrCapabilities>;recognize:(language:OcrLanguage)=>Promise<OcrResult>}
 type Snapshot=RecognitionSnapshot|FrozenRecognitionSnapshot;
@@ -21,13 +22,15 @@ function failure(error:unknown):string {
  if(code==='invalid_pixels'||error instanceof Error&&/dimensions/i.test(error.message))return 'Image trop grande pour la reconnaissance.';
  return 'Reconnaissance impossible.';
 }
-export function RecognitionPanel({snapshot,onClose}: {snapshot:Snapshot;onClose:()=>void}) {
+/** `preferredLanguage` comes from Réglages > Reconnaissance de texte: « auto » keeps the
+ * first installed language (French first); an explicit language is always requested as is. */
+export function RecognitionPanel({snapshot,onClose,preferredLanguage='auto'}: {snapshot:Snapshot;onClose:()=>void;preferredLanguage?:OcrLanguageSetting}) {
  const frozen='recognize' in snapshot;
  const [chosen,setChosen]=useState<OcrLanguage>();
  const [capabilities,setCapabilities]=useState<OcrCapabilities>();
  const [checking,setChecking]=useState(true),[capError,setCapError]=useState('');
  // Explicit choice wins; otherwise the first preferred language actually installed.
- const language=chosen??PREFERRED.find(l=>capabilities?.available_languages.includes(l));
+ const language=chosen??(preferredLanguage!=='auto'&&capabilities?preferredLanguage:PREFERRED.find(l=>capabilities?.available_languages.includes(l)));
  const available=!!language&&!!capabilities?.available_languages.includes(language);
  const [outcome,setOutcome]=useState<Outcome<string>>();
  const [qrOutcome,setQrOutcome]=useState<Outcome<QrResult>>();
@@ -142,7 +145,7 @@ export function RecognitionPanel({snapshot,onClose}: {snapshot:Snapshot;onClose:
     {visible?.value&&<GooeyScroll className="ed-recognition-scroll" ariaLabel="Défilement du texte reconnu"><pre tabIndex={0} aria-label="Texte reconnu" className="t-mono ed-recognition-value">{visible.value}</pre></GooeyScroll>}
     {visible?.value===''&&<p role="status" className="t-sm t-3">Aucun texte reconnu.</p>}
     <div className="ed-recognition-row"><span className="t-sm t-2">Conserver les sauts de ligne</span><Toggle label="Conserver les sauts de ligne" checked={keepLines} onChange={value=>{setKeepLines(value);setCopyStatus('');}}/></div>
-    {capabilities&&language&&<div className="ed-recognition-row"><span className="t-sm t-2">Langue</span><Segmented<OcrLanguage> ariaLabel="Langue OCR" value={language} onChange={setChosen} options={[{value:'fr-FR',label:'Français'},{value:'en-US',label:'Anglais'}]}/></div>}
+    {capabilities&&language&&<div className="ed-recognition-row"><span className="t-sm t-2">Langue</span><Segmented<OcrLanguage> ariaLabel="Langue de reconnaissance" value={language} onChange={setChosen} options={[{value:'fr-FR',label:'Français'},{value:'en-US',label:'Anglais'}]}/></div>}
     <Button variant="primary" icon={copyStatus==='Texte copié'?'check':'copy'} className="ed-recognition-wide" disabled={!visible?.value||copyBusy} onClick={()=>visible?.value&&void copy(keepLines?visible.value:visible.value.replace(/\r?\n/g,' '),'Texte copié')}>Copier le texte</Button>
     {copyStatus&&<p role="status" className="t-sm t-2 ed-recognition-note"><Icon name="check" size={14}/>{copyStatus}</p>}
     {copyError&&<p role="alert" className="t-sm">{copyError}</p>}

@@ -35,3 +35,9 @@ describe('pont de persistance', () => {
     await expect(getSettings()).rejects.toThrow('version plus récente');
   });
 });
+import { settingsError as humanSettingsError } from './errors';
+describe('X1 : erreurs des Réglages', () => {
+  it.each(['Accès refusé. (os error 5)', 'dossier C:\\Users\\SYNTH : refusé', 'failed to open file', '0x800401D0'])('%s → message générique', raw =>
+    expect(humanSettingsError(new Error(raw))).toBe('Une erreur inattendue est survenue. Réessayez ; si elle persiste, redémarrez PromptShot.'));
+  it('garde un message déjà rédigé', () => expect(humanSettingsError('Choisissez un dossier sur ce PC.')).toBe('Choisissez un dossier sur ce PC.'));
+});

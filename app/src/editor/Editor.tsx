@@ -16,6 +16,9 @@ import {exportWorkspaceRaster} from './workspaceExport';
 import { Palette } from './Palette';
 import {RecognitionPanel,type RecognitionSnapshot} from './RecognitionPanel';
 import {BackgroundPanel,DEFAULT_BACKGROUND} from './BackgroundPanel';
+import {initialBackground} from './defaultBackground';
+import {animateOut} from '../capture/motion';
+import type {OcrLanguageSetting} from '../settings/model';
 import {BackgroundPreview} from './BackgroundPreview';
 import {readBackgroundAsset} from './backgroundAsset';
 import {presentationGeometry} from './presentationShadow';
@@ -147,6 +150,8 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
   const [chosenColor, setChosenColor] = useState<HexColor | null>(null);
   // Valeurs des prochains tracés, une par réglage de l'inspecteur (extensible : inspector.ts).
   const [styleDefaults, setStyleDefaults] = useState<Record<string, StyleValue>>({});
+  // Réglages > Reconnaissance de texte : langue demandée à l'ouverture du panneau.
+  const [ocrLanguage, setOcrLanguage] = useState<OcrLanguageSetting>('auto');
   const thickness = Number(styleDefaults.thickness ?? 4);
   // Réglages > Éditeur (S1) : outil et épaisseur au lancement, sans écraser un choix déjà fait.
   useEffect(() => {
@@ -155,6 +160,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
       if (!live) return;
       setTool(t => t === 'rect' ? s.editorDefaultTool : t);
       setStyleDefaults(d => d.thickness === undefined ? { ...d, thickness: s.editorThickness } : d);
+      setOcrLanguage(s.ocrLanguage);
     }).catch(() => {});
     return () => { live = false; };
   }, []);
@@ -249,7 +255,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
     doc:visibleDocument(doc),source:img,sources:new Map(sourceCanvases.current),
     colors:{light:cssVar(root.current,'--ps-white'),dark:cssVar(root.current,'--ps-black')},
   }:null,[doc,img]);
-  const closeRecognition=()=>{setRecognition(false);root.current?.querySelector<HTMLButtonElement>('[aria-label="Copier le texte (OCR / QR)"]')?.focus();};
+  const closeRecognition=()=>{setRecognition(false);root.current?.querySelector<HTMLButtonElement>('[aria-label="Copier le texte ou un QR code"]')?.focus();};
   useEffect(()=>{setRecognition(false);},[id,project]);
   useEffect(()=>{setBackgroundOpen(false);setEditingContent(false);assetEpoch.current++;},[id,project]);
   const original=useRef<PshotFile['image'] | null>(null);
@@ -352,7 +358,9 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
     });
     marks.current.info_request=performance.now();
     const infoPromise=invoke<Info | null>('quick_info', { id }).then(i=>{marks.current.info_received=performance.now();return i;});
-    Promise.all([infoPromise, decoded, fontsReady]).then(([i]) => {
+    // Réglages > Arrière-plan : relus à chaque nouvelle capture (fenêtre réutilisée), jamais pour un projet.
+    const preferences=readEditorDefaults().catch(()=>null);
+    Promise.all([infoPromise, decoded, fontsReady, preferences]).then(([i,,,prefs]) => {
       if (disposed) return;
       if (!i) { setLoadError('La capture a expiré ou n’est plus disponible.'); void invoke('editor_ready'); return; }
       marks.current.info = performance.now();
@@ -365,7 +373,11 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
       source.getContext('2d')!.drawImage(im,0,0);marks.current.source_canvas_done=performance.now();setImg(source);
       trace?.mark('source_canvas_done');
 
-      const initial={ ...createDocument({ w: i.w, h: i.h, ref: `capture:${i.id}` }), ...(typeof i.presentationShadow==='boolean'?{presentationShadow:i.presentationShadow}:{}) };
+      if(prefs)setOcrLanguage(prefs.ocrLanguage);
+      const created={ ...createDocument({ w: i.w, h: i.h, ref: `capture:${i.id}` }), ...(typeof i.presentationShadow==='boolean'?{presentationShadow:i.presentationShadow}:{}) };
+      // Fond par défaut : fait partie de l'état initial (pas une modification à enregistrer ni à annuler).
+      const background=prefs?initialBackground(created,prefs):undefined;
+      const initial=background?{...created,background}:created;
       pristine.current=initial;
       dispatch({ type: 'init', doc: initial });
     }).catch(e=>{if(!disposed){setLoadError(friendlyError(e,'La capture a expiré ou n’est plus disponible.'));void invoke('editor_ready');}});
@@ -531,7 +543,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
       const {w,h}=backgroundContentSize(d);
       const presentationShadow=shadow??d.presentationShadow;
       presentationGeometry(w,h,background,presentationShadow);
-      if(background?.fill.type==='image'&&d.image.w*d.image.h+(d.sources??[]).reduce((n,s)=>n+s.w*s.h,0)+background.fill.w*background.fill.h>134217728)throw new Error('Sources limitées à 128 Mpx');
+      if(background?.fill.type==='image'&&d.image.w*d.image.h+(d.sources??[]).reduce((n,s)=>n+s.w*s.h,0)+background.fill.w*background.fill.h>134217728)throw new Error('Trop d’images dans ce document : 128 mégapixels au total au maximum.');
       const {background:old,...rest}=d;
       const next=background?{...rest,background,...(shadow!==undefined?{presentationShadow}: {})}:rest;
       if(JSON.stringify(old)===JSON.stringify(background)&&(d.presentationShadow??false)===(presentationShadow??false))return;
@@ -633,8 +645,10 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
         if(choice!=='save'&&choice!=='discard')return;
         if(choice==='save'&&(!await saveProject()||latestDoc.current!==savedDoc.current))return;
       }
+      // X3 : sortie animée (jetons DS), immédiate en mouvement réduit.
+      await animateOut(root.current,'ps-anim-pop-out',140);
       allowClose.current=true;await win.close();
-    }catch(e){allowClose.current=false;setImageError(friendlyError(e,'La fenêtre n’a pas pu être fermée.'));}
+    }catch(e){allowClose.current=false;root.current?.classList.remove('ps-anim-pop-out');setImageError(friendlyError(e,'La fenêtre n’a pas pu être fermée.'));}
     finally{closing.current=false;}
   };
   const closeHandler=useRef(requestClose);closeHandler.current=requestClose;
@@ -1125,7 +1139,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
               ))}
               <Divider />
               <IconButton icon="background" label="Arrière-plan" size="sm" active={backgroundOpen} disabled={!doc||importBusy} onClick={()=>{if(backgroundOpen)closeBackground();else{setRecognition(false);setSelected(null);setEditingContent(false);setBackgroundOpen(true);}}} />
-              <IconButton icon="ocr" label="Copier le texte (OCR / QR)" size="sm" active={recognition} disabled={!recognitionSnapshot||importBusy} onClick={()=>{if(recognition)closeRecognition();else{setBackgroundOpen(false);assetEpoch.current++;setRecognition(true);}}} />
+              <IconButton icon="ocr" label="Copier le texte ou un QR code" size="sm" active={recognition} disabled={!recognitionSnapshot||importBusy} onClick={()=>{if(recognition)closeRecognition();else{setBackgroundOpen(false);assetEpoch.current++;setRecognition(true);}}} />
               <Divider />
               <IconButton icon="undo" label="Annuler" shortcut={['Ctrl','Z']} size="sm" disabled={!hist || !canUndo(hist)} onClick={() => dispatch({ type: 'undo' })} />
               <IconButton icon="redo" label="Rétablir" shortcut={['Ctrl','Y']} size="sm" disabled={!hist || !canRedo(hist)} onClick={() => dispatch({ type: 'redo' })} />
@@ -1229,7 +1243,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
           {textEdit&&!backgroundOpen&&<TextEditor annotation={textEdit.draft} zoom={z} origin={origin} caret={textEdit.draft.style==='filled'||textEdit.draft.style==='banner'||textEdit.draft.style==='speech'?cssVar(root.current,'--ps-white'):textEdit.draft.color}
             onChange={text=>setTextEdit(t=>t&&{...t,draft:fitTextBox({...t.draft,text},t.auto)})} onDone={finishTextEdit} />}
         </main>
-        {recognition&&recognitionSnapshot?<div className={narrow?'ed-drawer':'ed-side'}><RecognitionPanel snapshot={recognitionSnapshot} onClose={closeRecognition}/></div>:backgroundOpen&&doc?<div className={narrow?'ed-drawer':'ed-side'}><BackgroundPanel revision={doc} value={doc.background} onChange={changeBackground} onMarginPreview={(background,shadow)=>{
+        {recognition&&recognitionSnapshot?<div className={narrow?'ed-drawer':'ed-side'}><RecognitionPanel snapshot={recognitionSnapshot} onClose={closeRecognition} preferredLanguage={ocrLanguage}/></div>:backgroundOpen&&doc?<div className={narrow?'ed-drawer':'ed-side'}><BackgroundPanel revision={doc} value={doc.background} onChange={changeBackground} onMarginPreview={(background,shadow)=>{
           if(!background){setMarginPreview(null);return;}
           const d=latestDoc.current;if(!d)return;
           try{const {w,h}=backgroundContentSize(d);const presentationShadow=shadow??d.presentationShadow;presentationGeometry(w,h,background,presentationShadow);setMarginPreview({base:d,background,presentationShadow});setImageError('');}

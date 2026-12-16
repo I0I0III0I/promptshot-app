@@ -35,6 +35,22 @@ describe('fenêtre Réglages', () => {
     expect(html).toContain('Retirer #FF4B3E des favoris');
     expect(html).toContain('Ajouter aux favoris');
   });
+  it('onglet Arrière-plan : « Aucun » puis les 20 fonds aux noms français, marge désactivée sans fond', () => {
+    const none = renderToStaticMarkup(<PsRoot><Settings initialSettings={defaults()} initialTab="background" /></PsRoot>);
+    expect(none).toContain('Fond par défaut'); expect(none).toContain('aria-label="Aucun"');
+    expect(none.match(/role="radio"/g)).toHaveLength(21);
+    for (const name of ['Marée', 'Tison', 'Nuit bleue', 'Océan']) expect(none).toContain(`aria-label="${name}"`);
+    for (const name of ['Tide', 'Ember', 'Lagoon', 'Dawn']) expect(none).not.toContain(`aria-label="${name}`);
+    expect(none).toContain('Un projet .pshot rouvert garde toujours son propre fond.');
+    expect(none).toMatch(/role="spinbutton" aria-valuenow="64"[^>]*disabled/);
+    const tide = renderToStaticMarkup(<PsRoot><Settings initialSettings={{ ...defaults(), defaultBackground: 'tide', defaultBackgroundPadding: 96 }} initialTab="background" /></PsRoot>);
+    expect(tide).toContain('Marée : posé à l’ouverture'); expect(tide).toContain('value="96"');
+  });
+  it('onglet Reconnaissance de texte : Automatique, Français, Anglais', () => {
+    const html = renderToStaticMarkup(<PsRoot><Settings initialSettings={{ ...defaults(), ocrLanguage: 'en-US' }} initialTab="recognition" /></PsRoot>);
+    for (const text of ['Reconnaissance de texte', 'Langue par défaut', 'Automatique', 'Français', 'Anglais', 'Le texte est toujours lu en anglais.', 'capture tout-en-un']) expect(html).toContain(text);
+    expect(html).not.toMatch(/>OCR</);
+  });
   it('À propos : marque, dossiers et accueil', () => {
     const html = renderToStaticMarkup(<PsRoot><Settings initialSettings={defaults()} initialTab="about" /></PsRoot>);
     for (const text of ['PromptShot', 'Dossier des captures', 'Dossier des réglages', 'Bienvenue dans PromptShot', '© 2026 PromptShot']) expect(html).toContain(text);

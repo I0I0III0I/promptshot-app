@@ -97,17 +97,18 @@ pub async fn quick_pin(app: AppHandle, window: WebviewWindow, id: u64) -> Result
         .build();
     let win = match built {
         Ok(win) => win,
-        Err(e) => { pins.forget(&label); return Err(format!("création de la flottante : {e}")); }
+        Err(e) => { pins.forget(&label); eprintln!("création de la flottante : {e}"); return Err("La capture n’a pas pu être épinglée. Réessayez.".into()); }
     };
     if pins.original(&label).is_none() {
         let _ = win.destroy();
-        return Err("flottante fermée pendant l’ouverture".into());
+        return Err("La capture épinglée a été fermée pendant son ouverture.".into());
     }
     let layout = win.set_size(tauri::PhysicalSize::new(place[2] as u32, place[3] as u32))
         .and_then(|_| win.set_position(tauri::PhysicalPosition::new(place[0], place[1])));
     if let Err(e) = layout {
         let _ = win.destroy();
-        return Err(format!("placement de la flottante : {e}"));
+        eprintln!("placement de la flottante : {e}");
+        return Err("La capture épinglée n’a pas pu être placée à l’écran. Réessayez.".into());
     }
 
     if let Err(e) = win.show() {

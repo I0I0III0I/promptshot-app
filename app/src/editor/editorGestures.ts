@@ -114,9 +114,11 @@ export function captureTitle(at: number, now = Date.now()): string {
 export function friendlyError(error: unknown, fallback: string): string {
   const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   const text = raw.trim();
+  if (text) console.debug('[PromptShot]', fallback, raw);
   if (!text || text.length > 160 || !/\s/.test(text)) return fallback;
-  if (/0x[0-9a-f]{4,}|\b(?:Error|TypeError|undefined|null|NaN|panicked|os error|HRESULT|Invalid \.pshot|unexpected|expected)\b|[{}<>]|\\\\|::/i.test(text)) return fallback;
+  // Codes, piles, chemins système (C:\…, \\serveur, /…/), identifiants internes : détail en console uniquement.
+  if (/0x[0-9a-f]{4,}|\b(?:Error|TypeError|undefined|null|NaN|panicked|os error|HRESULT|Invalid \.pshot|unexpected|expected|WGC|IPC|COM|HWND|worker|asset|natif|native)\b|[{}<>]|\\|::|\b[A-Za-z]:[\\/]|\/[\w.-]+\/[\w.-]+/i.test(text)) return fallback;
   // Les messages anglais du système sont remplacés ; un message court sans jargon est supposé rédigé pour l'utilisateur.
-  if (/\b(?:the|failed|cannot|could|unable|invalid|not found|denied|missing|timeout|is|was|with)\b/i.test(text)) return fallback;
+  if (/\b(?:the|failed|cannot|could|unable|invalid|not found|denied|missing|timeout|is|was|with|must|should|unknown|duplicate|required|overflow|mismatch|reference)\b/i.test(text)) return fallback;
   return text.endsWith('.') ? text : `${text}.`;
 }
