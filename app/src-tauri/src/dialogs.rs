@@ -32,6 +32,25 @@ fn task_dialog() -> Option<TaskDialogIndirect> {
     }
 }
 
+/// Fenêtre propriétaire d'un dialogue (S10) : le HWND de la fenêtre appelante, transmissible
+/// entre fils. Avec elle, le dialogue est modal à cette fenêtre et centré sur elle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Parent(pub isize);
+
+impl Parent {
+    pub fn of(window: &tauri::WebviewWindow) -> Option<Parent> {
+        window.hwnd().ok().map(|h| Parent(h.0 as isize)).filter(|p| p.0 != 0)
+    }
+}
+
+/// Propriétaire et drapeaux de TaskDialogIndirect pour une fenêtre appelante éventuelle.
+fn owner(parent: Option<Parent>) -> (HWND, i32) {
+    match parent {
+        Some(Parent(h)) => (h as HWND, TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW),
+        None => (std::ptr::null_mut(), TDF_ALLOW_DIALOG_CANCELLATION),
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum Level {
     Error,
@@ -40,7 +59,7 @@ pub enum Level {
 
 /// Affiche une consigne et des boutons nommés. Renvoie l'index du bouton choisi ;
 /// Échap ou la croix renvoient `cancel`.
-pub fn choose(parent: Option<HWND>, level: Level, instruction: &str, content: &str, buttons: &[&str], cancel: usize) -> usize {
+pub fn choose(parent: Option<Parent>, level: Level, instruction: &str, content: &str, buttons: &[&str], cancel: usize) -> usize {
     let Some(show) = task_dialog() else {
         return fallback(level, instruction, content, buttons, cancel);
     };
@@ -55,8 +74,7 @@ pub fn choose(parent: Option<HWND>, level: Level, instruction: &str, content: &s
         .collect();
     let mut config: TASKDIALOGCONFIG = unsafe { std::mem::zeroed() };
     config.cbSize = std::mem::size_of::<TASKDIALOGCONFIG>() as u32;
-    config.hwndParent = parent.unwrap_or(std::ptr::null_mut());
-    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | if parent.is_some() { TDF_POSITION_RELATIVE_TO_WINDOW } else { 0 };
+    (config.hwndParent, config.dwFlags) = owner(parent);
     config.pszWindowTitle = title.as_ptr();
     config.Anonymous1.pszMainIcon = match level {
         Level::Error => TD_ERROR_ICON,
@@ -124,6 +142,27 @@ mod tests {
         assert_eq!(button_index(IDCANCEL, 3, 2), 2);
         assert_eq!(button_index(FIRST_ID + 7, 3, 2), 2);
         assert_eq!(button_index(0, 3, 2), 2);
+    }
+    #[test]
+    fn a_calling_window_owns_and_centres_the_dialog() {
+        let (hwnd, flags) = owner(Some(Parent(0x1234)));
+        assert_eq!(hwnd as isize, 0x1234);
+        assert_ne!(flags & TDF_POSITION_RELATIVE_TO_WINDOW, 0);
+        assert_ne!(flags & TDF_ALLOW_DIALOG_CANCELLATION, 0);
+        let (hwnd, flags) = owner(None);
+        assert!(hwnd.is_null());
+        assert_eq!(flags & TDF_POSITION_RELATIVE_TO_WINDOW, 0);
+    }
+    #[test]
+    fn dialogs_raised_for_a_window_pass_that_window_as_owner() {
+        // Fermeture d'un projet : la fenêtre de l'éditeur qui demande ; Quitter : l'éditeur ouvert.
+        let project = include_str!("project.rs");
+        let close = project.split("pub async fn project_confirm_close").nth(1).unwrap().split("\nfn ").next().unwrap();
+        assert!(close.contains("window: tauri::WebviewWindow") && close.contains("Parent::of(&window)"));
+        let editor = include_str!("editor.rs");
+        let quit = editor.split("pub fn request_quit").nth(1).unwrap().split("\nfn ").next().unwrap();
+        assert!(quit.contains("Parent::of("));
+        assert!(!quit.contains("choose(None"));
     }
     #[test]
     fn task_dialog_config_has_the_packed_windows_layout() {

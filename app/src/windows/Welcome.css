@@ -6,6 +6,7 @@
 .welcome__shortcut .ps-kbd { min-width: 26px; height: 24px; font-size: 12px; }
 .welcome__hint { margin: 0; }
 .welcome__tray { display: inline-block; vertical-align: -2px; color: var(--tx); }
+.welcome__chevron { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 4px; vertical-align: 0; font: 600 11px/1 var(--ps-mono); color: var(--tx); background: var(--s3); box-shadow: inset 0 0 0 1px var(--line-2); }
 .welcome__error { margin: 0; color: var(--danger); }
 .welcome__actions { display: flex; justify-content: flex-end; gap: var(--ps-s-2); margin-top: auto; }
 @keyframes welcome-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }

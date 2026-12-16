@@ -377,10 +377,12 @@ pub async fn project_save(
     .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub async fn project_confirm_close() -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(||{
+pub async fn project_confirm_close(window: tauri::WebviewWindow) -> Result<String, String> {
+    // S10 : modal à l'éditeur qui demande, centré sur lui.
+    let parent = crate::dialogs::Parent::of(&window);
+    tauri::async_runtime::spawn_blocking(move ||{
         close_choice(crate::dialogs::choose(
-            None,
+            parent,
             crate::dialogs::Level::Warning,
             "Enregistrer les modifications du projet ?",
             "Sans enregistrement, les annotations ajoutées depuis la dernière sauvegarde seront perdues.",
