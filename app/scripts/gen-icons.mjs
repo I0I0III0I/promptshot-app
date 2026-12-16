@@ -101,7 +101,16 @@ function tray(size, color) {
 
 // ------------------------------------------------------------------ 2. icônes du menu
 const MENU = ['apps', 'area', 'window', 'screen', 'timer', 'scroll', 'ocr', 'history', 'pin', 'settings', 'restore', 'close'];
+/**
+ * S3 : glyphes propres au menu de notification quand celui du design system induit en erreur.
+ * « Rouvrir la dernière capture fermée » : flèche de retour circulaire autour d'une capture
+ * (et non la flèche d'export de `restore`) ; distincte de l'horloge de « Historique ».
+ */
+const MENU_OVERRIDES = {
+  restore: "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4h4'/><rect x='8.5' y='9' width='7' height='6' rx='1'/></svg>",
+};
 function menuSvg(name) {
+  if (MENU_OVERRIDES[name]) return MENU_OVERRIDES[name];
   const css = readFileSync(CSS, 'utf8');
   const m = css.match(new RegExp(`\\.i-${name}\\{--i:url\\("data:image/svg\\+xml;utf8,(<svg[^"]*</svg>)"\\)`));
   if (!m) throw new Error(`icône ${name} absente du design system`);
@@ -167,16 +176,17 @@ let FONT = 'Segoe UI';
 for (const [file, family] of [[`${APP}node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2`, 'Geist Variable'], ['C:/Windows/Fonts/SegUIVar.ttf', 'Segoe UI Variable']]) {
   try { if (existsSync(file) && GlobalFonts.registerFromPath(file, family)) { FONT = family; break; } } catch { /* police suivante */ }
 }
+/** S12 : la même tuile claire liserée que l'icône de l'application, dans l'en-tête comme dans la colonne. */
 function tile(g, x, y, size) {
   roundRect(g, x, y, size, size, size * 7 / 28); g.fillStyle = TILE; g.fill();
+  roundRect(g, x + 0.5, y + 0.5, size - 1, size - 1, size * 7 / 28 - 0.5); g.strokeStyle = 'rgba(12,12,15,.14)'; g.lineWidth = 1; g.stroke();
   const s = size / 28; brand(g, { x: x + 8 * s, y: y + 8 * s, span: 12 * s, w: 2.4 * s, dot: [x + 18.5 * s, y + 9.5 * s, 2.4 * s] });
 }
 function header() {
   // MUI2 : image à gauche de l'en-tête blanc ; le titre de la page s'affiche à sa droite.
   const c = createCanvas(150, 57), g = c.getContext('2d');
   g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, 150, 57);
-  roundRect(g, 14, 14, 29, 29, 29 * 7 / 28); g.fillStyle = '#111114'; g.fill();
-  const s = 29 / 28; brand(g, { x: 14 + 8 * s, y: 14 + 8 * s, span: 12 * s, w: 2.4 * s, color: '#FAFAFA', dot: [14 + 18.5 * s, 14 + 9.5 * s, 2.4 * s] });
+  tile(g, 14, 14, 29);
   g.fillStyle = '#111114'; g.font = `600 15px "${FONT}"`; g.textBaseline = 'middle'; g.fillText('PromptShot', 51, 29);
   return c;
 }
