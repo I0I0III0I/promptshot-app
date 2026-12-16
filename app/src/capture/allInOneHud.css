@@ -17,6 +17,8 @@
 /* Composition widths retained from the supplied HUD, not a NumberField skin. */
 .aio-dimension { width: 104px; flex: none; }
 .aio-tip-host { display: inline-flex; }
+/* Un bouton désactivé ne reçoit pas le pointeur : son hôte porte l’infobulle (raison du désactivé). */
+.aio-tip-host > .ps-btn:disabled { pointer-events: none; }
 .aio-hint { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding: 0 4px; }
 .aio-hint__sep { width: 1px; height: 12px; margin: 0 4px; background: var(--line-2); }
 

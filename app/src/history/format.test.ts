@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { dayLabel, expiryLabel, formatBytes, groupByDay, inPeriod, matches, RETENTION_MS, shortTime } from './format';
+import { describe, expect, it } from 'vitest';
+import { dayLabel, expiryLabel, formatBytes, groupByDay, inPeriod, matches, RETENTION_MS, shortTime, captureCount, deferredPurgeLabel, refusedPurgeLabel } from './format';
 import type { HistoryRecord } from './api';
 
 const rec = (id: string, at: number, mode = 'area', width = 1920, height = 1080): HistoryRecord => ({ version: 1, store_id: 's', entry_id: id, captured_at: at, mode, width, height, thumbnail_width: 1, thumbnail_height: 1, original_bytes: 1, thumbnail_bytes: 1 });
@@ -37,4 +37,14 @@ it('formats occupied size in French units', () => {
   expect(formatBytes(120)).toBe('120 octets');
   expect(formatBytes(432013312)).toBe('412 Mo');
   expect(formatBytes(1.5 * 1024 ** 3)).toBe('1,5 Go');
+});
+
+describe('accords en nombre (X1)', () => {
+  it('écrit un vrai pluriel, sans « (s) »', () => {
+    expect(captureCount(0)).toBe('0 capture'); expect(captureCount(1)).toBe('1 capture'); expect(captureCount(4)).toBe('4 captures');
+    expect(deferredPurgeLabel(1)).toBe('1 capture expirée sera effacée un peu plus tard.');
+    expect(deferredPurgeLabel(3)).toBe('3 captures expirées seront effacées un peu plus tard.');
+    expect(refusedPurgeLabel(1)).toBe('1 capture expirée n’a pas pu être effacée ; elle reste ici.');
+    expect(refusedPurgeLabel(2)).toBe('2 captures expirées n’ont pas pu être effacées ; elles restent ici.');
+  });
 });

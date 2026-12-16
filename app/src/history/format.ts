@@ -87,3 +87,15 @@ export function formatBytes(bytes: number) {
   const digits = unit === 0 || value >= 100 ? 0 : value >= 10 ? 0 : 1;
   return `${value.toLocaleString('fr-FR', { maximumFractionDigits: digits })} ${units[unit]}`;
 }
+
+/** Accord en nombre (français : 0 et 1 au singulier). */
+export function plural(n: number, one: string, many: string) { return n > 1 ? many : one; }
+/** « 1 capture », « 3 captures ». */
+export function captureCount(n: number) { return `${n} ${plural(n, 'capture', 'captures')}`; }
+/** Effacement reporté (fichier encore utilisé) : il sera retenté automatiquement. */
+export function deferredPurgeLabel(n: number) {
+  return `${captureCount(n)} ${plural(n, 'expirée sera effacée', 'expirées seront effacées')} un peu plus tard.`;
+}
+export function refusedPurgeLabel(n: number) {
+  return `${captureCount(n)} ${plural(n, 'expirée n’a pas pu être effacée ; elle reste ici.', 'expirées n’ont pas pu être effacées ; elles restent ici.')}`;
+}

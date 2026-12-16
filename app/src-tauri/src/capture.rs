@@ -135,6 +135,9 @@ struct Session {
     timer_monitor: Option<Monitor>,
     /// C6 : zone ABSOLUE capturée en direct à la fin du minuteur (sinon tout l'écran du minuteur).
     timer_rect: Option<Rect>,
+    /// C6 : minuteur en mode Fenêtre — à la fin du compte, la fenêtre sous le curseur
+    /// (avec ses menus ouverts) est capturée en direct ; la carte du compte reste compacte.
+    timer_window: bool,
     /// Nombre d'overlays dont on attend le premier rendu.
     expect_paint: usize,
     /// Fenêtres capturables (mode fenêtre), dans l'ordre d'empilement, au moment du gel.
@@ -298,7 +301,7 @@ fn begin(app: &AppHandle, mode: Mode, t0: Instant, all_in_one: bool, start: AioS
         Mode::Timer => {
             // Compte à rebours sur l'écran du curseur ; l'écran n'est PAS figé (on capture ce qui se passe à la fin).
             *st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Session {
-                frames: vec![], t0, timings, painted: vec![], active, mode, all_in_one: false, copy_text: false, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: Some(mons[active].clone()), timer_rect: None, expect_paint: 1, windows: vec![], window_targets: vec![],
+                frames: vec![], t0, timings, painted: vec![], active, mode, all_in_one: false, copy_text: false, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: Some(mons[active].clone()), timer_rect: None, timer_window: false, expect_paint: 1, windows: vec![], window_targets: vec![],
             });
             if let Err(e) = prepare_overlays(app, &mons) { eprintln!("overlays : {e}"); }
             show_overlay(app, &mons[active]);
@@ -322,7 +325,7 @@ fn begin(app: &AppHandle, mode: Mode, t0: Instant, all_in_one: bool, start: AioS
             timings.insert("ecran_fige_ms".into(), ms(t0));
             let n = frames.len();
             *st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Session {
-                frames, t0, timings, painted: vec![], active, mode, all_in_one, copy_text: start == AioStart::Text, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: None, timer_rect: None, expect_paint: n, windows: windows.clone(), window_targets,
+                frames, t0, timings, painted: vec![], active, mode, all_in_one, copy_text: start == AioStart::Text, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: None, timer_rect: None, timer_window: false, expect_paint: n, windows: windows.clone(), window_targets,
             });
             // 3. Interface de sélection au-dessus.
             if let Err(e) = prepare_overlays(app, &mons) { eprintln!("overlays : {e}"); }
@@ -749,6 +752,49 @@ fn timer_zone(mode: Mode, m: &Monitor, rect: Option<Rect>) -> Result<Option<Rect
     Ok(Some(r))
 }
 
+/// C6 : « window » n'accompagne que le minuteur sans zone (la fenêtre est choisie à la fin du compte).
+fn timer_target(mode: Mode, rect: Option<Rect>, target: Option<&str>) -> Result<bool, String> {
+    match target {
+        None => Ok(false),
+        Some("window") if mode == Mode::Timer && rect.is_none() => Ok(true),
+        Some(other) => Err(format!("cible de minuteur indisponible : {other}")),
+    }
+}
+
+/// C6 : fenêtre principale sous le curseur, agrandie à ses menus et listes ouverts par-dessus
+/// (même application, qui la chevauchent). `stack` va de la plus haute à la plus basse.
+pub(crate) fn timer_window_rect(stack: &[screen::StackWin], x: i32, y: i32) -> Option<Rect> {
+    let inside = |w: &screen::StackWin| x >= w.x && y >= w.y && x < w.x + w.w && y < w.y + w.h;
+    let main = stack.iter().position(|w| !w.popup && inside(w))?;
+    let m = &stack[main];
+    let (mut x0, mut y0, mut x1, mut y1) = (m.x, m.y, m.x + m.w, m.y + m.h);
+    for w in &stack[..main] {
+        let overlaps = w.x < m.x + m.w && m.x < w.x + w.w && w.y < m.y + m.h && m.y < w.y + w.h;
+        if w.pid == m.pid && (overlaps || inside(w)) {
+            x0 = x0.min(w.x); y0 = y0.min(w.y); x1 = x1.max(w.x + w.w); y1 = y1.max(w.y + w.h);
+        }
+    }
+    Some(Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
+}
+
+/// Carte du minuteur Fenêtre : une petite fenêtre en bas de l'écran (au-dessus de la barre des tâches),
+/// pour que le reste de l'écran reste utilisable (ouvrir un menu pendant le compte).
+pub(crate) fn timer_card_rect(work: (i32, i32, i32, i32), scale: f64) -> (i32, i32, i32, i32) {
+    let (w, h) = ((388.0 * scale).round() as i32, (236.0 * scale).round() as i32);
+    let (l, _, r, b) = work;
+    (l + (r - l - w) / 2, b - h - (16.0 * scale).round() as i32, w, h)
+}
+
+fn show_timer_card(app: &AppHandle, m: &Monitor) {
+    if let Some(w) = app.get_webview_window(&label(m.index)) {
+        webview_memory(&w, false);
+        if let Ok(h) = w.hwnd() {
+            let (x, y, cw, ch) = timer_card_rect(screen::work_area(m), m.scale);
+            screen::place_rect(h.0 as _, x, y, cw, ch, true);
+        }
+    }
+}
+
 fn all_in_one_choice(mode: &str, all_in_one: bool, has_frame: bool) -> Result<Mode, String> {
     if !all_in_one || !has_frame { return Err("aucune capture en cours pour cet écran".into()); }
     match Mode::parse(mode) {
@@ -759,7 +805,7 @@ fn all_in_one_choice(mode: &str, all_in_one: bool, has_frame: bool) -> Result<Mo
 
 /// Choose from the existing frozen session. Screen/window never recapture the HUD.
 #[tauri::command]
-pub fn all_in_one_choose(app: AppHandle, mode: String, index: usize, rect: Option<Rect>, st: State<'_, CaptureState>) -> Result<(), String> {
+pub fn all_in_one_choose(app: AppHandle, mode: String, index: usize, rect: Option<Rect>, target: Option<String>, st: State<'_, CaptureState>) -> Result<(), String> {
     let mut settings = crate::settings::snapshot(&app);
     let mut guard = st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let session = guard.as_mut().ok_or("aucune capture en cours")?;
@@ -767,6 +813,7 @@ pub fn all_in_one_choose(app: AppHandle, mode: String, index: usize, rect: Optio
     let mode = all_in_one_choice(&mode, session.all_in_one, session.frames.get(index).is_some())?;
     let monitor = session.frames[index].mon.clone();
     let timer_rect = timer_zone(mode, &monitor, rect)?;
+    let timer_window = timer_target(mode, timer_rect, target.as_deref())?;
     match mode {
         Mode::Screen => {
             let pixels = session.frames[index].read(0, 0, monitor.w, monitor.h);
@@ -796,13 +843,14 @@ pub fn all_in_one_choose(app: AppHandle, mode: String, index: usize, rect: Optio
             end_session(&app);
             *st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Session {
                 frames: vec![], t0, timings, painted: vec![], active: index, mode: Mode::Timer,
-                all_in_one: false, copy_text: false, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: Some(monitor.clone()), timer_rect, expect_paint: 1, windows: vec![], window_targets: vec![],
+                all_in_one: false, copy_text: false, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: Some(monitor.clone()), timer_rect, timer_window, expect_paint: 1, windows: vec![], window_targets: vec![],
             });
-            show_overlay(&app, &monitor);
+            if timer_window { show_timer_card(&app, &monitor); } else { show_overlay(&app, &monitor); }
             let mut payload = start_payload(Mode::Timer, index, json!([]), &settings);
             if let Some(r) = timer_rect { payload["rect"] = json!(r); }
+            if timer_window { payload["target"] = json!("window"); }
             emit_start(&app, payload);
-            flow(&app, json!({ "type": "START", "mode": if timer_rect.is_some() { "area" } else { "screen" }, "withTimer": true }));
+            flow(&app, json!({ "type": "START", "mode": if timer_window { "window" } else if timer_rect.is_some() { "area" } else { "screen" }, "withTimer": true }));
         }
         Mode::Area | Mode::Scroll => unreachable!(),
     }
@@ -971,6 +1019,20 @@ fn timer_complete(app: &AppHandle, generation: u64) {
         return;
     }
     let m = target.unwrap();
+    if s.timer_window {
+        // C6 : la fenêtre sous le curseur au terme du compte (menu ouvert compris), lue en direct.
+        let (cx, cy) = screen::cursor();
+        let area = timer_window_rect(&screen::stack(), cx, cy).and_then(|r| screen::clip_to_monitors(r, mons.iter()));
+        let under = mons.iter().find(|mon| mon.contains(cx, cy)).unwrap_or(&m).clone();
+        let (mode, rect) = match area { Some(r) => (Mode::Window, r), None => (Mode::Screen, Rect { x: under.x, y: under.y, w: under.w, h: under.h }) };
+        let frames: Vec<Frame> = mons.iter().filter(|mon| rect.x < mon.x + mon.w && mon.x < rect.x + rect.w && rect.y < mon.y + mon.h && mon.y < rect.y + rect.h).map(Frame::grab).collect();
+        let px = compose(&frames, rect);
+        let session = guard.take().unwrap();
+        hide_window_overlays(&session_overlays(app, &session), None);
+        drop(guard);
+        deliver(app, mode, rect, px, session.timings);
+        return;
+    }
     // Lock spans acquisition and consumption; stale callbacks never call end_session.
     let f = Frame::grab(&m);
     let zone = s.timer_rect;
@@ -1061,6 +1123,38 @@ impl TestOut for Vec<u8> { fn bytes(&self) -> std::io::Result<Vec<u8>> { Ok(self
 
 #[cfg(test)]
 mod all_in_one_tests {
+    #[test]
+    fn timer_window_target_only_accompanies_a_zoneless_timer() {
+        use super::*;
+        assert_eq!(timer_target(Mode::Timer, None, None), Ok(false));
+        assert_eq!(timer_target(Mode::Timer, None, Some("window")), Ok(true));
+        assert!(timer_target(Mode::Timer, Some(Rect { x: 0, y: 0, w: 10, h: 10 }), Some("window")).is_err());
+        assert!(timer_target(Mode::Screen, None, Some("window")).is_err());
+        assert!(timer_target(Mode::Timer, None, Some("scroll")).is_err());
+    }
+    #[test]
+    fn timer_window_takes_the_window_under_the_cursor_with_its_open_menus() {
+        use super::*;
+        use crate::screen::StackWin;
+        let win = |pid, popup, x, y, w, h| StackWin { pid, popup, x, y, w, h };
+        // Du haut vers le bas : menu ouvert de l'éditeur (déborde à droite), palette d'une autre appli, éditeur, navigateur.
+        let stack = [win(7, true, 700, 100, 300, 400), win(9, true, 0, 0, 50, 50), win(7, false, 100, 50, 800, 600), win(8, false, 0, 0, 1920, 1040)];
+        // Curseur dans le menu : la fenêtre principale est l'éditeur, agrandi au menu qui dépasse.
+        assert_eq!(timer_window_rect(&stack, 800, 300), Some(Rect { x: 100, y: 50, w: 900, h: 600 }));
+        // Curseur dans l'éditeur, hors du menu : même résultat (le menu ouvert reste visible).
+        assert_eq!(timer_window_rect(&stack, 200, 200), Some(Rect { x: 100, y: 50, w: 900, h: 600 }));
+        // Curseur sur le navigateur seul : la palette d'une autre application n'est jamais ajoutée.
+        assert_eq!(timer_window_rect(&stack, 1500, 900), Some(Rect { x: 0, y: 0, w: 1920, h: 1040 }));
+        // Aucune fenêtre principale sous le curseur (bureau) : pas de fenêtre, l'appelant prend l'écran.
+        assert_eq!(timer_window_rect(&stack, 3000, 10), None);
+        assert_eq!(timer_window_rect(&[win(7, true, 0, 0, 100, 100)], 10, 10), None);
+    }
+    #[test]
+    fn timer_window_card_sits_centered_above_the_taskbar_and_leaves_the_screen_usable() {
+        use super::*;
+        assert_eq!(timer_card_rect((0, 0, 1920, 1040), 1.0), (766, 788, 388, 236));
+        assert_eq!(timer_card_rect((-2560, -1440, 0, 0), 2.0), (-1668, -504, 776, 472));
+    }
     #[test]
     fn tray_entries_open_the_all_in_one_on_scroll_or_direct_text_copy() {
         use super::*;

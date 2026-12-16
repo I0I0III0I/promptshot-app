@@ -137,10 +137,10 @@ export function WindowSelect({ mon, windows, onEnd, sessionId, initialActive }: 
         <div className="ws-hud__row" role="toolbar" aria-label="Capture de fenêtre">
           <span className="t-sm ws-hud__title"><Icon name="window" size={14} />Cliquez sur une fenêtre</span>
           <span className="ps-divider" aria-hidden="true" />
-          <fieldset disabled={busy || consumed} className="ws-hud__fieldset" title={source === 'transparent' ? 'Coins arrondis et transparence conservés' : 'Pixels de l’écran tels qu’affichés'}>
+          <fieldset disabled={busy || consumed} className="ws-hud__fieldset" data-tip={source === 'transparent' ? 'Coins arrondis et transparence conservés' : 'Pixels de l’écran tels qu’affichés'}>
             <Segmented ariaLabel="Fond de la fenêtre" options={[{ value: 'opaque', label: 'Opaque' }, { value: 'transparent', label: 'Transparente' }]} value={source} onChange={value => { if (!busy && !consumed && !remote('window-source', value)) setSource(value); }} />
           </fieldset>
-          <span className="ws-hud__shadow t-sm" title="Ombre ajoutée dans Annoter ; l’original reste intact">Ombre<Toggle label="Ombre" checked={shadow} disabled={busy || consumed} onChange={value => { if (!remote('window-shadow', value)) setShadow(value); }}/></span>
+          <span className="ws-hud__shadow t-sm" data-tip="Ombre ajoutée dans Annoter ; l’original reste intact">Ombre<Toggle label="Ombre" checked={shadow} disabled={busy || consumed} onChange={value => { if (!remote('window-shadow', value)) setShadow(value); }}/></span>
           <Button variant="ghost" size="sm" onClick={cancel}>{(consumed || error) && !busy ? 'Fermer' : <>Annuler<Kbd keys="Échap" /></>}</Button>
         </div>
         {busy && <div className="ps-help ws-hud__status" role="status">Capture de la fenêtre…</div>}

@@ -26,11 +26,10 @@ const handles: Array<[Handle, number, number, string]> = [
 const lastSelection = new Map<number, SelectionState>();
 const modes = [{ value: 'area', label: 'Zone', icon: 'area' }, { value: 'window', label: 'Fenêtre', icon: 'window' }, { value: 'screen', label: 'Plein écran', icon: 'screen' }, { value: 'ocr', label: 'Texte', icon: 'ocr' }, { value: 'scroll', label: 'Défilante', icon: 'scroll' }] as const;
 const ratios = [{ value: 'free', label: 'Libre' }, { value: '1:1', label: '1:1' }, { value: '4:3', label: '4:3' }, { value: '16:9', label: '16:9' }, { value: '9:16', label: '9:16' }] as const;
-/** C6 : le minuteur agit en Zone et en Plein écran ; ailleurs il est désactivé avec la raison. */
+/** C6 : le minuteur agit en Zone, Plein écran et Fenêtre ; en Texte et Défilante il est désactivé avec la raison. */
 const timerReason: Record<string, string> = {
-  window: 'En mode Fenêtre, la capture part au clic sur la fenêtre.',
-  ocr: 'Le texte est lu sur l’écran figé : pas de minuteur.',
-  scroll: 'La capture défilante démarre à votre premier coup de molette.',
+  ocr: 'Pas de minuteur en Texte : le texte est lu sur l’écran figé.',
+  scroll: 'Pas de minuteur en Défilante : la capture démarre à votre premier coup de molette.',
 };
 /** S3 « Copier du texte » : messages humains, jamais le détail technique. */
 const COPY_TEXT_FAILED: Record<string, string> = {
@@ -178,8 +177,10 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, initialMode, co
   const pickMode = (mode: string) => {
     if (mode === 'window' && !submitting.current && !recognition) {
       // La barre vit sur l'écran principal : le survol des fenêtres démarre sur l'écran actif.
+      // C6 : minuteur actif → compte à rebours, puis la fenêtre sous le curseur (menu ouvert compris).
       submitting.current = true; setBusy(true); setError('');
-      void captureApi.choose('window', owner || !linked ? mon.index : activeRef.current)
+      const index = owner || !linked ? mon.index : activeRef.current;
+      void (timerOn ? captureApi.choose('timer', index, undefined, 'window') : captureApi.choose('window', index))
         .then(() => { if (live.current) onEnd(); })
         .catch(e => { if (live.current) setError(friendly(e, 'Le mode Fenêtre est indisponible. Réessayez.')); })
         .finally(() => { submitting.current = false; if (live.current) setBusy(false); });
@@ -357,7 +358,7 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, initialMode, co
   const displayBusy=!owner&&mirror?mirror.busy:busy;
   const displayError=error || (!owner&&mirror?mirror.error:'');
   const displayDimensionError=!owner&&mirror?Object.values(mirror.dimensionErrors).filter(Boolean).join(' · '):dimensionError;
-  const timerUsable = state.mode === 'area' || state.mode === 'screen';
+  const timerUsable = !(state.mode in timerReason);
   const showGhost = owner && empty && !!previous && !recognition;
   // S3 : confirmation « Texte copié » (la fenêtre est réduite au toast côté natif, l'écran est rendu).
   if (copied !== null) return <div className="aio-toast-host">
@@ -388,12 +389,12 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, initialMode, co
       <div className="aio-hud__row" role="group" aria-label="Modes et actions de capture">
         <Segmented options={modes} value={state.mode} onChange={pickMode} ariaLabel="Mode de capture" />
         <Divider />
-        <span className="aio-tip-host" title={timerUsable ? (timerOn ? `Capture ${seconds} s après validation — cliquez pour désactiver` : `Attendre ${seconds} s avant de capturer`) : timerReason[state.mode]}>
+        <span className="aio-tip-host" data-tip={timerUsable ? (timerOn ? `Capture ${seconds} s après validation, ou choisissez Fenêtre pour ouvrir un menu pendant le compte` : `Attendre ${seconds} s avant de capturer (Zone, Plein écran ou Fenêtre)`) : timerReason[state.mode]}>
           <Button variant="ghost" size="sm" icon="timer" aria-pressed={timerOn && timerUsable} disabled={displayBusy || !timerUsable} onClick={() => {if(!remote('timer',!timerOn))setTimerOn(on=>!on);}}>
             {timerOn && timerUsable ? `Minuteur ${seconds} s` : 'Minuteur'}
           </Button>
         </span>
-        <span className="aio-tip-host" title={previous ? 'Reprendre la dernière zone capturée sur cet écran (Entrée)' : 'Aucune zone capturée sur cet écran pour l’instant'}>
+        <span className="aio-tip-host" data-tip={previous ? 'Reprendre la dernière zone capturée sur cet écran' : 'Aucune zone capturée sur cet écran pour l’instant'} data-tip-keys={previous ? 'Entrée' : undefined}>
           <Button variant="ghost" size="sm" icon="restore" disabled={!previous || displayBusy || !needsRect(state.mode)} onClick={() => {if(!remote('previous'))reuse();}}>Dernière sélection</Button>
         </span>
         <Button variant="ghost" size="sm" disabled={displayBusy} onClick={() => void cancel()}>Annuler<Kbd keys="Échap" /></Button>

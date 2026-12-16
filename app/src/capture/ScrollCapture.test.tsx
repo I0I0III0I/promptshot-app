@@ -30,7 +30,7 @@ it('selects physical content then hands off to an automatic native live HUD, not
  expect(native.invoke).toHaveBeenCalledWith('scroll_start',{sessionId:'42',index:0,rect:{x:-1600,y:-900,w:1280,h:720}});
  expect(native.invoke.mock.calls.some(([c])=>c==='finish_area')).toBe(false);
  await send('scroll-started',{sessionId:'42',initiator:'overlay-0'});
- expect(host.querySelector('[role="toolbar"]')?.getAttribute('title')).toContain('automatique');
+ expect(host.querySelector('[role="toolbar"]')?.getAttribute('data-tip')).toContain('automatique');
  expect(button('Commencer')).toBeUndefined();
  expect(button('Arrêter')).toBeUndefined();
  // One read-only status replay after subscription, then immediate listening (no per-frame IPC).
@@ -90,4 +90,20 @@ it('subscribes before replaying native state and preserves an error received fro
  await send('scroll-started',{sessionId:'42',initiator:'overlay-0'});
  expect(host.querySelector('[role="alert"]')?.textContent).toContain('a échoué');
  expect(button('Terminer').disabled).toBe(true);
+});
+// C5 : barre compacte (72 px) : le message d'erreur s'affiche en entier, Terminer (sans effet) lui cède la place.
+it('compact bar shows the whole, short error with every instruction and no native tooltip',async()=>{
+ const tall=window.innerHeight;
+ Object.defineProperty(window,'innerHeight',{value:72,configurable:true});
+ try{
+  await send('scroll-started',{sessionId:'42',initiator:'overlay-0'});
+  await send('scroll-progress',{sessionId:'42',status:'moved'});
+  await send('scroll-progress',{sessionId:'42',status:'error',error:'Chevauchement ambigu'});
+  expect(host.querySelector('.ps-scroll-hud')?.classList.contains('is-panel')).toBe(false);
+  const alert=host.querySelector('[role="alert"]')!;
+  expect(alert.textContent).toBe('Assemblage impossible : défilez plus lentement, sans animation à l’écran, puis recommencez.');
+  expect(alert.getAttribute('title')).toBeNull();
+  expect(button('Terminer')).toBeUndefined();
+  expect(button('Annuler').disabled).toBe(false);
+ }finally{Object.defineProperty(window,'innerHeight',{value:tall,configurable:true});}
 });

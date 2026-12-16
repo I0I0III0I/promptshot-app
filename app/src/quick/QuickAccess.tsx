@@ -190,12 +190,12 @@ function Card({ item, size, newest, autoClose }: { item: Item; size: CardSize; n
         <div className="qa-info ps-float t-sm t-2" data-testid="qa-info" style={{ top: thumbHeight(size) * 0.22 }}>
           <span>{MODE_LABEL[item.mode] ?? 'Capture'} · {new Date(item.at).toLocaleString('fr-FR')}</span>
           <span>{item.w} × {item.h} px · {formatBytes(item.bytes)}</span>
-          <span className="t-trunc" title={item.saved ?? undefined}>{item.saved ? item.saved.split(/[\\/]/).pop() : 'Non enregistrée'}</span>
+          <span className="t-trunc" data-tip={item.saved ?? undefined}>{item.saved ? item.saved.split(/[\\/]/).pop() : 'Non enregistrée'}</span>
           {item.presentationShadow && <span>Ombre ajoutée dans Annoter</span>}
         </div>
       )}
       {newest && autoClose > 0 && !hover && !info && !focused && !busy && !failed && (
-        <div className="qa-progress" style={{ width: `${(left / autoClose) * 100}%` }} title={`Fermeture automatique dans ${Math.ceil(left)} s`} />
+        <div className="qa-progress" style={{ width: `${(left / autoClose) * 100}%` }} data-tip={`Fermeture automatique dans ${Math.ceil(left)} s`} />
       )}
     </div>
   );

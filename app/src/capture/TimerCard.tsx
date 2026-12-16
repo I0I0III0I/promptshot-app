@@ -21,7 +21,7 @@ function cardPlace(zone: { x: number; y: number; w: number; h: number } | null):
  * Minuteur (écran « 5. MINUTEUR » du prototype). C12 : anneau de progression continu autour du chiffre,
  * un seul compte à l'écran. C6 : zone tracée (`rect`) ou plein écran de l'écran du curseur.
  */
-export function TimerCard({ mon, seconds, onEnd, sessionId, rect }: { mon: Monitor; seconds: number; onEnd: () => void; sessionId?: string; rect?: Rect }) {
+export function TimerCard({ mon, seconds, onEnd, sessionId, rect, target }: { mon: Monitor; seconds: number; onEnd: () => void; sessionId?: string; rect?: Rect; target?: 'window' }) {
   const [count, setCount] = useState(seconds);
   const done = useRef(false);
   const live = useRef(true);
@@ -69,12 +69,14 @@ export function TimerCard({ mon, seconds, onEnd, sessionId, rect }: { mon: Monit
 
   const dpr = window.devicePixelRatio || 1;
   const local = rect ? { x: (rect.x - mon.x) / dpr, y: (rect.y - mon.y) / dpr, w: rect.w / dpr, h: rect.h / dpr } : null;
-  const what = rect ? `Zone · ${rect.w} × ${rect.h} px` : `Plein écran · ${mon.primary ? 'écran principal' : 'cet écran'}`;
+  const what = target === 'window' ? 'Fenêtre sous le curseur, menus ouverts compris' : rect ? `Zone · ${rect.w} × ${rect.h} px` : `Plein écran · ${mon.primary ? 'écran principal' : 'cet écran'}`;
+  // C6 Fenêtre : la carte vit dans une petite fenêtre ; l'écran reste libre pour ouvrir un menu.
+  const backdrop = target === 'window' ? null : local
+    ? <div data-testid="timer-zone" className="ps-timer__zone" style={{ left: local.x, top: local.y, width: local.w, height: local.h }} />
+    : <div style={{ position: 'absolute', inset: 0, background: 'var(--scrim)' }} />;
   return (
     <div style={{ position: 'fixed', inset: 0, userSelect: 'none' }}>
-      {local
-        ? <div data-testid="timer-zone" className="ps-timer__zone" style={{ left: local.x, top: local.y, width: local.w, height: local.h }} />
-        : <div style={{ position: 'absolute', inset: 0, background: 'var(--scrim)' }} />}
+      {backdrop}
       <div role="dialog" aria-label="Minuteur" className="ps-float ps-timer ps-anim-pop-in" style={cardPlace(local)}>
         <div className="ps-timer__dial">
           <svg width="72" height="72" viewBox="0 0 72 72" aria-hidden="true">
@@ -84,7 +86,7 @@ export function TimerCard({ mon, seconds, onEnd, sessionId, rect }: { mon: Monit
           <span className="t-mono ps-timer__count" data-testid="timer-count" aria-live="polite">{count}</span>
         </div>
         <div className="ps-timer__text">
-          <p className="t-h3">{pending ? 'Capture…' : 'Capture imminente'}</p>
+          <p className="t-h3">{pending ? 'Capture…' : target === 'window' ? 'Ouvrez votre menu' : 'Capture imminente'}</p>
           <p className="t-sm t-3">{what}</p>
         </div>
         <div className="ps-timer__actions">

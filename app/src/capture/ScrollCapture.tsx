@@ -82,17 +82,18 @@ export function ScrollCapture({ sessionId, axis = 'vertical' }: { sessionId: str
   const title = `Défilement ${axis === 'horizontal' ? 'horizontal' : 'vertical'} automatique : contenu statique, sans retour arrière.`;
   const actions = <>
     <Button size="sm" variant="ghost" onClick={() => void cancel()}>Annuler<Kbd keys="Échap" /></Button>
-    <Button size="sm" variant="primary" disabled={!ready || !moved || busy || failed} onClick={() => void finish()}>Terminer<Kbd keys="↵" /></Button>
+    {/* Après un échec, Terminer est sans effet : en barre compacte il cède sa place au message. */}
+    {!(failed && !panel) && <Button size="sm" variant="primary" disabled={!ready || !moved || busy || failed} onClick={() => void finish()}>Terminer<Kbd keys="↵" /></Button>}
   </>;
   return <div className={`ps-scroll-hud${panel ? ' is-panel' : ''}`}>
-    <div className="ps-float ps-scroll ps-anim-float-in" role="toolbar" aria-label="Capture défilante" title={title}>
+    <div className="ps-float ps-scroll ps-anim-float-in" role="toolbar" aria-label="Capture défilante" data-tip={title}>
       {panel && <div className="ps-scroll__head"><Icon name="scroll" size={14} /><span className="t-sm">Capture défilante</span>{listening && !busy && !failed && <span className="ps-scroll__rec" aria-hidden="true" />}</div>}
       {panel && <div className="ps-scroll__preview" data-testid="scroll-preview">
         {view.preview ? <img src={view.preview.src} alt="Aperçu de la capture" width={view.preview.w} height={view.preview.h} />
           : <span className="ps-scroll__placeholder t-sm t-3"><span className="ps-scroll__arrow" aria-hidden="true">{arrow}</span>Molette pour commencer</span>}
       </div>}
       <div className="ps-scroll__info">
-        {error ? <span className="ps-help is-error ps-scroll__error" role="alert" title={error}>{error}</span> : <>
+        {error ? <span className="ps-help is-error ps-scroll__error" role="alert">{error}</span> : <>
           <span className="t-sm ps-scroll__status" role="status">{message}</span>
           {size && <span className="t-mono t-sm ps-scroll__size" data-testid="scroll-size">{size}</span>}
         </>}

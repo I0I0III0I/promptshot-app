@@ -52,7 +52,7 @@ it('keeps one primary HUD and one rectangle on the last clicked screen, with own
   expect(bus.invoke).toHaveBeenCalledWith('scroll_start',{sessionId:'501',index:1,rect:{x:-2385,y:-1185,w:150,h:75}});
   await act(async()=>emit('scroll-started',{sessionId:'501',initiator:'overlay-1'}));
   expect(hosts[0].textContent).toBe('');
-  expect(hosts[1].querySelector('[role="toolbar"]')?.getAttribute('title')).toContain('Défilement vertical');
+  expect(hosts[1].querySelector('[role="toolbar"]')?.getAttribute('data-tip')).toContain('Défilement vertical');
   // C5 : écoute immédiate (plus de « Commencer »), seule la fenêtre initiatrice la demande.
   expect(hosts[1].textContent).toContain('premier cran');
   expect(bus.invoke.mock.calls.filter(([cmd])=>cmd==='scroll_begin')).toHaveLength(1);

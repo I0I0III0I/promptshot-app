@@ -136,13 +136,34 @@ it('keeps the independent option across modes and times the drawn zone with the 
   expect(native.invoke).toHaveBeenCalledWith('all_in_one_choose', { mode: 'timer', index: 1, rect: { x: -1920, y: -1080, w: 1280, h: 720 } });
   expect(native.invoke.mock.calls.some(([cmd]) => cmd === 'finish_area' || cmd === 'timer_fire')).toBe(false);
 });
-it('disables the timer with a reason for Texte, Fenêtre-free modes and Défilante', async () => {
+it('disables the timer with a reason (DS tooltip, never a native title) for Texte and Défilante only', async () => {
   await open();
-  for (const mode of ['Texte', 'Défilante']) {
+  expect(button('Minuteur').disabled).toBe(false);
+  expect(button('Minuteur').parentElement?.getAttribute('data-tip')).toContain('Fenêtre');
+  for (const [mode, reason] of [['Texte', 'Pas de minuteur en Texte'], ['Défilante', 'Pas de minuteur en Défilante']]) {
     await act(async () => button(mode).click());
     expect(button('Minuteur').disabled).toBe(true);
-    expect(button('Minuteur').parentElement?.getAttribute('title')).toBeTruthy();
+    expect(button('Minuteur').parentElement?.getAttribute('data-tip')).toContain(reason);
   }
+  expect([...host.querySelectorAll('[title]:not(.ps-sr)')].map(e => e.outerHTML.slice(0, 160))).toEqual([]);
+});
+// C6 : minuteur en Fenêtre (menus déroulants) : compte à rebours, puis la fenêtre sous le curseur.
+it('starts a window timer when Fenêtre is chosen with the timer on, instead of the hover selection', async () => {
+  await open();
+  native.invoke.mockImplementation(async (cmd, args) => {
+    if (cmd === 'overlay_monitor') return mon;
+    if (cmd === 'all_in_one_choose') start({ payload: { mode: 'timer', active: 1, seconds: 5, sessionId: '43', target: args.target } });
+  });
+  await act(async () => button('Minuteur').click());
+  await act(async () => button('Fenêtre').click());
+  expect(native.invoke).toHaveBeenCalledWith('all_in_one_choose', { mode: 'timer', index: 1, target: 'window' });
+  expect(native.invoke.mock.calls.some(([cmd, args]) => cmd === 'all_in_one_choose' && args.mode === 'window')).toBe(false);
+  expect(host.querySelector('[data-testid="timer-count"]')?.textContent).toBe('5');
+  expect(host.textContent).toContain('Ouvrez votre menu');
+  expect(host.textContent).toContain('Fenêtre sous le curseur');
+  // L'écran reste libre : ni voile, ni cadre de zone pendant le compte.
+  expect(host.querySelector('[data-testid="timer-zone"]')).toBeNull();
+  expect([...host.querySelectorAll<HTMLElement>('div')].some(d => d.style.background === 'var(--scrim)')).toBe(false);
 });
 it('keeps replacement TimerCard when start precedes the choose reply', async () => {
   await open();

@@ -104,7 +104,7 @@ export function ShortcutRecorder({ label, value, onChange, optional, conflict, u
           ? <Button ref={edit} variant="secondary" size="sm" disabled={disabled} onClick={start} aria-label={`Choisir un raccourci pour ${label}`}>Choisir…</Button>
           // Les touches dessinées sont le bouton : un clic (ou Entrée) lance l'enregistrement.
           : <button ref={edit} type="button" className="ps-shortcut__keys" disabled={disabled} onClick={start}
-              aria-label={`${label} : ${shortcutLabel(value)}`} title="Cliquer pour changer"><Kbd keys={keys} /></button>}
+              aria-label={`${label} : ${shortcutLabel(value)}`} data-tip="Cliquer pour changer"><Kbd keys={keys} /></button>}
         {optional && value && !conflict && <IconButton icon="close" label={`Retirer le raccourci de ${label}`} disabled={disabled} onClick={() => { setMessage(''); onChange(''); }} />}
         {!optional && value && !conflict && <span className="ps-shortcut__spacer" aria-hidden="true" />}
       </>}

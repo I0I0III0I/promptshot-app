@@ -17,6 +17,9 @@ use std::sync::{
 use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
+/// Hauteur (px CSS) de la barre compacte : boutons + jusqu'à trois lignes de message (C5).
+pub(crate) const COMPACT_HUD_H: f64 = 72.0;
+
 static WORKER: AtomicBool = AtomicBool::new(false);
 static THREAD: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
 // Posted GUI callbacks run only after spawn returned on this same GUI thread.
@@ -137,7 +140,8 @@ pub(super) fn start(
     let panel_h = px(560.0).min(monitor.h - px(48.0));
     let hud = match scroll_session::hud_panel(bounds(&monitor), region(rect), px(216.0), panel_h, px(16.0)) {
         Some(panel) if panel_h >= px(260.0) => panel,
-        _ => scroll_session::hud_region(bounds(&monitor), region(rect), px(440.0), px(64.0))?,
+        // Barre compacte : trois lignes de message tiennent sous les boutons (aucune consigne coupée).
+        _ => scroll_session::hud_region(bounds(&monitor), region(rect), px(440.0), px(COMPACT_HUD_H))?,
     };
     // Arrange before consumption: failure remains a recoverable frozen selection.
     let layout = window

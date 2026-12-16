@@ -31,7 +31,7 @@ const select = (sessionId: string) => send('capture-start', { sessionId, mode: '
 const admitted = (sessionId: string, axis = 'vertical') => send('scroll-started', { sessionId, initiator: 'overlay-0', axis });
 it('repeats stop then start with two real overlays; old terminals and late stop reply cannot clear the new HUD', async () => {
   await select('1'); await admitted('1', 'horizontal');
-  expect(pane(0).querySelector('[role="toolbar"]')?.getAttribute('title')).toContain('Défilement horizontal'); expect(pane(1).textContent).toBe('');
+  expect(pane(0).querySelector('[role="toolbar"]')?.getAttribute('data-tip')).toContain('Défilement horizontal'); expect(pane(1).textContent).toBe('');
   await send('scroll-progress', { sessionId: '1', status: 'first' });
   await send('scroll-progress', { sessionId: '1', status: 'moved' });
   let finish!: () => void;
@@ -44,7 +44,7 @@ it('repeats stop then start with two real overlays; old terminals and late stop 
   await send('scroll-ended', { sessionId: '1' });
   await send('scroll-started', { sessionId: '1', initiator: 'overlay-1', axis: 'horizontal' });
   await act(async () => finish());
-  expect(pane(0).querySelector('[role="toolbar"]')?.getAttribute('title')).toContain('Défilement vertical');
+  expect(pane(0).querySelector('[role="toolbar"]')?.getAttribute('data-tip')).toContain('Défilement vertical');
   expect(pane(1).textContent).toBe('');
   expect(button('Acquérir la vue')).toBeUndefined();
   expect(button('Annuler').disabled).toBe(false);
@@ -60,6 +60,6 @@ it('repeats cancellation and refuses old progress without remounting the current
   await admitted('2', 'vertical');
   await send('scroll-progress', { sessionId: '1', status: 'error', error: 'obsolete' });
   await send('scroll-ended', { sessionId: '1' });
-  expect(pane(0).querySelector('[role="toolbar"]')?.getAttribute('title')).toContain('Défilement horizontal');
+  expect(pane(0).querySelector('[role="toolbar"]')?.getAttribute('data-tip')).toContain('Défilement horizontal');
   expect(pane(0).textContent).not.toContain('obsolete'); expect(pane(1).textContent).toBe('');
 });

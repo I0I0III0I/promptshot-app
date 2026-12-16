@@ -21,6 +21,7 @@
 .ps-scroll__actions { display: flex; gap: 6px; justify-content: flex-end; flex: none; }
 .ps-scroll-hud.is-panel .ps-scroll__actions { flex-direction: column-reverse; align-items: stretch; }
 .ps-scroll-hud.is-panel .ps-scroll__actions > * { justify-content: center; }
-.ps-scroll-hud:not(.is-panel) .ps-scroll__error { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 11px; line-height: 14px; }
+/* Barre compacte : message d'erreur complet, sur trois lignes au plus (fenêtre native de 72 px). */
+.ps-scroll-hud:not(.is-panel) .ps-scroll__error { display: block; margin: 0; font-size: 12px; line-height: 14px; overflow-wrap: anywhere; }
 .ps-scroll-hud:not(.is-panel) .ps-scroll__status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { .ps-scroll__rec, .ps-scroll__arrow { animation: none; } }

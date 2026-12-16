@@ -80,6 +80,14 @@ it('restores only selected originals, reports failure and allows retry without d
   expect(calls('history_restore')).toHaveLength(2); expect(calls('history_restore')[1][1]).toEqual({ id: a.entry_id });
   expect(host.textContent).toContain('Capture rouverte dans l’accès rapide');
 });
+it('infobulles du design system (data-tip), jamais d’infobulle native title', async () => {
+  await render(); const card = host.querySelector<HTMLButtonElement>('[data-history-card]')!;
+  await act(async () => card.click());
+  expect(host.querySelectorAll('button[title], input[title]')).toHaveLength(0);
+  expect(card.getAttribute('data-tip')).toMatch(/px$/);
+  const copy = [...host.querySelectorAll('button')].find(b => b.textContent === 'Copier')!;
+  expect(copy.getAttribute('data-tip')).toBe('Copier l’image'); expect(copy.getAttribute('data-tip-keys')).toBe('Ctrl+C');
+});
 it('confirms deletion, cancels with Escape and repairs focus; failed delete keeps the entry', async () => {
   await render(); const card = host.querySelector<HTMLButtonElement>('[data-history-card]')!;
   await act(async () => { card.focus(); card.click(); }); await click('Supprimer');
@@ -110,8 +118,8 @@ it('exposes StorageFull, Deferred and purge refusals independently of a successf
   const fallback = ipc.invoke.getMockImplementation()!;
   ipc.invoke.mockImplementation((c: string, args: any) => c === 'history_status' ? Promise.resolve({ ...status, last_capture: { state: 'failed', quick_id: 2, error: 'storage_full' }, purge: { ...status.purge, deferred: 2, refused: 1, error: 'invalid_clock' } }) : fallback(c, args));
   await render(); expect(host.textContent).toContain('Disque plein');
-  expect(host.textContent).toContain('2 capture(s) en attente d’effacement');
-  expect(host.textContent).toContain('1 capture(s) expirée(s) n’ont pas pu être effacées'); expect(host.textContent).toContain('horloge de Windows');
+  expect(host.textContent).toContain('2 captures expirées seront effacées un peu plus tard.');
+  expect(host.textContent).toContain('1 capture expirée n’a pas pu être effacée ; elle reste ici.'); expect(host.textContent).not.toMatch(/\(s\)/); expect(host.textContent).toContain('horloge de Windows');
   // Bandeaux d'état, jamais du texte gris : alerte pour le disque plein et le refus.
   expect([...host.querySelectorAll('.history-notice.is-warn')].length).toBe(3);
   expect(host.querySelectorAll('[data-history-card]')).toHaveLength(1);

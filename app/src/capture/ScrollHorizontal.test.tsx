@@ -31,7 +31,7 @@ it('selects horizontal before dispatch and keeps the admitted axis immutable in 
  expect(native.invoke).toHaveBeenCalledWith('scroll_start',{sessionId:'42',index:0,rect:{x:-1600,y:-900,w:1280,h:720},axis:'horizontal'});
  // The native event, not a late start reply/local draft, is authoritative.
  await send('scroll-started',{sessionId:'42',initiator:'overlay-0',axis:'horizontal'});
- expect(host.querySelector('[role="toolbar"]')?.getAttribute('title')).toContain('Défilement horizontal');
+ expect(host.querySelector('[role="toolbar"]')?.getAttribute('data-tip')).toContain('Défilement horizontal');
  expect(host.querySelector('[aria-label="Axe de défilement"]')).toBeNull();
  await send('scroll-progress',{sessionId:'42',status:'first'});
  expect(host.textContent).toContain('Faites défiler →');
@@ -50,7 +50,7 @@ it('uses an explicit vertical default without changing the legacy vertical wire 
  await act(async()=>button('Capturer').click());
  expect(native.invoke).toHaveBeenCalledWith('scroll_start',{sessionId:'42',index:0,rect:{x:-1600,y:-900,w:1280,h:720}});
  await send('scroll-started',{sessionId:'42',initiator:'overlay-0',axis:'vertical'});
- expect(host.querySelector('[role="toolbar"]')?.getAttribute('title')).toContain('Défilement vertical');
+ expect(host.querySelector('[role="toolbar"]')?.getAttribute('data-tip')).toContain('Défilement vertical');
  expect(host.textContent).toContain('Faites défiler ↓');
 });
 it('cancels horizontal acquisition and ignores stale axis/terminal/progress events after retrigger',async()=>{

@@ -23,7 +23,8 @@ export const captureApi = {
   copyText: (sessionId: string, index: number, rect: Rect) => invoke<{ sessionId: string; lines: number }>('all_in_one_copy_text', { sessionId, index, rect }),
   ocr: (sessionId: string, index: number, rect: Rect, language: import('../editor/ocr').OcrLanguage) => invoke<import('../editor/ocr').OcrResult & {sessionId:string}>('all_in_one_ocr', {sessionId,index,rect,language}),
   /** `rect` (absolu, physique) : minuteur appliqué à une zone (C6) ; capturée en direct à la fin du compte. */
-  choose: (mode: 'window' | 'screen' | 'timer', index: number, rect?: Rect) => invoke<void>('all_in_one_choose', { mode, index, ...(rect ? { rect } : {}) }),
+  /** `target: 'window'` (minuteur seul) : à la fin du compte, la fenêtre sous le curseur est capturée en direct. */
+  choose: (mode: 'window' | 'screen' | 'timer', index: number, rect?: Rect, target?: 'window') => invoke<void>('all_in_one_choose', { mode, index, ...(rect ? { rect } : {}), ...(target ? { target } : {}) }),
   cancel: () => invoke<void>('cancel_capture'),
   cancelSelection: (sessionId?: string) => sessionId === undefined ? invoke<void>('cancel_capture') : invoke<void>('cancel_capture', { sessionId }),
   finishWindow: (hwnd: number, presentationShadow?: boolean, sessionId?: string) => invoke<void>('finish_window', { hwnd, ...(presentationShadow === undefined ? {} : { presentationShadow }), ...(sessionId === undefined ? {} : { sessionId }) }),

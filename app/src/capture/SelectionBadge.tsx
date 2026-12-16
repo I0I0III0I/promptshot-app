@@ -25,7 +25,7 @@ export function SelectionBadge({ rect, dpr, locked, ratio, avoid }: { rect: Rect
         {locked && ratio && <><Icon name="lock" size={14} />{ratio}<span aria-hidden="true"> · </span></>}
         {scaled ? logical : `${rect.w} × ${rect.h} px`}
       </span>
-      {scaled && <span className="aio-badge__phys t-mono" title="Taille réelle du fichier, en pixels de l’écran">{rect.w} × {rect.h} px · {Math.round(dpr * 100)} %</span>}
+      {scaled && <span className="aio-badge__phys t-mono" data-tip="Taille réelle du fichier, en pixels de l’écran">{rect.w} × {rect.h} px · {Math.round(dpr * 100)} %</span>}
     </div>
   );
 }

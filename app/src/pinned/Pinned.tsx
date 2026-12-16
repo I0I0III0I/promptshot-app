@@ -201,8 +201,8 @@ export function Pinned() {
         </>}
         <IconButton icon="more" size="sm" label="Plus d’options" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); void openMenu(r.right - 224, r.bottom + 6); }} />
       </div>
-      {natural && !tiny && <span className="pt-info t-mono" data-testid="pinned-info" title="Taille d’origine : 0">{real} · {size} %</span>}
-      <div className="pt-grip" role="separator" aria-label="Redimensionner (le ratio est conservé)" title="Glisser pour redimensionner · Ctrl + molette · 0 : taille d’origine"
+      {natural && !tiny && <span className="pt-info t-mono" data-testid="pinned-info" data-tip="Taille d’origine" data-tip-keys="0">{real} · {size} %</span>}
+      <div className="pt-grip" role="separator" aria-label="Redimensionner (le ratio est conservé)" data-tip="Glisser pour redimensionner · Ctrl + molette · 0 : taille d’origine"
         onPointerDown={gripDown} onPointerMove={gripMove} onPointerUp={gripUp} onPointerCancel={gripUp} />
       {notice && <span className="ps-float pt-notice t-sm" role="status">{notice}</span>}
     </div>

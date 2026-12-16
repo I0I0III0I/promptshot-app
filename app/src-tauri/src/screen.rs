@@ -220,6 +220,46 @@ pub fn windows() -> Vec<WinInfo> {
     v
 }
 
+/// Fenêtre de l'empilement complet, menus et listes déroulantes compris (minuteur Fenêtre, C6).
+#[derive(Clone, Debug, PartialEq)]
+pub struct StackWin { pub pid: u32, /** Menu, liste déroulante ou palette : jamais la fenêtre principale. */ pub popup: bool, pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
+
+/// Toutes les fenêtres visibles des autres applications, de la plus haute à la plus basse,
+/// y compris les menus (#32768) et les fenêtres surgissantes sans titre que `windows()` écarte.
+pub fn stack() -> Vec<StackWin> {
+    use windows_sys::Win32::{Graphics::Dwm::*, System::Threading::GetCurrentProcessId};
+    unsafe extern "system" fn cb(h: HWND, data: LPARAM) -> BOOL {
+        let v = &mut *(data as *mut Vec<StackWin>);
+        if IsWindowVisible(h) == 0 || IsIconic(h) != 0 { return 1; }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, &mut pid);
+        if pid == GetCurrentProcessId() { return 1; }
+        let mut cloaked = 0u32;
+        DwmGetWindowAttribute(h, DWMWA_CLOAKED as u32, &mut cloaked as *mut _ as *mut c_void, 4);
+        if cloaked != 0 { return 1; }
+        let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_TRANSPARENT != 0 { return 1; }
+        let mut cls = [0u16; 64];
+        let n = GetClassNameW(h, cls.as_mut_ptr(), 64);
+        let class = String::from_utf16_lossy(&cls[..n as usize]);
+        if class == "Progman" || class == "WorkerW" { return 1; }
+        let style = GetWindowLongW(h, GWL_STYLE) as u32;
+        let owned = !GetWindow(h, GW_OWNER).is_null();
+        let popup = class == "#32768" || ex & WS_EX_TOOLWINDOW != 0 || (style & WS_POPUP != 0 && style & WS_CAPTION != WS_CAPTION && owned);
+        let mut r: RECT = zeroed();
+        if DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS as u32, &mut r as *mut _ as *mut c_void, std::mem::size_of::<RECT>() as u32) != 0 {
+            GetWindowRect(h, &mut r);
+        }
+        let (w, hh) = (r.right - r.left, r.bottom - r.top);
+        if w <= 1 || hh <= 1 { return 1; }
+        v.push(StackWin { pid, popup, x: r.left, y: r.top, w, h: hh });
+        1
+    }
+    let mut v: Vec<StackWin> = vec![];
+    unsafe { EnumWindows(Some(cb), &mut v as *mut _ as LPARAM) };
+    v
+}
+
 /// Rectangle réduit à la boîte englobante de ses parties visibles sur les écrans.
 pub fn clip_to_monitors<'a>(r: crate::capture::Rect, mons: impl Iterator<Item = &'a Monitor>) -> Option<crate::capture::Rect> {
     let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);

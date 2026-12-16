@@ -3,7 +3,7 @@ import { Button, Divider, EmptyState, FloatingBar, GooeyScroll, Icon, IconButton
 import { createHistoryApi, historyError, type HistoryApi, type HistoryRecord } from './api';
 import { useHistory } from './useHistory';
 import { scheduleThumbnail } from './thumbnailQueue';
-import { MODES, PERIODS, dimensions, formatBytes, groupByDay, inPeriod, longDate, matches, modeIcon, modeLabel, shortTime, RETENTION_MS, type Period } from './format';
+import { MODES, PERIODS, captureCount, deferredPurgeLabel, refusedPurgeLabel, dimensions, formatBytes, groupByDay, inPeriod, longDate, matches, modeIcon, modeLabel, shortTime, RETENTION_MS, type Period } from './format';
 import './history.css';
 
 const FILTERS: { value: string; label: string; icon: IconName }[] = [{ value: 'all', label: 'Tout', icon: 'apps' }, ...MODES];
@@ -144,7 +144,7 @@ export function History({ onClose, onMinimize, onMaximize }: { onClose: () => vo
         <GooeyScroll className="history-nav" ariaLabel="Types de capture">
           <p className="t-cap history-side-cap">Type</p>
           {FILTERS.map(f => <button key={f.value} type="button" data-label={f.label} className={`history-filter${filter === f.value ? ' is-on' : ''}`} disabled={!!busy} aria-pressed={filter === f.value} onClick={() => changeFilter(f.value)}>
-            <Icon name={f.icon} /><span className="history-filter-label">{f.label}</span>{!loading && !error && count(f.value) > 0 && <span className="history-filter-count t-mono" aria-label={`${count(f.value)} capture(s)`}>{count(f.value)}</span>}
+            <Icon name={f.icon} /><span className="history-filter-label">{f.label}</span>{!loading && !error && count(f.value) > 0 && <span className="history-filter-count t-mono" aria-label={captureCount(count(f.value))}>{count(f.value)}</span>}
           </button>)}
         </GooeyScroll>
         <footer className="history-retention">
@@ -157,7 +157,7 @@ export function History({ onClose, onMinimize, onMaximize }: { onClose: () => vo
         <div className="history-toolbar">
           <label className="ps-input history-search">
             <Icon name="search" className="t-3" />
-            <input ref={search} type="search" aria-label="Rechercher dans l’historique" placeholder="Rechercher" title="Type, jour, heure ou dimensions (ex. « hier », « fenêtre », « 1920 »)" value={query} disabled={!!busy} onChange={e => changeQuery(e.target.value)} />
+            <input ref={search} type="search" aria-label="Rechercher dans l’historique" placeholder="Rechercher" data-tip="Type, jour, heure ou dimensions (ex. « hier », « fenêtre », « 1920 »)" value={query} disabled={!!busy} onChange={e => changeQuery(e.target.value)} />
             {query ? <IconButton icon="close" size="sm" label="Effacer la recherche" onClick={() => { changeQuery(''); search.current?.focus(); }} /> : <Kbd keys={['Ctrl', 'F']} />}
           </label>
           <Segmented ariaLabel="Période" value={period} options={PERIODS.map(p => ({ value: p.value, label: p.label }))} onChange={changePeriod} />
@@ -171,8 +171,8 @@ export function History({ onClose, onMinimize, onMaximize }: { onClose: () => vo
               {!status.ready && !status.initialization_error && <Notice tone="info">Préparation de l’historique…</Notice>}
               {status.last_capture?.state === 'pending' && <Notice tone="info">Enregistrement de la dernière capture…</Notice>}
               {status.last_capture?.state === 'failed' && <Notice tone="warn">Dernière capture non gardée dans l’historique. {historyError(status.last_capture.error)}</Notice>}
-              {status.purge.deferred > 0 && <Notice tone="info">{status.purge.deferred} capture(s) en attente d’effacement.</Notice>}
-              {status.purge.refused > 0 && <Notice tone="warn">{status.purge.refused} capture(s) expirée(s) n’ont pas pu être effacées ; elles restent ici.</Notice>}
+              {status.purge.deferred > 0 && <Notice tone="info">{deferredPurgeLabel(status.purge.deferred)}</Notice>}
+              {status.purge.refused > 0 && <Notice tone="warn">{refusedPurgeLabel(status.purge.refused)}</Notice>}
               {status.purge.error && <Notice tone="warn">{historyError(status.purge.error)}</Notice>}
             </>}
             {actionError && <Notice tone="danger">{actionError}</Notice>}
@@ -184,11 +184,11 @@ export function History({ onClose, onMinimize, onMaximize }: { onClose: () => vo
           </div>}
           {!loading && !error && !records.length && <div className="history-empty"><EmptyState icon="history" title="Aucune capture" text="Vos captures des 30 derniers jours apparaîtront ici." /></div>}
           {!loading && !error && !!records.length && !visible.length && <div className="history-empty"><EmptyState icon="search" title="Aucun résultat" text="Aucune capture ne correspond à ces filtres." action={filtered ? <Button size="sm" onClick={clearFilters}>Effacer les filtres</Button> : undefined} /></div>}
-          {!error && groups.map(group => <section key={group.key} className="history-group" aria-label={`${group.label}, ${group.records.length} capture(s)`}>
+          {!error && groups.map(group => <section key={group.key} className="history-group" aria-label={`${group.label}, ${captureCount(group.records.length)}`}>
             <h2 className="history-group-head"><span className="t-h3">{group.label}</span><span className="t-mono t-3">{group.records.length}</span>{group.expiry && <span className="ps-badge ps-badge--warn">{group.expiry}</span>}</h2>
             <div className="history-grid">{group.records.map(r => <button key={r.entry_id} type="button" data-history-card={r.entry_id} disabled={!!busy || confirm}
               aria-pressed={selected === r.entry_id} aria-label={`${modeLabel(r.mode)}, ${longDate(r.captured_at)}, ${r.width} par ${r.height} pixels`}
-              title={`${longDate(r.captured_at)} · ${dimensions(r)} px`} style={{ animationDelay: `${Math.min(order++, 16) * 18}ms` }}
+              data-tip={`${longDate(r.captured_at)} · ${dimensions(r)} px`} style={{ animationDelay: `${Math.min(order++, 16) * 18}ms` }}
               className={`history-card${selected === r.entry_id ? ' is-sel' : ''}`}
               onPointerDown={e => onPointerDown(e, r.entry_id)} onPointerMove={onPointerMove} onPointerUp={() => { dragStart.current = null; }}
               onClick={() => { setSelected(r.entry_id); setActionError(''); setMessage(''); }}
@@ -203,11 +203,11 @@ export function History({ onClose, onMinimize, onMaximize }: { onClose: () => vo
       {canAct && <div className="history-selection"><FloatingBar ariaLabel={confirm ? 'Confirmer la suppression' : 'Actions de la capture'}>
         {confirm ? <><span className="t-sm history-bar-label">Supprimer cette capture ?</span><Button ref={cancelButton} size="sm" variant="ghost" disabled={!!busy} onClick={cancelDelete}>Annuler</Button><Button variant="danger" size="sm" icon="trash" disabled={!!busy} loading={busy === 'delete'} onClick={() => void run('delete')}>Supprimer définitivement</Button></>
           : <><span className="t-sm history-bar-label">1 sélectionnée</span><Divider />
-            <Button variant="ghost" size="sm" icon="restore" disabled={!!busy} loading={busy === 'restore'} onClick={() => void run('restore')} title="Rouvrir dans l’accès rapide">Restaurer</Button>
-            <Button variant="ghost" size="sm" icon="annotate" disabled={!!busy} loading={busy === 'annotate'} onClick={() => void run('annotate')} title="Ouvrir dans l’éditeur (Ctrl+Entrée)">Annoter</Button>
-            <Button variant="ghost" size="sm" icon="pin" disabled={!!busy} loading={busy === 'pin'} onClick={() => void run('pin')} title="Épingler au-dessus des fenêtres">Épingler</Button>
-            <Button variant="danger" size="sm" icon="trash" disabled={!!busy} onClick={() => setConfirm(true)} title="Supprimer (Suppr)">Supprimer</Button>
-            <Button variant="primary" size="sm" icon="copy" disabled={!!busy} loading={busy === 'copy'} onClick={() => void run('copy')} title="Copier l’image (Ctrl+C)">Copier</Button></>}
+            <Button variant="ghost" size="sm" icon="restore" disabled={!!busy} loading={busy === 'restore'} onClick={() => void run('restore')} data-tip="Rouvrir dans l’accès rapide">Restaurer</Button>
+            <Button variant="ghost" size="sm" icon="annotate" disabled={!!busy} loading={busy === 'annotate'} onClick={() => void run('annotate')} data-tip="Ouvrir dans l’éditeur" data-tip-keys="Ctrl+Entrée">Annoter</Button>
+            <Button variant="ghost" size="sm" icon="pin" disabled={!!busy} loading={busy === 'pin'} onClick={() => void run('pin')} data-tip="Épingler au-dessus des fenêtres">Épingler</Button>
+            <Button variant="danger" size="sm" icon="trash" disabled={!!busy} onClick={() => setConfirm(true)} data-tip="Supprimer" data-tip-keys="Suppr">Supprimer</Button>
+            <Button variant="primary" size="sm" icon="copy" disabled={!!busy} loading={busy === 'copy'} onClick={() => void run('copy')} data-tip="Copier l’image" data-tip-keys="Ctrl+C">Copier</Button></>}
       </FloatingBar></div>}
     </div>
   </div>;

@@ -158,7 +158,7 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
           { label: 'Lancer au démarrage de Windows', keywords: 'ouverture session automatique', render: () => <SettingRow label="Lancer au démarrage de Windows" description={fieldNote('launchAtStartup', 'L’icône reste dans la zone de notification.')}><Toggle label="Lancer au démarrage de Windows" checked={settings.launchAtStartup} onChange={v => change('launchAtStartup', v)} /></SettingRow> },
         ] },
         { title: 'Enregistrement', rows: [
-          { label: 'Dossier', keywords: 'emplacement sauvegarde chemin', render: () => <SettingRow label="Dossier" description={fieldNote('saveDirectory', <span className="t-mono t-trunc" title={settings.saveDirectory}>{settings.saveDirectory || 'Images\\PromptShot'}</span>)}><Button variant="secondary" size="sm" icon="folder" onClick={() => void chooseDirectory()}>Changer…</Button></SettingRow> },
+          { label: 'Dossier', keywords: 'emplacement sauvegarde chemin', render: () => <SettingRow label="Dossier" description={fieldNote('saveDirectory', <span className="t-mono t-trunc" data-tip={settings.saveDirectory || undefined}>{settings.saveDirectory || 'Images\\PromptShot'}</span>)}><Button variant="secondary" size="sm" icon="folder" onClick={() => void chooseDirectory()}>Changer…</Button></SettingRow> },
           { label: 'Format', keywords: 'png jpg jpeg image', render: () => <SettingRow label="Format" description={fieldNote('imageFormat', 'Pour « Enregistrer » depuis l’accès rapide. L’éditeur et le glisser produisent du PNG.')}><Segmented ariaLabel="Format" value={settings.imageFormat} options={[{ value: 'png', label: 'PNG' }, { value: 'jpg', label: 'JPG' }]} onChange={v => change('imageFormat', v)} /></SettingRow> },
         ] },
       ],
@@ -216,7 +216,7 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
               {!settings.favoriteColors.length && <span className="t-sm t-3">Aucune couleur favorite pour l’instant.</span>}
             </div>
             <div className="settings-add-color">
-              <label className="settings-color-well" style={{ background: newColor }} title="Choisir une couleur">
+              <label className="settings-color-well" style={{ background: newColor }} data-tip="Choisir une couleur">
                 <input type="color" aria-label="Nouvelle couleur" value={newColor.toLowerCase()} onChange={e => setNewColor(e.target.value.toUpperCase())} />
               </label>
               <span className="t-mono t-2">{newColor}</span>

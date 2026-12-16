@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { captureApi } from './api';
 import type { Pt } from './geometry';
-import { hex, loupePos, LOUPE_CELL, LOUPE_N, LOUPE_SIZE, type Box } from './loupeGeometry';
+import { hex, loupePos, LOUPE_CELL, LOUPE_N, LOUPE_SIZE, LOUPE_W, type Box } from './loupeGeometry';
 
 /**
  * Viseur et loupe (design « Screenshots · Zone + loupe »). Couleurs : uniquement des variables du design
@@ -49,7 +49,7 @@ export function Loupe({ index, p, cursorCss, avoid }: { index: number; p: Pt; cu
   const center = hex(grid[mid * LOUPE_N + mid]);
   const band = 'color-mix(in srgb, var(--ps-white) 12%, transparent)';
   return (
-    <div data-testid="loupe" className="ps-loupe" style={{ position: 'absolute', left: lx, top: ly, width: LOUPE_SIZE, display: 'flex', flexDirection: 'column', gap: 6, pointerEvents: 'none' }}>
+    <div data-testid="loupe" className="ps-loupe" style={{ position: 'absolute', left: lx, top: ly, width: LOUPE_W, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, pointerEvents: 'none' }}>
       <div className="ps-loupe__lens" style={{ position: 'relative', width: LOUPE_SIZE, height: LOUPE_SIZE, borderRadius: 'var(--ps-r-md)', overflow: 'hidden', background: 'var(--s1)' }}>
         <div style={{ position: 'absolute', inset: 0, display: 'grid', gridTemplateColumns: `repeat(${LOUPE_N}, ${LOUPE_CELL}px)`, gridAutoRows: LOUPE_CELL }}>
           {Array.from({ length: LOUPE_N * LOUPE_N }, (_, i) => {
@@ -61,8 +61,8 @@ export function Loupe({ index, p, cursorCss, avoid }: { index: number; p: Pt; cu
         <div style={{ position: 'absolute', top: mid * LOUPE_CELL, left: 0, height: LOUPE_CELL, width: LOUPE_SIZE, background: band }} />
         <div data-testid="loupe-target" style={{ position: 'absolute', left: mid * LOUPE_CELL, top: mid * LOUPE_CELL, width: LOUPE_CELL, height: LOUPE_CELL, boxShadow: '0 0 0 1.5px var(--ps-white), 0 0 0 2.5px var(--ps-black)' }} />
       </div>
-      <div className="ps-float" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', height: 24, padding: '0 6px', borderRadius: 'var(--ps-r-sm)' }}>
-        <span className="t-mono" style={{ fontSize: 'var(--ps-fs-cap)', color: 'var(--tx-2)' }}>{p[0]}, {p[1]}</span>
+      <div className="ps-float ps-loupe__info" data-testid="loupe-info" style={{ alignSelf: 'stretch', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, height: 24, padding: '0 8px', borderRadius: 'var(--ps-r-sm)', whiteSpace: 'nowrap' }}>
+        <span className="t-mono" style={{ fontSize: 'var(--ps-fs-cap)', color: 'var(--tx-2)', fontVariantNumeric: 'tabular-nums' }}>{p[0]}, {p[1]}</span>
         {center && (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-s-1)' }}>
             <span style={{ width: 8, height: 8, borderRadius: 2, background: `#${center}`, boxShadow: 'inset 0 0 0 1px var(--line-2)' }} />

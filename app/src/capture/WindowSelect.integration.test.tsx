@@ -81,7 +81,7 @@ it('routes the real All-In-One Window transition into transparent selection with
   expect(native.invoke).toHaveBeenCalledWith('finish_window_transparent', { requestId: 303, presentationShadow: true });
   expect(native.invoke.mock.calls.some(([cmd]) => cmd === 'finish_area')).toBe(false);
   // X1 : plus de paragraphe d'aide technique, l'explication passe en infobulle.
-  expect(host.querySelector('[title*="Annoter"]')).not.toBeNull();
+  expect(host.querySelector('[data-tip*="Annoter"]')).not.toBeNull();
   expect(host.querySelector('[aria-label="Ombre"]')?.getAttribute('aria-checked')).toBe('true');
 });
 

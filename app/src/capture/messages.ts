@@ -9,7 +9,7 @@ const RULES: Array<[RegExp, string]> = [
   [/Réduisez la zone/i, 'Réduisez la zone : il faut un peu de place à côté pour l’aperçu du défilement.'],
   [/trop grande|8192|16 ?Mpx|Mio/i, 'Le résultat serait trop grand. Capturez une zone plus petite ou défilez moins loin.'],
   [/écran modifié|Écran absent|topolog|écran inconnu/i, 'La disposition des écrans a changé. Relancez la capture.'],
-  [/chevauchement|overlap|raccord|ambigu|assemblage|animation|instable/i, 'Le défilement n’a pas pu être assemblé. Faites défiler plus lentement, sans animation à l’écran, puis recommencez.'],
+  [/chevauchement|overlap|raccord|ambigu|assemblage|animation|instable/i, 'Assemblage impossible : défilez plus lentement, sans animation à l’écran, puis recommencez.'],
   [/expir|délai|timeout/i, 'La capture a expiré. Recommencez.'],
   [/occupé|busy|déjà en cours|encore active/i, 'Une autre capture est en cours. Patientez un instant.'],
   [/périmé|stale|remplacé|étrang|Relais de sélection refusé|choix d’écran a changé|aucune capture en cours/i, 'Cette sélection n’est plus active. Relancez la capture.'],
