@@ -491,6 +491,14 @@ pub enum Fault {
     StaleCursor,
     PurgeRefused,
     RestoreUnavailable,
+    /// Presse-papiers Windows occupé ou refusé (copie depuis l'Historique).
+    ClipboardUnavailable,
+    /// L'éditeur n'a pas pu s'ouvrir sur la capture restaurée.
+    EditorUnavailable,
+    /// Glisser refusé (bouton relâché, autre sortie en cours) ou impossible.
+    DragUnavailable,
+    /// L'épinglage de la capture restaurée a échoué.
+    PinUnavailable,
 }
 pub fn authorize(label: &str) -> Result<(), Fault> {
     if label == "history" {

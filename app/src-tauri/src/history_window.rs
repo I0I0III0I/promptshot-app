@@ -3,10 +3,11 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 
 const LABEL: &str = "history";
 const URL: &str = "index.html?w=history";
-// Reference prototype_template.html:1017: 1344 × 828. The minimum keeps the
-// 220px sidebar plus the unwrapped DS delete-confirmation bar accessible.
+// Reference prototype_template.html:1017: 1344 × 828. Below 900 px the UI
+// compacts (180 px sidebar, icon-only selection bar, smaller cards), so the
+// minimum keeps two card columns and the whole confirmation bar visible.
 const INITIAL: (f64, f64) = (1344.0, 828.0);
-const MINIMUM: (f64, f64) = (1040.0, 640.0);
+const MINIMUM: (f64, f64) = (800.0, 560.0);
 
 trait WindowHost {
     fn exists(&self) -> bool;
@@ -119,7 +120,7 @@ mod tests {
         }
     }
     #[test]
-    fn exact_label_route_and_six_existing_commands_remain_wired() {
+    fn exact_label_route_and_history_commands_remain_wired() {
         assert_eq!(LABEL, "history");
         assert_eq!(URL, "index.html?w=history");
         assert!(crate::history_runtime::authorize(LABEL).is_ok());
@@ -134,12 +135,16 @@ mod tests {
             "history_delete",
             "history_stats",
             "history_status",
+            "history_annotate",
+            "history_copy",
+            "history_drag",
+            "history_pin",
         ] {
             assert!(entry.contains(&format!("history_adapter::{command},")));
         }
         let tray = include_str!("tray.rs");
         assert!(tray.contains("crate::history_window::show(app)"));
-        assert!(MINIMUM.0 >= 1040.0 && MINIMUM.1 >= 640.0);
+        assert!(MINIMUM.0 >= 800.0 && MINIMUM.1 >= 560.0);
     }
     #[test]
     fn private_history_requires_guard_validated_profile_and_fresh_reservation() {

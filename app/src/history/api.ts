@@ -37,6 +37,11 @@ export function createHistoryApi() {
     status: (signal?: AbortSignal) => call<HistoryStatus>('history_status', {}, signal),
     restore: (id: string, signal?: AbortSignal) => call<number>('history_restore', { id }, signal),
     delete: (id: string, signal?: AbortSignal) => call<DeleteResult>('history_delete', { id }, signal),
+    annotate: (id: string, signal?: AbortSignal) => call<null>('history_annotate', { id }, signal),
+    copy: (id: string, signal?: AbortSignal) => call<null>('history_copy', { id }, signal),
+    pin: (id: string, signal?: AbortSignal) => call<null>('history_pin', { id }, signal),
+    /** Hors file : le glisser doit partir tant que le bouton est tenu, jamais derrière des vignettes. */
+    drag: (id: string) => invoke<boolean>('history_drag', { id }),
   };
 }
 export type HistoryApi = ReturnType<typeof createHistoryApi>;
@@ -44,17 +49,28 @@ export type HistoryApi = ReturnType<typeof createHistoryApi>;
 export function historyError(code: unknown): string {
   const key = code instanceof Error ? code.message : String(code);
   const messages: Record<string, string> = {
-    storage_full: 'Stockage historique plein. La dernière capture peut rester disponible uniquement dans Quick Access.',
-    access_denied: 'Accès refusé au stockage privé.', invalid_data: 'Données historiques invalides ; aucune réparation automatique.',
-    invalid_clock: 'Horloge invalide ; purge suspendue.', busy: 'Historique occupé. Réessayez.',
-    stale_cursor: 'La liste a changé. Actualisez l’historique.', restore_unavailable: 'Restauration indisponible sur l’écran actuel.',
-    unsupported_path: 'Stockage privé indisponible sur ce chemin.', invalid_acl: 'Protection du stockage privé invalide.',
-    worker_spawn: 'Démarrage du service historique impossible.', worker_stopped: 'Service historique arrêté.',
-    forbidden: 'Fenêtre non autorisée pour l’historique.', not_found: 'Cette capture n’est plus disponible.',
-    io: 'Erreur de lecture ou d’écriture du stockage privé.', asset_too_large: 'Capture trop volumineuse pour l’historique.',
-    purge_refused: 'Purge refusée ; entrées conservées.',
+    storage_full: 'Disque plein : les nouvelles captures ne sont plus gardées dans l’historique. Libérez de l’espace.',
+    access_denied: 'L’historique n’est pas accessible avec les droits actuels.',
+    invalid_data: 'Une partie de l’historique est illisible. Elle est laissée intacte.',
+    invalid_clock: 'L’horloge de Windows semble incorrecte : le nettoyage automatique est en pause.',
+    busy: 'L’historique est occupé. Réessayez dans un instant.',
+    stale_cursor: 'La liste a changé pendant la lecture. Actualisez.',
+    restore_unavailable: 'Impossible de rouvrir la capture sur cet écran.',
+    unsupported_path: 'Le dossier de l’historique n’est pas pris en charge.',
+    invalid_acl: 'Les autorisations du dossier de l’historique ont été modifiées.',
+    worker_spawn: 'L’historique n’a pas pu démarrer. Redémarrez PromptShot.',
+    worker_stopped: 'L’historique s’est arrêté. Redémarrez PromptShot pour le retrouver.',
+    forbidden: 'Action non autorisée depuis cette fenêtre.',
+    not_found: 'Cette capture n’est plus disponible.',
+    io: 'Lecture ou écriture impossible dans l’historique.',
+    asset_too_large: 'Capture trop volumineuse pour l’historique.',
+    purge_refused: 'Certaines captures expirées n’ont pas pu être effacées.',
+    clipboard_unavailable: 'Le presse-papiers est occupé par une autre application. Réessayez.',
+    editor_unavailable: 'L’éditeur n’a pas pu s’ouvrir.',
+    drag_unavailable: 'Glisser impossible pour le moment.',
+    pin_unavailable: 'Épinglage impossible pour le moment.',
   };
-  return messages[key] ?? 'Erreur historique inattendue. Actualisez pour réessayer.';
+  return messages[key] ?? 'Une erreur inattendue est survenue. Actualisez pour réessayer.';
 }
 
 /** Native cursor is single-use and owns a committed-ID snapshot. Publish only
