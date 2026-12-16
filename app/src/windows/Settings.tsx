@@ -230,7 +230,7 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
           { label: 'Fond par défaut', keywords: 'arrière-plan fond dégradé couleur aucun ' + DEFAULT_BACKGROUNDS.map(backgroundLabel).join(' '), render: () => <div className="settings-backgrounds">
             <div className="settings-backgrounds__head">
               <span className="t-body">Fond par défaut</span>
-              <span className="t-sm t-3">{fieldNote('defaultBackground', settings.defaultBackground === 'none' ? 'Aucun : la capture s’ouvre telle quelle.' : `${backgroundLabel(settings.defaultBackground)} : posé à l’ouverture, modifiable ou retirable dans l’éditeur.`)}</span>
+              <span className="t-sm t-3">{fieldNote('defaultBackground', <><strong className="settings-bg-name">{backgroundLabel(settings.defaultBackground)}</strong>{settings.defaultBackground === 'none' ? ' : la capture s’ouvre telle quelle.' : ' : posé à l’ouverture, modifiable ou retirable dans l’éditeur.'}</>)}</span>
             </div>
             <BackgroundChoice value={settings.defaultBackground} onChange={v => change('defaultBackground', v)} />
           </div> },

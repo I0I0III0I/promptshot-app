@@ -95,3 +95,4 @@ button.ps-shortcut__keys:focus-visible { outline: none; box-shadow: 0 0 0 2px va
 
 /* Champs numériques : largeur compacte (3 chiffres + unité + flèches), alignée sur les contrôles voisins. */
 .settings-num { width: 112px; flex: none; }
+.settings-bg-name { color: var(--tx); font-weight: 600; }

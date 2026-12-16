@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { PsRoot } from '../ds/components';
 import { defaults } from '../settings/model';
 import { Settings } from './Settings';
+import { BACKGROUND_PRESET_LABELS } from '../editor/model/backgroundPresetLabels';
 
 describe('fenêtre Réglages', () => {
   it('affiche les sept onglets, la recherche et aucun pied Annuler/Enregistrer (application immédiate)', () => {
@@ -39,12 +40,19 @@ describe('fenêtre Réglages', () => {
     const none = renderToStaticMarkup(<PsRoot><Settings initialSettings={defaults()} initialTab="background" /></PsRoot>);
     expect(none).toContain('Fond par défaut'); expect(none).toContain('aria-label="Aucun"');
     expect(none.match(/role="radio"/g)).toHaveLength(21);
-    for (const name of ['Marée', 'Tison', 'Nuit bleue', 'Océan']) expect(none).toContain(`aria-label="${name}"`);
+    for (const name of ['Marée', 'Corail', 'Crépuscule', 'Nuit bleue', 'Océan']) expect(none).toContain(`aria-label="${name}"`);
     for (const name of ['Tide', 'Ember', 'Lagoon', 'Dawn']) expect(none).not.toContain(`aria-label="${name}`);
     expect(none).toContain('Un projet .pshot rouvert garde toujours son propre fond.');
     expect(none).toMatch(/role="spinbutton" aria-valuenow="64"[^>]*disabled/);
     const tide = renderToStaticMarkup(<PsRoot><Settings initialSettings={{ ...defaults(), defaultBackground: 'tide', defaultBackgroundPadding: 96 }} initialTab="background" /></PsRoot>);
-    expect(tide).toContain('Marée : posé à l’ouverture'); expect(tide).toContain('value="96"');
+    expect(tide).toContain('<strong class="settings-bg-name">Marée</strong> : posé à l’ouverture');
+    expect(tide).toContain('data-tip="Marée"'); expect(tide).toContain('value="96"');
+  });
+  it('les 20 fonds portent des noms français tous distincts', () => {
+    const names = Object.values(BACKGROUND_PRESET_LABELS);
+    expect(names).toHaveLength(20);
+    expect(new Set(names.map(n => n.toLowerCase())).size).toBe(20);
+    for (const [a, b] of [['Tison', 'Braise'], ['Aurore', 'Aube']]) expect(names.includes(a) && names.includes(b)).toBe(false);
   });
   it('onglet Reconnaissance de texte : Automatique, Français, Anglais', () => {
     const html = renderToStaticMarkup(<PsRoot><Settings initialSettings={{ ...defaults(), ocrLanguage: 'en-US' }} initialTab="recognition" /></PsRoot>);
