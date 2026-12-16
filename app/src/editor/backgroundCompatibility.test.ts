@@ -78,9 +78,15 @@ it.each(['blur', 'pixelate'] as const)('retains destructive %s on reopened V1 fr
   expect(raster).toEqual(output(file, source));
   expect(raster.rgba).not.toEqual(output({ ...file, document: { ...file.document, annotations: [] } }, source).rgba);
   for (let i = 0; i < raster.rgba.length; i += 4) {
-    expect(raster.rgba[i]).toBe(raster.rgba[i + 1]);
+    // Soft blur is now a real Gaussian with a feathered edge (A14): it may borrow the
+    // red surround, so only green = blue holds; the secret checkerboard must be gone.
+    if (kind === 'pixelate') expect(raster.rgba[i]).toBe(raster.rgba[i + 1]);
     expect(raster.rgba[i + 1]).toBe(raster.rgba[i + 2]);
     expect(raster.rgba[i + 3]).toBe(255);
+  }
+  for (let y = 0; y < raster.h; y++) for (let x = 1; x < raster.w; x++) {
+    const i = (y * raster.w + x) * 4;
+    expect(Math.abs(raster.rgba[i + 1] - raster.rgba[i - 3])).toBeLessThan(64);
   }
   expect(Object.keys(raster)).toEqual(['w', 'h', 'rgba']);
   expect(reopened.document.annotations).toEqual([mask]);

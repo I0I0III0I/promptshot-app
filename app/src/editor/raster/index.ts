@@ -102,6 +102,25 @@ export function blur(img: RasterImage, rect: Rect, radius: number): RasterImage 
   }
   return out;
 }
+/** "Soft" blur: the SAME secure redaction inside the rectangle (block reduction then
+ * three box passes, radius >= 12), whose edge then fades into the surroundings over
+ * a feather band OUTSIDE the rectangle. Inside pixels are never less redacted than
+ * blur(); only the neighbourhood is softened. Feather = max(6, 0.75 × radius). */
+export function softBlur(img: RasterImage, rect: Rect, radius: number): RasterImage {
+  integer(radius, 1, 'radius');
+  const roi = clipped(img, rect);
+  if (!roi.width || !roi.height) return blur(img, roi, radius);
+  const feather = Math.max(6, Math.round(Math.max(MIN_BLUR_RADIUS, radius) * 0.75));
+  const outer = clipped(img, { x: roi.x - feather, y: roi.y - feather, width: roi.width + feather * 2, height: roi.height + feather * 2 });
+  const blurred = blur(img, outer, radius), out = copy(img);
+  for (let y = outer.y; y < outer.y + outer.height; y++) for (let x = outer.x; x < outer.x + outer.width; x++) {
+    const dx = Math.max(roi.x - x, 0, x - (roi.x + roi.width - 1)), dy = Math.max(roi.y - y, 0, y - (roi.y + roi.height - 1));
+    const t = Math.max(0, 1 - Math.hypot(dx, dy) / feather);
+    const w = t * t * (3 - 2 * t), i = (y * img.width + x) * 4;
+    for (let c = 0; c < 4; c++) out.data[i + c] = Math.round(img.data[i + c] * (1 - w) + blurred.data[i + c] * w);
+  }
+  return out;
+}
 /** Area-coverage resampling, including enlargement; premultiplied alpha avoids color halos. */
 export function resize(img: RasterImage, width: number, height: number): RasterImage {
   validate(img);

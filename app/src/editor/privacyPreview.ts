@@ -1,5 +1,5 @@
 import type { Annotation } from './model/types';
-import { blur, type RasterImage, type Rect } from './raster';
+import { blur, softBlur, type RasterImage, type Rect } from './raster';
 import { randomPixelate } from './raster/randomPixelate';
 
 /** Bounding rectangle shared by destructive rasterization and the preview clip. */
@@ -14,6 +14,8 @@ export function privacyRect(annotation: Annotation): Rect | null {
 
 /** Input pixels are already in document coordinates. Never mutates the source.
  * Non-axis-aligned legacy transforms conservatively redact their bounding box.
+ * Both blur modes fully redact the rectangle; 'soft' additionally feathers its edge
+ * outwards (raster softBlur), 'secure' keeps a hard edge.
  * Project originals stay editable; image exports must flatten these pixels.
  */
 export function redactPreview(source: RasterImage, annotations: readonly Annotation[]): RasterImage {
@@ -21,7 +23,8 @@ export function redactPreview(source: RasterImage, annotations: readonly Annotat
   for(const annotation of annotations){
     if(annotation.type!=='blur'&&annotation.type!=='pixelate')continue;
     const rect=privacyRect(annotation)!;
-    result=annotation.type==='blur'?blur(result,rect,annotation.radius):randomPixelate(result,rect,annotation.blockSize,annotation.seed);
+    result=annotation.type==='pixelate'?randomPixelate(result,rect,annotation.blockSize,annotation.seed)
+      :annotation.mode==='soft'?softBlur(result,rect,annotation.radius):blur(result,rect,annotation.radius);
   }
   return result;
 }
