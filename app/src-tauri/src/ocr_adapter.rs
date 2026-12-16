@@ -38,6 +38,8 @@ pub struct Recognition {
     language: &'static str,
     text: String,
     lines: Vec<String>,
+    /// Boîtes des lignes (x, y, largeur, hauteur), pixels de l'image reconnue.
+    boxes: Vec<[f32; 4]>,
 }
 #[derive(Serialize)]
 pub struct Capabilities {
@@ -167,6 +169,7 @@ fn recognize_request(request: OcrRequest) -> Result<Recognition, CommandError> {
         language: result.language,
         text: result.text,
         lines: result.lines,
+        boxes: result.boxes,
     })
 }
 

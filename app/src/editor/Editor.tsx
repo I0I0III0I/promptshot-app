@@ -14,7 +14,7 @@ import { annotationNodeMatrix, annotationFromNode } from './annotationTransform'
 import {createWorkspace,workspaceBounds,workspaceDocumentForSave,reorderWorkspaceImage,setWorkspaceCrop,worldCropGesture,addWorkspaceImages} from './workspace';
 import {exportWorkspaceRaster} from './workspaceExport';
 import { Palette } from './Palette';
-import {RecognitionPanel,type RecognitionSnapshot} from './RecognitionPanel';
+import {RecognitionPanel,type OcrRegions,type RecognitionSnapshot} from './RecognitionPanel';
 import {BackgroundPanel,DEFAULT_BACKGROUND} from './BackgroundPanel';
 import {initialBackground} from './defaultBackground';
 import {animateOut} from '../capture/motion';
@@ -256,6 +256,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
     doc:visibleDocument(doc),source:img,sources:new Map(sourceCanvases.current),
     colors:{light:cssVar(root.current,'--ps-white'),dark:cssVar(root.current,'--ps-black')},
   }:null,[doc,img]);
+  const [ocrRegions,setOcrRegions]=useState<OcrRegions|null>(null);
   const closeRecognition=()=>{setRecognition(false);root.current?.querySelector<HTMLButtonElement>('[aria-label="Copier le texte ou un QR code"]')?.focus();};
   useEffect(()=>{setRecognition(false);},[id,project]);
   useEffect(()=>{setBackgroundOpen(false);setEditingContent(false);assetEpoch.current++;},[id,project]);
@@ -1124,6 +1125,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
   };
   const chooseTool = (id: ToolId) => { setTool(id); if (id !== 'select') setSelected(null); setRecognition(false); setBackgroundOpen(false); assetEpoch.current++; setEditingContent(true); };
   const lightTheme = !!root.current?.closest('.ps-light');
+  const showOutput = !!doc && (backgroundOpen || (!!doc.background || !!doc.presentationShadow) && !editingContent);
   const docState = dirty ? 'Modifié' : projectPath && doc === savedDoc.current ? 'Enregistré' : '';
   const emptyCanvas = !!doc && doc.annotations.length === 0 && !doc.sources?.length;
   if (loadError) return <LoadFailure message={loadError} onOpen={() => void openProject()} />;
@@ -1178,7 +1180,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
           </GooeyScroll>
           {emptyCanvas&&!backgroundOpen&&!recognition&&<div className="ed-drop-hint t-sm" aria-hidden="true"><Icon name="layers" size={14}/>Déposez une image pour combiner</div>}
           {dropping&&<div className="ed-drop-zone" aria-hidden="true"><span className="t-h3"><Icon name="image"/>Déposez pour ajouter l’image</span></div>}
-          {doc&&img&&(backgroundOpen||(!!doc.background||!!doc.presentationShadow)&&!editingContent)?<BackgroundPreview doc={previewDoc!} interactive={marginPreview?.base===doc} source={img} resolve={resolveAsset} colors={{light:cssVar(root.current,'--ps-white'),dark:cssVar(root.current,'--ps-black')}} zoom={zoom} view={view}/>:view.w > 0 && doc && img && (
+          {doc&&img&&showOutput?<BackgroundPreview doc={previewDoc!} interactive={marginPreview?.base===doc} source={img} resolve={resolveAsset} colors={{light:cssVar(root.current,'--ps-white'),dark:cssVar(root.current,'--ps-black')}} zoom={zoom} view={view}/>:view.w > 0 && doc && img && (
             <Stage className="ed-stage" width={view.w} height={view.h} onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp}
               onDblClick={e=>{const id=e.target.getAttr('annId') as string|undefined;const a=id?doc.annotations.find(x=>x.id===id):undefined;if(a?.type==='text'&&!a.locked){setEditingContent(true);beginTextEdit(a,false);}}}
               onDragStart={onStageDragStart} onDragMove={onStageDragMove} onDragEnd={onStageDragEnd}>
@@ -1270,10 +1272,14 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
               </Layer>
             </Stage>
           )}
+          {/* E15 : zones de texte reconnues, surlignées sur l'image (sortie sans fond : mêmes pixels que le cadre affiché). */}
+          {recognition&&ocrRegions&&doc&&!showOutput&&Math.round(ocrRegions.w)===Math.round(frame.w)&&Math.round(ocrRegions.h)===Math.round(frame.h)&&<div className="ed-ocr-regions" aria-hidden="true">
+            {ocrRegions.boxes.map(([bx,by,bw,bh],i)=><span key={i} className="ed-ocr-region" style={{left:origin.x+(frame.x+bx)*z-3,top:origin.y+(frame.y+by)*z-2,width:bw*z+6,height:bh*z+4,animationDelay:`${Math.min(i,12)*30}ms`}}/>)}
+          </div>}
           {textEdit&&!backgroundOpen&&<TextEditor annotation={textEdit.draft} zoom={z} origin={origin} caret={textEdit.draft.style==='filled'||textEdit.draft.style==='banner'||textEdit.draft.style==='speech'?cssVar(root.current,'--ps-white'):textEdit.draft.color}
             onChange={text=>setTextEdit(t=>t&&{...t,draft:fitTextBox({...t.draft,text},t.auto)})} onDone={finishTextEdit} />}
         </main>
-        {recognition&&recognitionSnapshot?<div className={narrow?'ed-drawer':'ed-side'}><RecognitionPanel snapshot={recognitionSnapshot} onClose={closeRecognition} preferredLanguage={ocrLanguage}/></div>:backgroundOpen&&doc?<div className={narrow?'ed-drawer':'ed-side'}><BackgroundPanel revision={doc} value={doc.background} onChange={changeBackground} onMarginPreview={(background,shadow)=>{
+        {recognition&&recognitionSnapshot?<div className={narrow?'ed-drawer':'ed-side'}><RecognitionPanel snapshot={recognitionSnapshot} onClose={closeRecognition} preferredLanguage={ocrLanguage} onRegions={setOcrRegions}/></div>:backgroundOpen&&doc?<div className={narrow?'ed-drawer':'ed-side'}><BackgroundPanel revision={doc} value={doc.background} onChange={changeBackground} onMarginPreview={(background,shadow)=>{
           if(!background){setMarginPreview(null);return;}
           const d=latestDoc.current;if(!d)return;
           try{const {w,h}=backgroundContentSize(d);const presentationShadow=shadow??d.presentationShadow;presentationGeometry(w,h,background,presentationShadow);setMarginPreview({base:d,background,presentationShadow});setImageError('');}

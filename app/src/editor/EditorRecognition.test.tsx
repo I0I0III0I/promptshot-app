@@ -17,7 +17,7 @@ it('opens the real panel from editor OCR control, recognizes automatically in Fr
  let hold:((value:any)=>void)|undefined,holdNext=false;
  native.invoke.mockImplementation(async(command,args)=>{
   if(command==='editor_ocr'&&holdNext){holdNext=false;return new Promise(resolve=>{hold=resolve;});}
-  return command==='get_settings'?defaults():command==='quick_info'?{id:7,w:100,h:40}:command==='editor_ocr_capabilities'?{available_languages:['en-US','fr-FR'],max_dimension:4096,max_pixels:16000000}:command==='editor_ocr'?{language:args.request.language,text:'SYNTH été français',lines:['SYNTH été français']}:null;
+  return command==='get_settings'?defaults():command==='quick_info'?{id:7,w:100,h:40}:command==='editor_ocr_capabilities'?{available_languages:['en-US','fr-FR'],max_dimension:4096,max_pixels:16000000}:command==='editor_ocr'?{language:args.request.language,text:'SYNTH été français',lines:['SYNTH été français'],boxes:[[4,6,60,12]]}:null;
  });
  vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
  vi.stubGlobal('scrollIntoView',vi.fn());
@@ -43,6 +43,8 @@ it('opens the real panel from editor OCR control, recognizes automatically in Fr
   const calls=native.invoke.mock.calls.filter(c=>c[0]==='editor_ocr');expect(calls).toHaveLength(1);
   expect(Object.keys(calls[0][1].request).sort()).toEqual(['h','language','rgba','w']);expect(calls[0][1].request).toMatchObject({w:100,h:40,language:'fr-FR'});
   expect(host.textContent).toContain('SYNTH été français');
+  // E15 : la zone reconnue est surlignée sur l'image tant que le panneau est ouvert.
+  expect(host.querySelectorAll('.ed-ocr-region')).toHaveLength(1);
   await act(async()=>document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
   expect(host.querySelector('[aria-label="Reconnaissance locale"]')).toBeNull();expect(document.activeElement).toBe(trigger);
   // Real immutable history transition invalidates an in-flight old raster, even

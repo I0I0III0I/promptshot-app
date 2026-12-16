@@ -75,3 +75,15 @@
 @media (prefers-reduced-motion: reduce) {
   .ed-recognition, .ed-recognition-value { animation: none; }
 }
+
+/* E15 : zones de texte reconnues, surlignées sur l'image (comme l'écran OCR de la maquette). */
+.ed-ocr-regions { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.ed-ocr-region {
+  position: absolute;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--sel) 16%, transparent);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--sel) 85%, transparent);
+  animation: ed-ocr-region-in var(--ps-d-3) var(--ps-ease-out) both;
+}
+@keyframes ed-ocr-region-in { from { opacity: 0; transform: scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ed-ocr-region { animation: none; } }

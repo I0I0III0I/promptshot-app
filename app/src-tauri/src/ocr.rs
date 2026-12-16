@@ -46,6 +46,9 @@ pub struct OcrOutput {
     pub language: &'static str,
     pub text: String,
     pub lines: Vec<String>,
+    /// E15 : boîte englobante de chaque ligne (x, y, largeur, hauteur) en pixels de
+    /// l'image reconnue, union des boîtes de ses mots ; même ordre que `lines`.
+    pub boxes: Vec<[f32; 4]>,
 }
 
 /// Runs WinRT on an owned MTA thread; does not depend on the caller's apartment.
@@ -275,19 +278,26 @@ mod platform {
             let text = win("OcrResult.Text", recognized.Text())?.to_string();
             let native_lines = win("OcrResult.Lines", recognized.Lines())?;
             let mut lines = Vec::new();
+            let mut boxes = Vec::new();
             for i in 0..win("Lines.Size", native_lines.Size())? {
-                lines.push(
-                    win(
-                        "Line.Text",
-                        win("Lines.GetAt", native_lines.GetAt(i))?.Text(),
-                    )?
-                    .to_string(),
-                );
+                let line = win("Lines.GetAt", native_lines.GetAt(i))?;
+                lines.push(win("Line.Text", line.Text())?.to_string());
+                let words = win("Line.Words", line.Words())?;
+                let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+                for j in 0..win("Words.Size", words.Size())? {
+                    let r = win("Word.BoundingRect", win("Words.GetAt", words.GetAt(j))?.BoundingRect())?;
+                    x0 = x0.min(r.X);
+                    y0 = y0.min(r.Y);
+                    x1 = x1.max(r.X + r.Width);
+                    y1 = y1.max(r.Y + r.Height);
+                }
+                boxes.push(if x1 >= x0 && y1 >= y0 { [x0, y0, x1 - x0, y1 - y0] } else { [0.0; 4] });
             }
             Ok(OcrOutput {
                 language: language.tag(),
                 text,
                 lines,
+                boxes,
             })
         })();
         let close = win("SoftwareBitmap.Close", bitmap.Close());

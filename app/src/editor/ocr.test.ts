@@ -30,3 +30,12 @@ it('propagates controlled native errors without fallback or retry',async()=>{
  const source=createCanvas(1,1);source.getContext('2d').fillRect(0,0,1,1);const failure={code:'language_unavailable',message:'Langue indisponible'};const invoke=vi.fn().mockRejectedValue(failure);
  await expect(recognizeFinalDocument(createDocument({w:1,h:1,ref:'secret'}),source as unknown as CanvasImageSource,colors,()=>undefined,'fr-FR',invoke,factory)).rejects.toEqual(failure);expect(invoke).toHaveBeenCalledTimes(1);
 });
+it('E15 : rattache la taille de l’image reconnue aux boîtes de lignes renvoyées par le natif',async()=>{
+ const source=createCanvas(30,20),ctx=source.getContext('2d');ctx.fillStyle='#FFFFFF';ctx.fillRect(0,0,30,20);
+ const doc=createDocument({w:30,h:20,ref:'x'});
+ const invoke=vi.fn().mockResolvedValue({language:'fr-FR',text:'A',lines:['A'],boxes:[[2,3,10,8]]});
+ const result=await recognizeFinalDocument(doc,source as unknown as CanvasImageSource,colors,()=>undefined,'fr-FR',invoke,factory);
+ expect(result).toMatchObject({boxes:[[2,3,10,8]],w:30,h:20});
+ const plain=vi.fn().mockResolvedValue({language:'fr-FR',text:'A',lines:['A']});
+ expect(await recognizeFinalDocument(doc,source as unknown as CanvasImageSource,colors,()=>undefined,'fr-FR',plain,factory)).not.toHaveProperty('w');
+});
