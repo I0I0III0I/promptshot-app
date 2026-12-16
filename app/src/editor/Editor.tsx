@@ -47,6 +47,7 @@ import { QA_REPORTS } from '../qa';
 import { applyDefaults, commonControls, COLORLESS, STYLE_CONTROLS, type StyleControl, type StyleValue } from './inspector';
 import { captureTitle, constrainPoint, friendlyError, intersects, pasteAnnotations, removeSelection, snapRect, translateSelection, visibleDocument, type Guide } from './editorGestures';
 import { TextEditor, fitTextBox } from './TextEditor';
+import { annotationBounds } from './annotationBounds';
 
 interface Info { id: number; w: number; h: number; bytes: number; at: number; presentationShadow?: boolean }
 type Gesture = BoxAnnotation | LineAnnotation | ArrowAnnotation | TextAnnotation | CounterAnnotation | PencilAnnotation | HighlighterAnnotation | Extract<Annotation, { type: 'spotlight' | 'blur' | 'pixelate' }>;
@@ -828,8 +829,12 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
   const onUp = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (panStart.current) { panStart.current = null; return; }
     if (marquee) {
-      const r = { x: Math.min(marquee.x, marquee.x + marquee.w), y: Math.min(marquee.y, marquee.y + marquee.h), w: Math.abs(marquee.w), h: Math.abs(marquee.h) };
-      const hits = (doc?.annotations ?? []).filter(a => !a.hidden && !a.locked && (() => { const n = nodes.current.get(a.id); if (!n) return false; const c = n.getClientRect(); return intersects(r, { x: c.x, y: c.y, w: c.width, h: c.height }); })()).map(a => a.id);
+      // Coin final lu au relâchement (le dernier mouvement n'est pas forcément encore rendu).
+      const end = e.target.getStage()?.getPointerPosition() ?? { x: marquee.x + marquee.w, y: marquee.y + marquee.h };
+      const r = { x: Math.min(marquee.x, end.x), y: Math.min(marquee.y, end.y), w: Math.abs(end.x - marquee.x), h: Math.abs(end.y - marquee.y) };
+      // Boîte géométrique (points + épaisseur), pas getClientRect : flèches, lignes,
+      // crayon et surligneur dessinés par sceneFunc n'ont pas de boîte Konva fiable.
+      const hits = (doc?.annotations ?? []).filter(a => { if (a.hidden || a.locked) return false; const b = screenBounds(a); return !!b && intersects(r, b); }).map(a => a.id);
       setSelection(s => marquee.additive ? [...new Set([...s, ...hits])] : hits); setMarquee(null); return;
     }
     if (start.current && doc && tool === 'text') {
@@ -887,9 +892,16 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
     commit(updateAnnotation(doc, a.id, moved));
   };
   const nodeId = (n: Konva.Node) => { for (const [id, node] of nodes.current) if (node === n) return id; return undefined; };
+  /** Boîte d'une annotation à l'écran (coordonnées de la scène), décalée de (dx, dy) en unités du document. */
+  const screenBounds = (a: Annotation, dx = 0, dy = 0) => {
+    const b = annotationBounds(a); if (!b) return null;
+    return { x: origin.x + (b.x + dx) * z, y: origin.y + (b.y + dy) * z, w: b.w * z, h: b.h * z };
+  };
+  const dragOrigin = useRef<{ node: Konva.Node; x: number; y: number } | null>(null);
   /** Magnétisme et déplacement de groupe, au niveau de la scène (les événements de glisser remontent). */
   const onStageDragStart = (e: Konva.KonvaEventObject<DragEvent>) => {
     const id = nodeId(e.target); groupDrag.current = null;
+    dragOrigin.current = { node: e.target, x: e.target.x(), y: e.target.y() };
     if (!id || id.startsWith('image:') || selection.length < 2 || !selection.includes(id)) return;
     const others = new Map<string, { node: Konva.Node; x: number; y: number }>();
     for (const other of selection) { const n = other !== id ? nodes.current.get(other) : undefined; if (n) others.set(other, { node: n, x: n.x(), y: n.y() }); }
@@ -899,18 +911,20 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
     const t = e.target, id = nodeId(t);
     if (!id || id.startsWith('image:') || /handle|crop-/.test(t.name())) return;
     if (!e.evt.altKey && selection.length <= 1 && doc) {
-      const others = doc.annotations.filter(a => a.id !== id && !a.hidden).map(a => nodes.current.get(a.id)?.getClientRect()).filter((r): r is NonNullable<typeof r> => !!r && r.width > 0 && r.height > 0)
-        .map(r => ({ x: r.x, y: r.y, w: r.width, h: r.height }));
+      // Même boîte géométrique que le lasso, pour les autres annotations et pour celle qu'on déplace.
+      const others = doc.annotations.filter(a => a.id !== id && !a.hidden).map(a => screenBounds(a)).filter((r): r is NonNullable<typeof r> => !!r && (r.w > 0 || r.h > 0));
       others.push({ x: origin.x + frame.x * z, y: origin.y + frame.y * z, w: frame.w * z, h: frame.h * z });
-      const r = t.getClientRect();
-      const snap = snapRect({ x: r.x, y: r.y, w: r.width, h: r.height }, others, 6);
+      const moving = doc.annotations.find(a => a.id === id), o = dragOrigin.current;
+      const c = t.getClientRect();
+      const r = moving && o?.node === t ? screenBounds(moving, t.x() - o.x, t.y() - o.y) : { x: c.x, y: c.y, w: c.width, h: c.height };
+      const snap = r ? snapRect(r, others, 6) : { dx: 0, dy: 0, guides: [] };
       if (snap.dx || snap.dy) { const p = t.absolutePosition(); t.absolutePosition({ x: p.x + snap.dx, y: p.y + snap.dy }); }
       setGuides(snap.guides);
     }
     const g = groupDrag.current;
     if (g && g.id === id) { const dx = t.x() - g.x, dy = t.y() - g.y; g.others.forEach(o => o.node.position({ x: o.x + dx, y: o.y + dy })); }
   };
-  const onStageDragEnd = () => { groupDrag.current = null; setGuides([]); };
+  const onStageDragEnd = () => { groupDrag.current = null; dragOrigin.current = null; setGuides([]); };
   const onTransformEnd = (a: Annotation, n: Konva.Node) => {
     if (!doc || !('w' in a)) return;
     clearPrivacyGesture();
@@ -1021,7 +1035,16 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
       light: cssVar(root.current, '--ps-white'), dark: cssVar(root.current, '--ps-black'),
     });
     const common = {
-      ref: (n: Konva.Node | null) => { if (n && !isDraft) nodes.current.set(a.id, n); },
+      ref: (n: Konva.Node | null) => {
+        if (!n || isDraft) return;
+        nodes.current.set(a.id, n);
+        // Tracés dessinés par sceneFunc : Konva ne connaît pas leur étendue (0 × 0). On lui
+        // donne la boîte géométrique locale, pour le cadre de sélection multiple notamment.
+        if (a.type === 'arrow' || a.type === 'line' || a.type === 'pencil' || a.type === 'highlighter') {
+          const b = annotationBounds({ ...a, transform: IDENTITY });
+          if (b) (n as Konva.Shape).getSelfRect = () => ({ x: b.x, y: b.y, width: b.w, height: b.h });
+        }
+      },
       annId: isDraft ? undefined : a.id, draggable: !isDraft, listening: !isDraft,
       onDragStart, onDragEnd: (e: Konva.KonvaEventObject<DragEvent>) => { dragging.current = false; onDragEnd(a, e.target); },
     };
