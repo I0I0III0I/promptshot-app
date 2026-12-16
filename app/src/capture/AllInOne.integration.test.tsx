@@ -136,9 +136,9 @@ it('keeps the independent option across modes and times the drawn zone with the 
   expect(native.invoke).toHaveBeenCalledWith('all_in_one_choose', { mode: 'timer', index: 1, rect: { x: -1920, y: -1080, w: 1280, h: 720 } });
   expect(native.invoke.mock.calls.some(([cmd]) => cmd === 'finish_area' || cmd === 'timer_fire')).toBe(false);
 });
-it('disables the timer with a reason for Texte, Fenêtre-free modes and Défilement', async () => {
+it('disables the timer with a reason for Texte, Fenêtre-free modes and Défilante', async () => {
   await open();
-  for (const mode of ['Texte', 'Défilement']) {
+  for (const mode of ['Texte', 'Défilante']) {
     await act(async () => button(mode).click());
     expect(button('Minuteur').disabled).toBe(true);
     expect(button('Minuteur').parentElement?.getAttribute('title')).toBeTruthy();

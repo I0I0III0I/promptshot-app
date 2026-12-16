@@ -55,7 +55,7 @@ it('uses final confidential raster for preview/export, registers personal projec
  // E15: opening the panel recognizes automatically (only en-US is installed here), then reads the QR code.
  let qrRaster:any;
  vi.stubGlobal('Worker',class{onmessage:any;terminate(){}postMessage(raster:any){qrRaster=raster;queueMicrotask(()=>this.onmessage({data:{ok:true,result:{kind:'absent'}}}));}});
- await act(async()=>button('Copier le texte (OCR / QR)').click());
+ await act(async()=>button('Copier le texte ou un QR code').click());
  await vi.waitFor(async()=>{await act(async()=>{await new Promise(r=>setTimeout(r,0));});expect(host.textContent).toContain('Aucun QR code');});
  expect(native.invoke.mock.calls.filter(c=>c[0]==='editor_ocr')).toHaveLength(1);
  const ocr=native.invoke.mock.calls.find(c=>c[0]==='editor_ocr')![1].request;
@@ -107,8 +107,8 @@ it('uses final confidential raster for preview/export, registers personal projec
  await saveProject();const saved=parse(native.invoke.mock.calls.filter(c=>c[0]==='project_save').at(-1)![1].json);expect(saved.document.background?.fill).toMatchObject({type:'image',w:4,h:4,ref:source.toDataURL('image/png')});
  Object.defineProperty(HTMLImageElement.prototype,'decode',{configurable:true,value:async()=>{throw new Error('SYNTH decode error');}});
  await choose(importedFile);await vi.waitFor(async()=>{await act(async()=>{await new Promise(r=>setTimeout(r,0));});expect(host.textContent).toContain('Import PNG impossible');});expect(pixels().slice(0,4)).toEqual([255,0,0,255]);
- await act(async()=>button('Copier le texte (OCR / QR)').click());expect(host.querySelector('[aria-label="Arrière-plan"].ed-panel')).toBeNull();expect(host.querySelector('[aria-label="Reconnaissance locale"]')).not.toBeNull();
- await act(async()=>document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));expect(document.activeElement).toBe(button('Copier le texte (OCR / QR)'));
+ await act(async()=>button('Copier le texte ou un QR code').click());expect(host.querySelector('[aria-label="Arrière-plan"].ed-panel')).toBeNull();expect(host.querySelector('[aria-label="Reconnaissance locale"]')).not.toBeNull();
+ await act(async()=>document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));expect(document.activeElement).toBe(button('Copier le texte ou un QR code'));
  await act(async()=>button('Arrière-plan').click());await act(async()=>button('Retirer le fond').click());expect([preview()!.width,preview()!.height]).toEqual([2,2]);
  await act(async()=>button('Annuler').click());expect([preview()!.width,preview()!.height]).toEqual([4,4]);
  await act(async()=>button('Appliquer').click());expect(host.querySelector('[aria-label="Arrière-plan"].ed-panel')).toBeNull();expect(preview()).not.toBeNull();

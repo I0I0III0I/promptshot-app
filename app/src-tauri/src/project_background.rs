@@ -36,7 +36,7 @@ fn validate_background_document(d: &serde_json::Value) -> Result<(), String> {
     };
     let mut names = vec!["version", "padding", "ratio", "alignment", "fill"];
     if let Some(v) = b.get("autoBalance") {
-        v.as_bool().ok_or("Invalid Auto Balance")?;
+        v.as_bool().ok_or("Invalid autoBalance")?;
         names.push("autoBalance");
     }
     if let Some(v) = b.get("radius") {

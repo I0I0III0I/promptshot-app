@@ -145,7 +145,7 @@ export function RecognitionPanel({snapshot,onClose,preferredLanguage='auto'}: {s
     {visible?.value&&<GooeyScroll className="ed-recognition-scroll" ariaLabel="Défilement du texte reconnu"><pre tabIndex={0} aria-label="Texte reconnu" className="t-mono ed-recognition-value">{visible.value}</pre></GooeyScroll>}
     {visible?.value===''&&<p role="status" className="t-sm t-3">Aucun texte reconnu.</p>}
     <div className="ed-recognition-row"><span className="t-sm t-2">Conserver les sauts de ligne</span><Toggle label="Conserver les sauts de ligne" checked={keepLines} onChange={value=>{setKeepLines(value);setCopyStatus('');}}/></div>
-    {capabilities&&language&&<div className="ed-recognition-row"><span className="t-sm t-2">Langue</span><Segmented<OcrLanguage> ariaLabel="Langue OCR" value={language} onChange={setChosen} options={[{value:'fr-FR',label:'Français'},{value:'en-US',label:'Anglais'}]}/></div>}
+    {capabilities&&language&&<div className="ed-recognition-row"><span className="t-sm t-2">Langue</span><Segmented<OcrLanguage> ariaLabel="Langue de reconnaissance" value={language} onChange={setChosen} options={[{value:'fr-FR',label:'Français'},{value:'en-US',label:'Anglais'}]}/></div>}
     <Button variant="primary" icon={copyStatus==='Texte copié'?'check':'copy'} className="ed-recognition-wide" disabled={!visible?.value||copyBusy} onClick={()=>visible?.value&&void copy(keepLines?visible.value:visible.value.replace(/\r?\n/g,' '),'Texte copié')}>Copier le texte</Button>
     {copyStatus&&<p role="status" className="t-sm t-2 ed-recognition-note"><Icon name="check" size={14}/>{copyStatus}</p>}
     {copyError&&<p role="alert" className="t-sm">{copyError}</p>}

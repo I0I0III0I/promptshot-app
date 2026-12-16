@@ -69,7 +69,7 @@ export function useWindowCapture(onEnd: () => void, sessionId?: string) {
       if (!current(op)) { started(); return; }
       op.unlisten.push(started);
       const id = await captureApi.reserveWindowTransparent(hwnd, sessionId);
-      if (!Number.isSafeInteger(id) || id <= 0) throw new Error('WGC : identifiant natif non représentable exactement ; relancez la sélection.');
+      if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Cette fenêtre n’est plus disponible. Choisissez-la à nouveau.');
       op.id = id;
       if (!current(op) || op.cancelled) {
         await captureApi.cancelWindowTransparent(id);
@@ -101,7 +101,7 @@ export function useWindowCapture(onEnd: () => void, sessionId?: string) {
   const cancel = async () => {
     const op = operation.current;
     if (op) {
-      if (!op.transparent) { setError('Demande opaque déjà transmise : attendez la réponse.'); return; }
+      if (!op.transparent) { setError('La capture de la fenêtre est en cours : patientez un instant.'); return; }
       if (op.settled) { try { await close(op, true); } catch (e) { if (current(op)) setError(friendly(e, 'Fermeture impossible. Réessayez.')); } return; }
       if (op.cancelled) return;
       op.cancelled = true;

@@ -14,7 +14,7 @@ const HUMAN:Array<[string,string]>=[
  ['Collision','Enregistrement impossible. Réessayez.'],
  ['Nom requis','Donnez un nom de 64 caractères au plus.'],
 ];
-const human=(e:unknown)=>{const m=String(e instanceof Error?e.message:e);return HUMAN.find(([k])=>m.startsWith(k))?.[1]??m;};
+const human=(e:unknown)=>{const m=e instanceof Error?e.message:typeof e==='string'?e:'';const known=HUMAN.find(([k])=>m.startsWith(k))?.[1];if(!known)console.debug('[PromptShot] préréglages',e);return known??'Action impossible sur les préréglages. Réessayez.';};
 import {LAYOUT_PRESET_KEY,webviewLayoutPresetStore,type LayoutPreferences,type LayoutPresetStore} from './layoutPresetStore';
 export function LayoutPresets({value,onChange,busy,store:provided}:{value:Background;onChange:(b:Background)=>void;busy:boolean;store?:LayoutPresetStore}) {
  const [store]=useState(()=>provided??webviewLayoutPresetStore());

@@ -700,11 +700,11 @@ fn check_window_selection(st: &CaptureState, session_id: Option<&str>) -> Result
 pub fn reserve_window_transparent(hwnd: isize, session_id: Option<String>, st: State<'_, CaptureState>) -> Result<u64, String> {
     check_window_selection(&st, session_id.as_deref())?;
     let session = st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let s = session.as_ref().ok_or("aucune sélection fenêtre en cours")?;
-    if s.mode != Mode::Window { return Err("sélection fenêtre requise".into()); }
+    let s = session.as_ref().ok_or("Aucune sélection de fenêtre en cours. Relancez la capture.")?;
+    if s.mode != Mode::Window { return Err("Choisissez d’abord une fenêtre.".into()); }
     let target = s.window_targets.iter().find(|t| t.hwnd == hwnd).copied()
-        .ok_or("WGC : identité/cadre physique de cette fenêtre indisponible")?;
-    st.transparent.lock().unwrap_or_else(std::sync::PoisonError::into_inner).reserve(target).map_err(|e| format!("WGC : {e:?}"))
+        .ok_or("Cette fenêtre n’est plus disponible. Choisissez-la à nouveau.")?;
+    st.transparent.lock().unwrap_or_else(std::sync::PoisonError::into_inner).reserve(target).map_err(|e| format!("capture transparente : {e:?}"))
 }
 
 #[tauri::command]
@@ -715,7 +715,7 @@ pub fn cancel_window_transparent(window: tauri::WebviewWindow, request_id: u64, 
     // another monitor's HUD. In-flight cancellation still waits for retirement.
     let mut hud = st.window_hud.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if dismiss == Some(true) && requests.busy() && window_hud_matches(hud.as_ref(), request_id, st.selection_id.load(Ordering::SeqCst), window.label()) {
-        return Err("annulation WGC en cours ; attendez sa fin avant de fermer".into());
+        return Err("Annulation de la capture en cours : patientez avant de fermer.".into());
     }
     if dismiss == Some(true) && !requests.busy() && window_hud_matches(hud.as_ref(), request_id, st.selection_id.load(Ordering::SeqCst), window.label()) {
         if let Ok(h) = window.hwnd() { screen::hide(h.0 as _); }
@@ -733,7 +733,7 @@ pub fn finish_window_transparent(app: AppHandle, window: tauri::WebviewWindow, r
     {
         let session = st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !session.as_ref().is_some_and(|s| s.mode == Mode::Window) {
-            return Err("sélection fenêtre requise".into());
+            return Err("Choisissez d’abord une fenêtre.".into());
         }
     }
     // Bind the caller and terminal visibility to the frozen session, never to
@@ -746,7 +746,7 @@ pub fn finish_window_transparent(app: AppHandle, window: tauri::WebviewWindow, r
         if !labels.contains(&initiator) { return Err("overlay initiateur requis".into()); }
         labels.iter().filter_map(|l| app.get_webview_window(l)).collect()
     };
-    let (target, cancel) = st.transparent.lock().unwrap_or_else(std::sync::PoisonError::into_inner).dispatch(request_id).map_err(|e| format!("WGC : {e:?}"))?;
+    let (target, cancel) = st.transparent.lock().unwrap_or_else(std::sync::PoisonError::into_inner).dispatch(request_id).map_err(|e| format!("capture transparente : {e:?}"))?;
     let selection_id = st.selection_id.load(Ordering::SeqCst);
     let session_id = selection_id.to_string();
     *st.window_hud.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((request_id, selection_id, initiator.clone()));
@@ -759,11 +759,11 @@ pub fn finish_window_transparent(app: AppHandle, window: tauri::WebviewWindow, r
     let a = app.clone();
     let worker = std::thread::Builder::new().name("window-alpha-delivery".into()).spawn(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let rgba = crate::window_wgc::capture(target, &cancel).map_err(|e| format!("WGC : {e:?}"))?;
-            let png = crate::window_pixels::transparent_png(&rgba).map_err(|e| format!("WGC PNG : {e:?}"))?;
-            let thumb = crate::window_pixels::thumbnail_png(&rgba).map_err(|e| format!("WGC vignette : {e:?}"))?;
+            let rgba = crate::window_wgc::capture(target, &cancel).map_err(|e| format!("capture transparente : {e:?}"))?;
+            let png = crate::window_pixels::transparent_png(&rgba).map_err(|e| format!("capture transparente, encodage : {e:?}"))?;
+            let thumb = crate::window_pixels::thumbnail_png(&rgba).map_err(|e| format!("capture transparente, vignette : {e:?}"))?;
             Ok::<_, String>((png, thumb))
-        })).unwrap_or_else(|_| Err("WGC : worker panic".into()));
+        })).unwrap_or_else(|_| Err("capture transparente : interruption inattendue".into()));
         let b = a.clone();
         let queued = a.run_on_main_thread(move || {
             // Retire and publish on the same GUI callback; a late cancellation
@@ -802,7 +802,7 @@ pub fn finish_window_transparent(app: AppHandle, window: tauri::WebviewWindow, r
         flow(&app, json!({ "type": "CANCEL" }));
         // Selection/HUD were already consumed: this is an accepted terminal
         // failure, never a pre-dispatch refusal eligible for selection retry.
-        let _ = app.emit("window-transparent-error", json!({ "requestId": request_id, "error": format!("WGC worker : {error}") }));
+        let _ = app.emit("window-transparent-error", json!({ "requestId": request_id, "error": format!("capture transparente, démarrage : {error}") }));
     }
     Ok(())
 }
@@ -871,7 +871,8 @@ pub fn timer_fire(app: AppHandle, window: tauri::WebviewWindow, session_id: Opti
             s.timer_pending = false;
             show_overlay(&app, &target);
         }
-        return Err(format!("minuteur worker : {error}"));
+        eprintln!("minuteur : {error}");
+        return Err("Le minuteur n’a pas pu démarrer. Relancez la capture.".into());
     }
     Ok(())
 }
@@ -884,7 +885,7 @@ pub fn cancel_capture(app: AppHandle, session_id: Option<String>) -> Result<(), 
         // replacement generation, or a request already admitted by another HUD.
         if id != st.selection_id.load(Ordering::SeqCst).to_string() { return Ok(()); }
         let mut requests = st.transparent.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if requests.busy() { return Err("demande WGC encore active".into()); }
+        if requests.busy() { return Err("Capture de fenêtre encore active : patientez un instant.".into()); }
         let mut guard = st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !guard.as_ref().is_some_and(|s| s.ocr_generation != 0 && id == s.ocr_generation.to_string()) { return Ok(()); }
         let session = guard.take().unwrap();

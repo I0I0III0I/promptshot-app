@@ -24,7 +24,7 @@ beforeEach(async()=>{
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();});
 it('selects horizontal before dispatch and keeps the admitted axis immutable in the live HUD',async()=>{
  await drawDefault(host,mon,1); // C1 : écran vierge à l'ouverture
- await act(async()=>button('Défilement').click());
+ await act(async()=>button('Défilante').click());
  expect(host.querySelector('[aria-label="Axe de défilement"]')).not.toBeNull();
  await act(async()=>button('Horizontal').click());
  await act(async()=>button('Capturer').click());
@@ -45,7 +45,7 @@ it('selects horizontal before dispatch and keeps the admitted axis immutable in 
 });
 it('uses an explicit vertical default without changing the legacy vertical wire payload',async()=>{
  await drawDefault(host,mon,1);
- await act(async()=>button('Défilement').click());
+ await act(async()=>button('Défilante').click());
  expect(button('Vertical').getAttribute('aria-checked')).toBe('true');
  await act(async()=>button('Capturer').click());
  expect(native.invoke).toHaveBeenCalledWith('scroll_start',{sessionId:'42',index:0,rect:{x:-1600,y:-900,w:1280,h:720}});
@@ -64,6 +64,6 @@ it('cancels horizontal acquisition and ignores stale axis/terminal/progress even
  await send('scroll-progress',{sessionId:'42',status:'error',error:'obsolete'});
  expect(host.querySelector('[aria-label="Mode de capture"]')).not.toBeNull();
  expect(host.textContent).not.toContain('obsolete');
- await act(async()=>button('Défilement').click());
+ await act(async()=>button('Défilante').click());
  expect(button('Vertical').getAttribute('aria-checked')).toBe('true');
 });

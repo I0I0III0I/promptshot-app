@@ -27,7 +27,7 @@ export function useHistory(api: HistoryApi, paused: { current: boolean }) {
           if (cancel.signal.aborted || current !== generation) continue;
           setRecords(snapshot); setStats(observedStats); setStatus(observedStatus); setError('');
         } catch (e) {
-          if (!cancel.signal.aborted && current === generation) setError(e instanceof Error ? e.message : String(e));
+          if (!cancel.signal.aborted && current === generation) { console.debug('[PromptShot] historique', e); setError(e instanceof Error ? e.message : typeof e === 'string' ? e : 'unexpected'); }
         } finally {
           if (!cancel.signal.aborted && current === generation) setLoading(false);
         }

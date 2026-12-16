@@ -53,7 +53,7 @@ export function BackgroundPanel({value,revision,onChange,onMarginPreview,onClose
  <button type="button" role="switch" aria-checked={balanced} disabled={busy} className={`ed-bg-link${balanced?' is-on':''}`} onClick={()=>onChange({...b,autoBalance:!balanced})}><Icon name="wand" size={14}/>Équilibrage auto</button>
  </PanelSection>
  <PanelSection title="Format">
- <Segmented className="ed-bg-ratios" ariaLabel="Ratio du fond" value={marginDraft?.ratio??b.ratio} options={BACKGROUND_RATIOS.map(value=>({value,label:value==='auto'?'Auto':value}))} onChange={ratio=>onChange({...b,ratio})}/>
+ <Segmented className="ed-bg-ratios" ariaLabel="Ratio du fond" value={marginDraft?.ratio??b.ratio} options={BACKGROUND_RATIOS.map(value=>({value,label:value==='auto'?'Libre':value}))} onChange={ratio=>onChange({...b,ratio})}/>
  <MarginSlider value={b} revision={revision} busy={busy} onChange={(next,zero)=>onChange(next,zero?false:undefined)} onPreview={(next,zero)=>{setMarginDraft(next);setShadowDraft(zero?false:undefined);onMarginPreview?.(next,zero?false:undefined);}}/>
  {onPresentationShadowChange&&<div className="ed-bg-row"><span className="t-body t-2">Ombre</span><Toggle label="Ombre de présentation" checked={shadow} disabled={busy||(zeroAuto&&!shadow)} onChange={onPresentationShadowChange}/></div>}
  {onShadowStyleChange&&shadow&&<GroupedSlider label="Intensité" min={10} max={100} step={5} format={v=>`${v} %`} value={Math.round((shadowStyle??LEGACY_SHADOW_STYLE).opacity*100)} disabled={busy} onCommit={v=>onShadowStyleChange({...(shadowStyle??LEGACY_SHADOW_STYLE),opacity:v/100})}/>}

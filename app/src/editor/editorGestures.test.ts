@@ -113,3 +113,15 @@ describe('inspecteur extensible (E7, E9)', () => {
     expect(COLORLESS.has('arrow')).toBe(false);
   });
 });
+describe('X1 : jamais de chemin système, de jargon ni d’anglais à l’écran', () => {
+  const fallback = 'Action impossible.';
+  it.each([
+    'Accès refusé : C:\\Users\\SYNTH\\Pictures\\x.png',
+    'dossier \\\\serveur\\partage : refusé',
+    'lecture /home/synth/x.png impossible',
+    'WGC : identité indisponible',
+    'Worker QR indisponible',
+    'Dimensions must be positive integer physical pixels',
+    'Crop must be inside the canvas',
+  ])('%s → repli', raw => expect(friendlyError(new Error(raw), fallback)).toBe(fallback));
+});

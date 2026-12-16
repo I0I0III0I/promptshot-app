@@ -278,7 +278,10 @@ pub(crate) fn copy_png(png: &[u8]) -> Result<(), String> {
     let (w, h) = img.dimensions();
     arboard::Clipboard::new()
         .and_then(|mut c| c.set_image(arboard::ImageData { width: w as usize, height: h as usize, bytes: img.into_raw().into() }))
-        .map_err(|e| format!("presse-papiers : {e}"))
+        .map_err(|e| {
+            eprintln!("presse-papiers : {e}");
+            "Le presse-papiers est utilisé par une autre application. Réessayez dans un instant.".to_string()
+        })
 }
 
 use crate::editor::output_names::{file_name, write_unique};
@@ -296,7 +299,15 @@ pub(crate) fn save_capture(s: &crate::settings::Settings, png: &[u8], at: System
     s.validate()?;
     let jpg = s.image_format == "jpg";
     let dir = PathBuf::from(&s.save_directory);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("dossier {} : {e}", dir.display()))?;
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        // Le chemin et le code système restent dans le journal ; l'écran reçoit une phrase.
+        eprintln!("dossier {} : {e}", dir.display());
+        match (e.kind(), e.raw_os_error()) {
+            (std::io::ErrorKind::PermissionDenied, _) => "Accès refusé au dossier d’enregistrement. Choisissez un autre dossier dans les Réglages.".to_string(),
+            (_, Some(39 | 112)) => "Le disque est plein : libérez de l’espace puis réessayez.".to_string(),
+            _ => "Le dossier d’enregistrement est inaccessible. Choisissez un autre dossier dans les Réglages.".to_string(),
+        }
+    })?;
     write_unique(&dir, &file_name(at, if jpg { "jpg" } else { "png" })?, &encode(png, jpg)?)
 }
 

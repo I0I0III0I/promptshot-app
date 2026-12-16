@@ -105,7 +105,7 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
     if (!settings) return;
     const next = { ...settings, [key]: value };
     try { validateSettings(next); }
-    catch (e) { setFieldErrors(f => ({ ...f, [key]: e instanceof Error ? e.message : String(e) })); return; }
+    catch (e) { setFieldErrors(f => ({ ...f, [key]: e instanceof SettingsValidationError ? e.message : settingsError(e) })); return; }
     setFieldErrors(f => { const { [key]: _, ...rest } = f; return rest; }); setError('');
     setLocal(next);
     if (key === 'theme') setPref(value as SettingsModel['theme']);

@@ -84,6 +84,6 @@ export function appendImages(d: EditorDocument, images: readonly ImageReference[
     const source={...image,transform:[1,0,0,1,w,0] as Matrix};
     w+=image.w;h=Math.max(h,image.h);return source;
   });
-  if(w>16384||h>16384||w*h>67108864)throw new Error('Image combinée trop grande (16384 px / 64 Mpx maximum)');
+  if(w>16384||h>16384||w*h>67108864)throw new Error('Image combinée trop grande : 16 384 px de côté et 64 mégapixels au maximum.');
   return {...d,w,h,crop:null,sources:[...(d.sources??[]),...added]};
 }

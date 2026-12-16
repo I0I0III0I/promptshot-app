@@ -254,7 +254,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
     doc:visibleDocument(doc),source:img,sources:new Map(sourceCanvases.current),
     colors:{light:cssVar(root.current,'--ps-white'),dark:cssVar(root.current,'--ps-black')},
   }:null,[doc,img]);
-  const closeRecognition=()=>{setRecognition(false);root.current?.querySelector<HTMLButtonElement>('[aria-label="Copier le texte (OCR / QR)"]')?.focus();};
+  const closeRecognition=()=>{setRecognition(false);root.current?.querySelector<HTMLButtonElement>('[aria-label="Copier le texte ou un QR code"]')?.focus();};
   useEffect(()=>{setRecognition(false);},[id,project]);
   useEffect(()=>{setBackgroundOpen(false);setEditingContent(false);assetEpoch.current++;},[id,project]);
   const original=useRef<PshotFile['image'] | null>(null);
@@ -542,7 +542,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
       const {w,h}=backgroundContentSize(d);
       const presentationShadow=shadow??d.presentationShadow;
       presentationGeometry(w,h,background,presentationShadow);
-      if(background?.fill.type==='image'&&d.image.w*d.image.h+(d.sources??[]).reduce((n,s)=>n+s.w*s.h,0)+background.fill.w*background.fill.h>134217728)throw new Error('Sources limitées à 128 Mpx');
+      if(background?.fill.type==='image'&&d.image.w*d.image.h+(d.sources??[]).reduce((n,s)=>n+s.w*s.h,0)+background.fill.w*background.fill.h>134217728)throw new Error('Trop d’images dans ce document : 128 mégapixels au total au maximum.');
       const {background:old,...rest}=d;
       const next=background?{...rest,background,...(shadow!==undefined?{presentationShadow}: {})}:rest;
       if(JSON.stringify(old)===JSON.stringify(background)&&(d.presentationShadow??false)===(presentationShadow??false))return;
@@ -1136,7 +1136,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
               ))}
               <Divider />
               <IconButton icon="background" label="Arrière-plan" size="sm" active={backgroundOpen} disabled={!doc||importBusy} onClick={()=>{if(backgroundOpen)closeBackground();else{setRecognition(false);setSelected(null);setEditingContent(false);setBackgroundOpen(true);}}} />
-              <IconButton icon="ocr" label="Copier le texte (OCR / QR)" size="sm" active={recognition} disabled={!recognitionSnapshot||importBusy} onClick={()=>{if(recognition)closeRecognition();else{setBackgroundOpen(false);assetEpoch.current++;setRecognition(true);}}} />
+              <IconButton icon="ocr" label="Copier le texte ou un QR code" size="sm" active={recognition} disabled={!recognitionSnapshot||importBusy} onClick={()=>{if(recognition)closeRecognition();else{setBackgroundOpen(false);assetEpoch.current++;setRecognition(true);}}} />
               <Divider />
               <IconButton icon="undo" label="Annuler" shortcut={['Ctrl','Z']} size="sm" disabled={!hist || !canUndo(hist)} onClick={() => dispatch({ type: 'undo' })} />
               <IconButton icon="redo" label="Rétablir" shortcut={['Ctrl','Y']} size="sm" disabled={!hist || !canRedo(hist)} onClick={() => dispatch({ type: 'redo' })} />
