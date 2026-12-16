@@ -53,18 +53,20 @@ export function BackgroundPanel({value,revision,onChange,onMarginPreview,onClose
  <button type="button" role="switch" aria-checked={balanced} disabled={busy} className={`ed-bg-link${balanced?' is-on':''}`} onClick={()=>onChange({...b,autoBalance:!balanced})}><Icon name="wand" size={14}/>Équilibrage auto</button>
  </PanelSection>
  <PanelSection title="Format">
- <Segmented className="ed-bg-ratios" ariaLabel="Ratio du fond" value={marginDraft?.ratio??b.ratio} options={BACKGROUND_RATIOS.map(value=>({value,label:value==='auto'?'Libre':value}))} onChange={ratio=>onChange({...b,ratio})}/>
+ {/* Sans fond, aucun format n'est affiché comme choisi : l'aperçu n'en montre aucun. */}
+ {!value&&<p className="ps-help ed-bg-hint" role="note">Aucun fond : choisissez un arrière-plan ou une marge pour régler le format, les coins et l’alignement.</p>}
+ {value&&<Segmented className="ed-bg-ratios" ariaLabel="Ratio du fond" value={marginDraft?.ratio??b.ratio} options={BACKGROUND_RATIOS.map(value=>({value,label:value==='auto'?'Libre':value}))} onChange={ratio=>onChange({...b,ratio})}/>}
  <MarginSlider value={b} revision={revision} busy={busy} onChange={(next,zero)=>onChange(next,zero?false:undefined)} onPreview={(next,zero)=>{setMarginDraft(next);setShadowDraft(zero?false:undefined);onMarginPreview?.(next,zero?false:undefined);}}/>
  {onPresentationShadowChange&&<div className="ed-bg-row"><span className="t-body t-2">Ombre</span><Toggle label="Ombre de présentation" checked={shadow} disabled={busy||(zeroAuto&&!shadow)} onChange={onPresentationShadowChange}/></div>}
  {onShadowStyleChange&&shadow&&<GroupedSlider label="Intensité" min={10} max={100} step={5} format={v=>`${v} %`} value={Math.round((shadowStyle??LEGACY_SHADOW_STYLE).opacity*100)} disabled={busy} onCommit={v=>onShadowStyleChange({...(shadowStyle??LEGACY_SHADOW_STYLE),opacity:v/100})}/>}
  {onShadowStyleChange&&shadow&&<GroupedSlider label="Douceur" min={1} max={17} format={v=>String(v)} value={(shadowStyle??LEGACY_SHADOW_STYLE).blur} disabled={busy} onCommit={v=>onShadowStyleChange({...(shadowStyle??LEGACY_SHADOW_STYLE),blur:v})}/>}
- <GroupedSlider label="Coins" min={0} max={64} format={v=>`${v} px`} value={b.radius??0} disabled={busy} onCommit={radius=>onChange({...b,radius})}/>
- {b.fill.type==='preset'&&BACKGROUND_PRESETS[b.fill.id as BackgroundPresetId]?.kind==='linear'&&<GroupedSlider label="Angle" min={0} max={355} step={5} format={v=>`${v}°`} value={b.angle??135} disabled={busy} onCommit={angle=>onChange({...b,angle})}/>}
- {onPresentationShadowChange&&zeroAuto&&<p className="ps-help ed-bg-hint">{shadow?'L’ombre ajoute un peu d’espace autour de la capture.':'Ajoutez une marge pour afficher l’ombre.'}</p>}
+ {value&&<GroupedSlider label="Coins" min={0} max={64} format={v=>`${v} px`} value={b.radius??0} disabled={busy} onCommit={radius=>onChange({...b,radius})}/>}
+ {value&&b.fill.type==='preset'&&BACKGROUND_PRESETS[b.fill.id as BackgroundPresetId]?.kind==='linear'&&<GroupedSlider label="Angle" min={0} max={355} step={5} format={v=>`${v}°`} value={b.angle??135} disabled={busy} onCommit={angle=>onChange({...b,angle})}/>}
+ {onPresentationShadowChange&&value&&zeroAuto&&<p className="ps-help ed-bg-hint">{shadow?'L’ombre ajoute un peu d’espace autour de la capture.':'Ajoutez une marge pour afficher l’ombre.'}</p>}
  </PanelSection>
- <PanelSection title="Alignement" last>
+ {value&&<PanelSection title="Alignement" last>
  <AlignmentGrid value={balanced?'center':b.alignment} onChange={alignment=>onChange({...b,alignment,...(balanced?{autoBalance:false}:{})})}/>
- </PanelSection>
+ </PanelSection>}
  </GooeyScroll>
  <footer className="ed-bg-foot"><Button variant="ghost" onClick={()=>onChange(undefined)}>Retirer le fond</Button><Button variant="primary" disabled={busy} onClick={()=>{if(!value)onChange(b);onClose();}}>Appliquer</Button></footer>
  </aside>;

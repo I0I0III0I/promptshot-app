@@ -21,7 +21,7 @@ import {animateOut} from '../capture/motion';
 import type {OcrLanguageSetting} from '../settings/model';
 import {BackgroundPreview} from './BackgroundPreview';
 import {readBackgroundAsset} from './backgroundAsset';
-import {presentationGeometry} from './presentationShadow';
+import {presentationGeometry,SOFT_SHADOW_STYLE} from './presentationShadow';
 import {backgroundContentSize} from './backgroundContentSize';
 import type {Background,PresentationShadowStyle} from './model/types';
 import { renderComposite } from './compositeDrawing';
@@ -558,7 +558,10 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
     try{
       const {w,h}=backgroundContentSize(d);
       presentationGeometry(w,h,d.background,enabled);
-      assetEpoch.current++;setImageError('');commit({...d,presentationShadow:enabled});setEditingContent(false);
+      // Première activation sans style : défaut adouci, écrit dans le document (les anciens
+      // .pshot qui ont déjà l'ombre sans style gardent l'ancien rendu).
+      const style=enabled&&!d.presentationShadowStyle?{presentationShadowStyle:SOFT_SHADOW_STYLE}:{};
+      assetEpoch.current++;setImageError('');commit({...d,presentationShadow:enabled,...style});setEditingContent(false);
     }catch{setImageError('Ombre refusée : l’image finale dépasserait la taille maximale (16 384 px de côté).');}
   };
   const changeShadowStyle=(style:PresentationShadowStyle)=>{

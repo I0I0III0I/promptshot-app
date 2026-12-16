@@ -12,6 +12,10 @@ export function presentationGeometry(w:number,h:number,b?:Background,shadow=fals
  const g=backgroundGeometry(w+102,h+162,b);return {...g,x:g.x+51,y:g.y+81};
 }
 export const LEGACY_SHADOW_STYLE:PresentationShadowStyle={opacity:.65,blur:17,offset:30};
+/** Défaut des NOUVELLES activations de l'ombre : plus douce et moins décalée que l'ancien
+ * défaut. Écrit explicitement dans le document ; un .pshot existant sans style garde
+ * LEGACY_SHADOW_STYLE (export inchangé). */
+export const SOFT_SHADOW_STYLE:PresentationShadowStyle={opacity:.4,blur:16,offset:14};
 /** Alpha-only filtering of the already confidential cropped raster. Zero outside.
  * Sliding sums are O(pixels), independent of radius; Float32 avoids per-pass rounding.
  * The optional style (opacity, blur ≤ 17, offset ≤ 30) always fits the fixed footprint. */

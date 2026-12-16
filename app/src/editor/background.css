@@ -56,3 +56,6 @@
 .ed-bg-foot{display:flex;align-items:center;justify-content:flex-end;gap:var(--ps-s-2);padding:var(--ps-s-3) var(--ps-s-4);border-top:1px solid var(--line);background:var(--s1);}
 
 .ed-background-output{position:absolute;inset:0;pointer-events:none;}
+/* Sortie sans fond (PNG transparent) : damier, comme dans les outils de design ; l'ombre de
+   présentation exportée y est visible, y compris dans le thème sombre. */
+.ed-output-transparent{background-color:#fff;background-image:conic-gradient(#e8e8ec 25%,transparent 0 50%,#e8e8ec 0 75%,transparent 0);background-size:16px 16px;}

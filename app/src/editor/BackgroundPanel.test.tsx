@@ -32,13 +32,19 @@ it('uses reference presets, ratios and nine alignments with real background valu
  try{
  await act(async()=>root.render(<BackgroundPanel value={undefined} onChange={change} onClose={close} onImport={async()=>{}} busy={false}/>));
  expect(host.querySelectorAll('[data-background-preset]')).toHaveLength(20);
- expect(host.querySelectorAll('[aria-label="Alignement du fond"] button')).toHaveLength(9);
+ // Sans fond : aucun format, aucune marge ni alignement affichés comme choisis (finition 12).
+ expect(host.querySelector('[aria-label="Ratio du fond"]')).toBeNull();
+ expect(host.querySelector('[aria-label="Alignement du fond"]')).toBeNull();
+ expect(host.querySelector('.ed-bg-swatch.is-on')).toBeNull();
+ expect(host.textContent).toContain('Aucun fond : choisissez un arrière-plan ou une marge');
  await act(async()=>host.querySelector<HTMLButtonElement>('[data-background-preset="halo"]')!.click());
  expect(change).toHaveBeenLastCalledWith({...DEFAULT_BACKGROUND,fill:{type:'preset',id:'halo'}});
  const button=(text:string)=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent===text)!;
+ await act(async()=>button('Appliquer').click());expect(change).toHaveBeenLastCalledWith(DEFAULT_BACKGROUND);expect(close).toHaveBeenCalled();
+ await act(async()=>root.render(<BackgroundPanel value={DEFAULT_BACKGROUND} onChange={change} onClose={close} onImport={async()=>{}} busy={false}/>));
+ expect(host.querySelectorAll('[aria-label="Alignement du fond"] button')).toHaveLength(9);
  await act(async()=>button('9:16').click());expect(change.mock.lastCall![0].ratio).toBe('9:16');
  await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="Bas droite"]')!.click());expect(change.mock.lastCall![0].alignment).toBe('bottom-right');
- await act(async()=>button('Appliquer').click());expect(change).toHaveBeenLastCalledWith(DEFAULT_BACKGROUND);expect(close).toHaveBeenCalled();
  await act(async()=>button('Retirer le fond').click());expect(change).toHaveBeenLastCalledWith(undefined);
  expect(host.textContent).toContain('Équilibrage auto');expect(host.querySelector('input[type=file]')?.getAttribute('accept')).toBe('image/png,image/jpeg');
  expect(host.querySelector('[aria-label="Importer une image"]')).toBeTruthy();

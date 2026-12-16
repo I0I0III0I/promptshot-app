@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import {SOFT_SHADOW_STYLE} from './presentationShadow';
 import {act} from 'react';
 import {numberInput,setNumber} from './numberField.testSupport';
 import {createRoot} from 'react-dom/client';
@@ -63,12 +64,16 @@ it.each(['project','quick-on','quick-off','legacy-quick','admission-shadow','adm
    await act(async()=>root.render(<Editor key="reopened" id={0} project={{path:'REOPENED.pshot',json:serialize(initial)}}/>));
    expect([preview()!.width,preview()!.height]).toEqual([122,117]);expect((await save()).image.png).toBe(png);
    await click('Arrière-plan');await click('Ombre de présentation');expect((await save()).document.presentationShadow).toBe(false);
-   await click('Annuler');expect((await save()).document.presentationShadow).toBe(true);return;
+   await click('Annuler');const legacy=(await save()).document;expect(legacy.presentationShadow).toBe(true);
+   // Un .pshot existant (ombre sans style) garde l'ancien rendu : aucun style ajouté.
+   expect(legacy.presentationShadowStyle).toBeUndefined();return;
  }
  if(assignment!=='project')expect((await save()).document.presentationShadow??false).toBe(false);
  await click('Arrière-plan');await click('Ombre de présentation');
  expect([preview()!.width,preview()!.height]).toEqual([122,117]);
- let saved=await save();expect(saved.document.presentationShadow).toBe(true);expect(saved.document.background).toBeUndefined();expect(saved.image.png).toBe(png);expect(saved.document.image).toEqual(doc.image);expect(saved.document.annotations).toEqual(doc.annotations);
+ let saved=await save();expect(saved.document.presentationShadow).toBe(true);expect(saved.document.background).toBeUndefined();
+ // Nouvelle activation : défaut adouci écrit explicitement dans le document.
+ expect(saved.document.presentationShadowStyle).toEqual(SOFT_SHADOW_STYLE);expect(saved.image.png).toBe(png);expect(saved.document.image).toEqual(doc.image);expect(saved.document.annotations).toEqual(doc.annotations);
  await click('Annuler');expect((await save()).document.presentationShadow??false).toBe(false);expect([preview()!.width,preview()!.height]).toEqual([20,15]);
  await click('Rétablir');await act(async()=>document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));expect([preview()!.width,preview()!.height]).toEqual([122,117]);
  await click('Copier');const exported=native.invoke.mock.calls.find(c=>c[0]==='editor_export')![1];expect([exported.w,exported.h]).toEqual([122,117]);
