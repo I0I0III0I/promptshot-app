@@ -13,7 +13,7 @@ vi.mock('react-konva',async()=>{
  const {forwardRef,useImperativeHandle}=await import('react');
  const Node=forwardRef<any,any>((p,r)=>{useImperativeHandle(r,()=>({nodes:()=>{},getLayer:()=>null,findOne:()=>null}));return <>{p.children}</>;});
  const Shape=forwardRef<any,any>((p,r)=>{boundary.shapes.push(p);return <Node {...p} ref={r}/>;});
- return {Stage:(p:any)=>{boundary.stage=p;return <>{p.children}</>;},Layer:Node,Group:Node,Line:Node,Circle:(p:any)=>{boundary.circles.push(p);return null;},Text:Node,Image:(p:any)=>{boundary.images.push(p);return null;},Rect:Node,Shape,Transformer:Node};
+ return {Stage:(p:any)=>{boundary.stage=p;return <>{p.children}</>;},Layer:Node,Group:Node,Line:Node,Circle:(p:any)=>{boundary.circles.push(p);return null;},Text:Node,Image:(p:any)=>{boundary.images.push(p);return null;},Rect:(p:any)=>{if(String(p.name).includes('-handle-'))boundary.circles.push(p);return null;},Shape,Transformer:Node};
 });
 import { Editor } from './Editor';
 it('shows distinct flip axes without swapping actions and edits all three arrow handles with a single undo step',async()=>{

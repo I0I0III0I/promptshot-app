@@ -56,7 +56,7 @@ it('SYNTH applies privacy before cropping so a one-pixel crop cannot reveal an o
  expect([r.w,r.h]).toEqual([1,1]);expect(pixel(r,0,0)).toEqual([64,64,64,255]);
 });
 it('SYNTH exports negative original and outside annotation, not camera or old raster extent',()=>{
- const doc={...createDocument({w:2,h:2,ref:'SYNTH:red'}),annotations:[{id:'outside',type:'rectFill' as const,x:-6,y:-2,w:2,h:2,transform:IDENTITY,color:'#00ff00' as const,thickness:1,opacity:1}]};
+ const doc={...createDocument({w:2,h:2,ref:'SYNTH:red'}),annotations:[{id:'outside',type:'rectFill' as const,x:-6,y:-2,w:2,h:2,transform:IDENTITY,color:'#00ff00' as const,thickness:1,opacity:1,shadow:false}]};
  const moved=moveWorkspaceImage(createWorkspace(doc),0,[1,0,0,1,-2,-2]);
  const r=exportWorkspaceRaster({...moved,camera:{x:999,y:999,zoom:0.1}},source(2,2,'#ff0000'),colors,()=>undefined,canvas);
  expect([r.w,r.h]).toEqual([6,2]);

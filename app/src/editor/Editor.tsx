@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
-import { Stage, Layer, Group, Line as KLine, Circle as KCircle, Text as KText, Image as KImage, Rect as KRect, Shape as KShape, Transformer } from 'react-konva';
+import { Stage, Layer, Group, Image as KImage, Rect as KRect, Shape as KShape, Transformer } from 'react-konva';
 import type Konva from 'konva';
 import { Divider, FloatingBar, Icon, IconButton, Button, GooeyButton, GooeyScroll, NumberField, Input, Segmented, Kbd, PanelSection, TitleBar } from '../ds/components';
 import { addAnnotation, createDocument, removeAnnotation, reorderAnnotation, updateAnnotation, rotate, flip, resize } from './model/ops';
@@ -28,7 +28,8 @@ import { createOpeningTrace, type OpeningTrace } from './openingTrace';
 import { parse, serialize, type PshotFile } from './model/pshot';
 import { arrowGeometry } from './arrowGeometry';
 import { arrowHandlePoints, moveArrowHandle, type ArrowHandle } from './arrowEditing';
-import { drawText } from './textDrawing';
+import { drawAnnotation, type LocalAnnotation } from './annotationDrawing';
+import { handleAttrs, HANDLE_SIZE, HANDLE_RADIUS, HANDLE_STROKE, HANDLE_SHADOW, ROTATE_OFFSET, ROTATION_SNAPS } from './handleStyle';
 import { smoothStroke, estimateTextHeight } from './strokeGeometry';
 
 import { TEXT_STYLES, IDENTITY, RECT_RADIUS_MAX, type Point, type PencilAnnotation, type HighlighterAnnotation, type CounterAnnotation, type TextAnnotation, type TextStyle, type ArrowStyle, type ArrowAnnotation, type LineAnnotation, type Annotation, type BoxAnnotation, type EditorDocument, type HexColor } from './model/types';
@@ -202,8 +203,9 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
   // Spotlight also uses the compositor: a finite dim rectangle in local space
   // cannot cover the document after arbitrary annotation/image resizes.
   // Counters need the actual composed pixels below their translucent badge.
+  // The highlighter multiplies with the image: it must be painted on the same canvas.
   const rasterAnnotations = [...(previewDoc?.annotations ?? []), ...(draft?.type==='counter'?[draft]:[])];
-  const lastPrivacy = rasterAnnotations.reduce((last,a,i)=>a.type==='blur'||a.type==='pixelate'||a.type==='spotlight'||a.type==='counter'?i:last,-1);
+  const lastPrivacy = rasterAnnotations.reduce((last,a,i)=>a.type==='blur'||a.type==='pixelate'||a.type==='spotlight'||a.type==='counter'||a.type==='highlighter'?i:last,-1);
   const privacyKey = JSON.stringify(rasterAnnotations.slice(0,lastPrivacy+1));
   const preview = useMemo(() => {
     if(!doc || !img || lastPrivacy<0)return null;
@@ -701,49 +703,42 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
   const renderAnn = (a: Annotation, isDraft = false) => {
     if (isDraft && tool === 'crop' && 'w' in a) return <KRect key="crop-draft" x={a.x} y={a.y} width={a.w} height={a.h}
       stroke={selColor} strokeWidth={1/z} dash={[6/z,4/z]} listening={false} />;
-    if (a.type === 'pencil' || a.type === 'highlighter') return <KLine key={a.id} {...decompose(a.transform)}
-      points={(a.type === 'pencil' ? smoothStroke(a.points, a.smoothing) : a.points).flatMap((p) => [p.x,p.y])}
-      ref={(n) => { if (n && !isDraft) nodes.current.set(a.id,n); }} annId={isDraft ? undefined : a.id}
-      stroke={a.color} strokeWidth={a.thickness} opacity={a.opacity} lineCap="round" lineJoin="round"
-      hitStrokeWidth={Math.max(a.thickness,12/z)} draggable={!isDraft} listening={!isDraft}
-      onDragStart={onDragStart} onDragEnd={(e) => { dragging.current=false; onDragEnd(a,e.target); }} />;
-    if (a.type === 'counter') return <Group key={a.id} {...decompose(annotationNodeMatrix(a))}
-      ref={(n) => { if (n && !isDraft) nodes.current.set(a.id, n); }} draggable={!isDraft} listening={!isDraft}
-      onDragStart={onDragStart} onDragEnd={(e) => { dragging.current = false; onDragEnd(a,e.target); }}>
-      <KCircle annId={isDraft ? undefined : a.id} radius={a.radius} fill={a.color} opacity={a.opacity} />
-      <KText annId={isDraft ? undefined : a.id} x={-a.radius} y={-a.radius} width={a.radius*2} height={a.radius*2}
-        text={String(a.number)} align="center" verticalAlign="middle" fontSize={a.radius} fontFamily="Geist Variable" fill={cssVar(root.current,'--ps-white')} />
+    // Every visible annotation is painted by drawAnnotation, the painter the export
+    // compositor uses: preview and PNG are the same pixels. hitFunc keeps the
+    // previous hit regions (strokes with a screen-sized margin, filled boxes).
+    const paint = (local: LocalAnnotation) => (ctx: Konva.Context) => drawAnnotation(ctx._context, local, {
+      light: cssVar(root.current, '--ps-white'), dark: cssVar(root.current, '--ps-black'),
+    });
+    const common = {
+      ref: (n: Konva.Node | null) => { if (n && !isDraft) nodes.current.set(a.id, n); },
+      annId: isDraft ? undefined : a.id, draggable: !isDraft, listening: !isDraft,
+      onDragStart, onDragEnd: (e: Konva.KonvaEventObject<DragEvent>) => { dragging.current = false; onDragEnd(a, e.target); },
+    };
+    if (a.type === 'pencil' || a.type === 'highlighter') return <KShape key={a.id} {...decompose(a.transform)} {...common}
+      stroke={a.color} strokeWidth={a.thickness} hitStrokeWidth={Math.max(a.thickness,12/z)} lineCap="round" lineJoin="round"
+      sceneFunc={paint(a)}
+      hitFunc={(ctx, shape) => { const pts = a.type === 'pencil' ? smoothStroke(a.points, a.smoothing) : a.points;
+        if (!pts.length) return; ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); pts.slice(1).forEach(p => ctx.lineTo(p.x, p.y));
+        if (pts.length === 1) ctx.lineTo(pts[0].x + 0.01, pts[0].y); ctx.strokeShape(shape); }} />;
+    if (a.type === 'counter') return <Group key={a.id} {...decompose(annotationNodeMatrix(a))} {...common}>
+      <KShape annId={isDraft ? undefined : a.id} x={-a.radius} y={-a.radius} width={a.radius*2} height={a.radius*2} fill={a.color}
+        sceneFunc={paint({ ...a, x: a.radius, y: a.radius })}
+        hitFunc={(ctx, shape) => { ctx.beginPath(); ctx.arc(a.radius, a.radius, a.radius, 0, Math.PI * 2); ctx.fillStrokeShape(shape); }} />
     </Group>;
-    if (a.type === 'text') return <KShape key={a.id} {...decompose(annotationNodeMatrix(a))}
-      width={a.w} height={a.h} ref={(n) => { if (n && !isDraft) nodes.current.set(a.id, n); }}
-      annId={isDraft ? undefined : a.id} draggable={!isDraft} listening={!isDraft}
-      fill={a.color} onDragStart={onDragStart}
-      onDragEnd={(e) => { dragging.current = false; onDragEnd(a,e.target); }}
+    if (a.type === 'text') return <KShape key={a.id} {...decompose(annotationNodeMatrix(a))} {...common}
+      width={a.w} height={a.h} fill={a.color}
       onTransformEnd={(e) => { onTransformEnd(a,e.target); }}
       hitFunc={(ctx, shape) => { ctx.beginPath(); ctx.rect(0, 0, a.w, a.h); ctx.fillStrokeShape(shape); }}
-      sceneFunc={(ctx) => drawText(ctx._context, { ...a, x: 0, y: 0 }, {
-        light: cssVar(root.current, '--ps-white'), dark: cssVar(root.current, '--ps-black'),
-      })} />;
-    if (a.type === 'line' || a.type === 'arrow') return <KShape key={a.id} {...decompose(a.transform)}
-      ref={(n) => { if (n && !isDraft) nodes.current.set(a.id, n); }}
-      annId={isDraft ? undefined : a.id} fill={a.color} stroke={a.color} lineCap="round" lineJoin="round" strokeWidth={a.type === 'arrow' ? arrowGeometry(a).strokeWidth : a.thickness} opacity={a.opacity}
-      hitStrokeWidth={Math.max(a.thickness, 12 / z)} draggable={!isDraft} listening={!isDraft}
-      onDragStart={onDragStart} onDragEnd={(e) => { dragging.current = false; onDragEnd(a, e.target); }}
-      sceneFunc={(ctx, shape) => {
-        if (a.type === 'line') {
-          ctx.beginPath(); ctx.moveTo(a.start.x, a.start.y); arrowGeometry(a).points.slice(1).forEach(p=>ctx.lineTo(p.x,p.y)); ctx.strokeShape(shape);
-        } else {
-          const g = arrowGeometry(a);
-          if (g.shaftPoints.length > 1) {
-            ctx.beginPath(); ctx.moveTo(g.shaftPoints[0].x, g.shaftPoints[0].y);
-            g.shaftPoints.slice(1).forEach((p) => ctx.lineTo(p.x, p.y)); ctx.strokeShape(shape);
-          }
-          for (const h of g.heads) {
-            ctx.beginPath(); ctx.moveTo(h.points[0].x, h.points[0].y);
-            ctx.lineTo(h.points[1].x, h.points[1].y); ctx.lineTo(h.points[2].x, h.points[2].y);
-            ctx.closePath(); ctx.fillShape(shape);
-          }
-        }
+      sceneFunc={paint({ ...a, x: 0, y: 0 })} />;
+    if (a.type === 'line' || a.type === 'arrow') return <KShape key={a.id} {...decompose(a.transform)} {...common}
+      fill={a.color} stroke={a.color} lineCap="round" lineJoin="round" strokeWidth={a.type === 'arrow' ? arrowGeometry(a).strokeWidth : a.thickness}
+      hitStrokeWidth={Math.max(a.thickness, 12 / z)}
+      sceneFunc={paint(a)}
+      hitFunc={(ctx, shape) => {
+        const g = arrowGeometry(a);
+        ctx.beginPath(); ctx.moveTo(g.points[0].x, g.points[0].y); g.points.slice(1).forEach(p => ctx.lineTo(p.x, p.y)); ctx.strokeShape(shape);
+        if (g.outline.length) { ctx.beginPath(); ctx.moveTo(g.outline[0].x, g.outline[0].y); g.outline.slice(1).forEach(p => ctx.lineTo(p.x, p.y)); ctx.closePath(); ctx.fillShape(shape); }
+        for (const h of g.heads) { ctx.beginPath(); ctx.moveTo(h.points[0].x, h.points[0].y); ctx.lineTo(h.points[1].x, h.points[1].y); ctx.lineTo(h.points[2].x, h.points[2].y); ctx.closePath(); ctx.fillShape(shape); }
       }} />;
     if (a.type === 'spotlight') return <KRect key={a.id} {...decompose(annotationNodeMatrix(a))}
       width={a.w} height={a.h} opacity={a.dimOpacity}
@@ -764,21 +759,18 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
       onDragEnd={(e)=>{dragging.current=false;onDragEnd(a,e.target);}}
       onTransformEnd={(e)=>{onTransformEnd(a,e.target);}} />;
     if (a.type !== 'rect' && a.type !== 'rectFill' && a.type !== 'ellipse') return null;
-    const t = decompose(annotationNodeMatrix(a));
     return (
-      <KRect key={a.id} {...t} ref={(n) => { if (n && !isDraft) nodes.current.set(a.id, n); }}
-        sceneFunc={a.type === 'ellipse' ? (ctx, shape) => {
+      <KShape key={a.id} {...decompose(annotationNodeMatrix(a))} {...common}
+        sceneFunc={paint({ ...a, x: 0, y: 0 })}
+        hitFunc={(ctx, shape) => {
           ctx.beginPath();
-          ctx.ellipse(a.w / 2, a.h / 2, a.w / 2, a.h / 2, 0, 0, Math.PI * 2);
+          if (a.type === 'ellipse') ctx.ellipse(a.w / 2, a.h / 2, Math.abs(a.w / 2), Math.abs(a.h / 2), 0, 0, Math.PI * 2);
+          else ctx.rect(0, 0, a.w, a.h);
           ctx.fillStrokeShape(shape);
-        } : undefined}
-        annId={isDraft ? undefined : a.id} width={a.w} height={a.h}
-        cornerRadius={a.type === 'rect' || a.type === 'rectFill' ? Math.min(a.radius ?? 0, a.w / 2, a.h / 2) : 0}
-        stroke={a.color} strokeWidth={a.thickness} opacity={a.opacity}
+        }}
+        width={a.w} height={a.h}
+        stroke={a.color} strokeWidth={a.thickness}
         hitStrokeWidth={Math.max(a.thickness, 12 / z)} strokeEnabled={a.type !== 'rectFill'} fillEnabled={a.type === 'rectFill'} fill={a.color}
-        draggable={!isDraft} listening={!isDraft}
-        onDragStart={onDragStart}
-        onDragEnd={(e) => { dragging.current = false; onDragEnd(a,e.target); }}
         onTransformEnd={(e) => { onTransformEnd(a,e.target); }} />
     );
   };
@@ -862,9 +854,9 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
                         else setLivePrivacy(next);
                       } catch {arrowDrag.current=null;setLivePrivacy(null);}
                     };
-                    return <KCircle key={`${sel.type}-handle-${handle}`} name={`${sel.type}-handle-${handle}`} annId={sel.id}
-                      x={point.x} y={point.y} radius={5/z} hitStrokeWidth={8/z}
-                      fill={cssVar(root.current,'--ps-white')} stroke={selColor} strokeWidth={1.5/z} draggable
+                    return <KRect key={`${sel.type}-handle-${handle}`} name={`${sel.type}-handle-${handle}`} annId={sel.id}
+                      {...handleAttrs(point.x,point.y,z,cssVar(root.current,'--ps-white'),cssVar(root.current,'--ps-black'))}
+                      cornerRadius={handle==='middle'?HANDLE_SIZE/2/z:HANDLE_RADIUS/z} draggable
                       onMouseDown={e=>{e.cancelBubble=true;}}
                       onDragStart={e=>{e.cancelBubble=true;arrowDrag.current={annotation:sel,handle};}}
                       onDragMove={e=>move(e)} onDragEnd={e=>move(e,true)} />;
@@ -885,8 +877,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
                       }} />
                     {pendingCrop && (['nw','ne','sw','se'] as const).map(corner=>{
                       const c=pendingCrop,right=corner.endsWith('e'),bottom=corner.startsWith('s');
-                      return <KCircle key={corner} name={`crop-handle-${corner}`} x={c.x+(right?c.w:0)} y={c.y+(bottom?c.h:0)} radius={5/z} hitStrokeWidth={8/z}
-                        fill={cssVar(root.current,'--ps-white')} stroke={selColor} strokeWidth={1/z} draggable
+                      return <KRect key={corner} name={`crop-handle-${corner}`} {...handleAttrs(c.x+(right?c.w:0),c.y+(bottom?c.h:0),z,cssVar(root.current,'--ps-white'),cssVar(root.current,'--ps-black'))} draggable
                         onMouseDown={e=>{e.cancelBubble=true;}}
                         onDragMove={e=>{e.cancelBubble=true;const rect=worldCropGesture({x:c.x+(right?0:c.w),y:c.y+(bottom?0:c.h)},e.target.position(),cropRatio);if(rect)setCropPreview({base:doc,rect});}} />;
                     })}
@@ -894,10 +885,14 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
                 </Group>
                 {sel?.type==='text' && <Transformer name="text-selection-backing" ref={textFrameBacking} listening={false} resizeEnabled={false} rotateEnabled={false} ignoreStroke
                   borderStroke={cssVar(root.current,'--ps-black')} borderStrokeWidth={3.5} keepRatio={false}/>}
-                <Transformer name="selection-transformer" ref={tr} resizeEnabled={selectedImage!==null || !!sel && 'w' in sel} rotateEnabled={false} ignoreStroke anchorSize={8} anchorCornerRadius={2}
+                <Transformer name="selection-transformer" ref={tr} resizeEnabled={selectedImage!==null || !!sel && 'w' in sel}
+                  rotateEnabled={selectedImage===null && !!sel && 'w' in sel && sel.type!=='blur' && sel.type!=='pixelate'} rotationSnaps={ROTATION_SNAPS} rotateAnchorOffset={ROTATE_OFFSET}
+                  ignoreStroke anchorSize={HANDLE_SIZE} anchorCornerRadius={HANDLE_RADIUS}
                   borderStroke={sel?.type==='text'?textFrameColor:selColor} borderStrokeWidth={sel?.type==='text'?1.5:1}
-                  anchorStroke={sel?.type==='text'?cssVar(root.current,'--ps-black'):selColor} anchorStrokeWidth={sel?.type==='text'?1.5:1}
-                  anchorFill={sel?.type==='text'?cssVar(root.current,'--ps-white'):'white'} keepRatio={false} />
+                  anchorStroke={cssVar(root.current,'--ps-black')} anchorStrokeWidth={HANDLE_STROKE}
+                  anchorFill={cssVar(root.current,'--ps-white')} keepRatio={false}
+                  anchorStyleFunc={(anchor)=>{anchor.shadowColor(HANDLE_SHADOW.color);anchor.shadowBlur(HANDLE_SHADOW.blur);anchor.shadowOffsetY(HANDLE_SHADOW.offsetY);anchor.shadowForStrokeEnabled(false);
+                    if(anchor.hasName('rotater'))anchor.cornerRadius(HANDLE_SIZE/2);}} />
               </Layer>
             </Stage>
           )}

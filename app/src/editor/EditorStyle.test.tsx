@@ -12,7 +12,7 @@ vi.mock('react-konva', async () => {
   const { forwardRef, useImperativeHandle } = await import('react');
   const Node = forwardRef<any, any>((props, ref) => { useImperativeHandle(ref, () => ({ nodes: () => {}, getLayer: () => null, findOne: () => null })); return <>{props.children}</>; });
   const Rect = forwardRef<any, any>((props, ref) => { boundary.rects.push(props); return <Node {...props} ref={ref}/>; });
-  return { Stage: (props: any) => { boundary.stage = props; return <>{props.children}</>; }, Layer:Node,Group:Node,Line:Node,Circle:Node,Text:Node,Image:Node,Rect,Shape:Node,Transformer:Node };
+  return { Stage: (props: any) => { boundary.stage = props; return <>{props.children}</>; }, Layer:Node,Group:Node,Line:Node,Circle:Node,Text:Node,Image:Node,Rect,Shape:Rect,Transformer:Node };
 });
 import { Editor } from './Editor';
 it('place Glisser avant Exporter dans le titre, sans action anglaise dans le pied', async () => {
@@ -84,7 +84,10 @@ it('règle épaisseur et rayon du rectangle, historique et prochains tracés ave
     await click('Annuler (Ctrl+Z)');expect(report().annotations[0].radius ?? 0).toBe(0);
     await click('Rétablir (Ctrl+Y)');expect(report().annotations[0].radius).toBe(4);
     const styled=report().annotations[0];
-    expect(boundary.rects.filter(props=>props.annId===styled.id).at(-1)!.cornerRadius).toBe(4);
+    // The preview shape paints through the shared drawAnnotation: its path is a 4 px roundRect.
+    const painted:any[][]=[];const native=new Proxy({} as any,{get:(o,k)=>k==='getTransform'?()=>({a:1,b:0,c:0,d:1}):o[k]??((...args:any[])=>{painted.push([k,...args]);}),set:(o,k,v)=>{o[k]=v;return true;}});
+    boundary.rects.filter(props=>props.annId===styled.id).at(-1)!.sceneFunc({_context:native});
+    expect(painted.find(c=>c[0]==='roundRect')?.[5]).toBe(4);
     await click('Rectangle (R)');await draw();expect(report().annotations.at(-1).radius).toBe(4);
     await setRadius('999');expect(report().annotations.at(-1).radius).toBe(20);
     await setRadius('-1');expect(report().annotations.at(-1).radius).toBe(0);
@@ -145,7 +148,9 @@ it('règle épaisseur et rayon du rectangle, historique et prochains tracés ave
     expect(filled.type).toBe('rectFill');
     const filledPreview=boundary.rects.filter(props=>props.annId===filled.id).at(-1)!;
     expect(filledPreview.fillEnabled).toBe(true);
-    expect(filledPreview.cornerRadius).toBe(0);
+    const squarePaint:any[][]=[];const squareCtx=new Proxy({} as any,{get:(o,k)=>k==='getTransform'?()=>({a:1,b:0,c:0,d:1}):o[k]??((...args:any[])=>{squarePaint.push([k,...args]);}),set:(o,k,v)=>{o[k]=v;return true;}});
+    filledPreview.sceneFunc({_context:squareCtx});
+    expect(squarePaint.some(c=>c[0]==='roundRect')).toBe(false);expect(squarePaint.some(c=>c[0]==='rect')).toBe(true);
     expect(filled.radius).toBeUndefined();
     expect(filledPreview.strokeEnabled,'un rectangle plein ne doit pas ajouter de contour absent de l’export').toBe(false);
     await escape();await click('Rectangle (R)');await draw();

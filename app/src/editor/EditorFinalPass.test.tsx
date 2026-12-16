@@ -11,7 +11,7 @@ const b=vi.hoisted(()=>({invoke:vi.fn(),circles:[] as any[],shapes:[] as any[],i
 vi.mock('@tauri-apps/api/core',()=>({invoke:b.invoke}));
 vi.mock('@tauri-apps/api/event',()=>({listen:vi.fn(async()=>()=>{})}));
 vi.mock('@tauri-apps/api/window',()=>({getCurrentWindow:()=>({})}));
-vi.mock('react-konva',async()=>{const {forwardRef,useImperativeHandle}=await import('react');const Node=forwardRef<any,any>((p,r)=>{useImperativeHandle(r,()=>({nodes:()=>{},getLayer:()=>null,findOne:()=>null}));return <>{p.children}</>;});return {Stage:Node,Layer:Node,Group:Node,Line:Node,Text:Node,Rect:Node,Transformer:Node,Image:forwardRef<any,any>((p,r)=>{b.images.push(p);return <Node {...p} ref={r}/>;}),Circle:(p:any)=>{b.circles.push(p);return null;},Shape:(p:any)=>{b.shapes.push(p);return null;}};});
+vi.mock('react-konva',async()=>{const {forwardRef,useImperativeHandle}=await import('react');const Node=forwardRef<any,any>((p,r)=>{useImperativeHandle(r,()=>({nodes:()=>{},getLayer:()=>null,findOne:()=>null}));return <>{p.children}</>;});return {Stage:Node,Layer:Node,Group:Node,Line:Node,Text:Node,Rect:(p:any)=>{if(String(p.name).includes('-handle-'))b.circles.push(p);return <Node {...p}/>;},Transformer:Node,Image:forwardRef<any,any>((p,r)=>{b.images.push(p);return <Node {...p} ref={r}/>;}),Circle:(p:any)=>{b.circles.push(p);return null;},Shape:(p:any)=>{b.shapes.push(p);return null;}};});
 import {Editor} from './Editor';
 const png='iVBORw0KGgoAAAANSUhEUgAAAMgAAABkCAYAAADDhn8LAAAAZUlEQVR4nO3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAoIsBOPMAAbrqgvMAAAAASUVORK5CYII=';
 const file=():PshotFile=>({format:'pshot',version:1,image:{w:200,h:100,png},document:{...sample(),annotations:sample().annotations.filter(a=>!['blur','pixelate','spotlight'].includes(a.type)),sources:[{w:200,h:100,ref:`data:image/png;base64,${png}`,name:'Image SYNTH B',transform:[1,0,0,1,220,0]}],w:420}});
@@ -58,7 +58,7 @@ it('edits all line handles with preview then one undo, draws no head, saves and 
   await s.action('Annuler (Ctrl+Z)');expect(s.report().annotations.find((a:any)=>a.id==='line')).toEqual(original);await s.action('Rétablir (Ctrl+Y)');expect(s.report().annotations.find((a:any)=>a.id==='line')).toEqual(edited);
   if(name!=='middle')await s.action('Annuler (Ctrl+Z)');
  }
- expect(edited.control).toBeDefined();const trace={beginPath:vi.fn(),moveTo:vi.fn(),lineTo:vi.fn(),strokeShape:vi.fn(),closePath:vi.fn(),fillShape:vi.fn()};b.shapes.filter(p=>p.annId==='line').at(-1).sceneFunc(trace,{});expect(trace.lineTo).toHaveBeenCalledTimes(32);expect(trace.closePath).not.toHaveBeenCalled();expect(trace.fillShape).not.toHaveBeenCalled();
+ expect(edited.control).toBeDefined();const trace={beginPath:vi.fn(),moveTo:vi.fn(),lineTo:vi.fn(),strokeShape:vi.fn(),closePath:vi.fn(),fillShape:vi.fn()};b.shapes.filter(p=>p.annId==='line').at(-1).hitFunc(trace,{});expect(trace.lineTo).toHaveBeenCalledTimes(32);expect(trace.closePath).not.toHaveBeenCalled();expect(trace.fillShape).not.toHaveBeenCalled();
  saved=await s.save();expect(parse(saved).document.annotations.find(a=>a.id==='line')).toEqual(edited);
  }finally{await s.dispose();}
  const r=await setup(saved);try{expect(r.report().annotations.find((a:any)=>a.id==='line')).toEqual(edited);}finally{await r.dispose();}

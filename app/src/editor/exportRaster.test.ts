@@ -25,7 +25,9 @@ it.each(['blur','pixelate'] as const)('destructively masks earlier text and pres
 it.each(annotations.map((a,i)=>({a,name:`${a.type}-${a.id}-${i}`})))('real detached raster renders $name under transformed image/crop',({a})=>{
  const source=createCanvas(200,100);const c=source.getContext('2d');
  for(let x=0;x<200;x++){c.fillStyle=Math.floor(x/10)%2?'#FFFFFF':'#000000';c.fillRect(x,0,1,100);}
- const annotation=a.type==='pencil'?{...a,points:[{x:20,y:20},{x:40,y:30}]}:a;
+ // The highlighter multiplies (A13): over a black stripe it is invisible by design, so
+ // both strokes span black AND white stripes.
+ const annotation=a.type==='pencil'||a.type==='highlighter'?{...a,points:[{x:20,y:20},{x:40,y:30}]}:a;
  const doc=resize(flip(rotate({...createDocument({w:200,h:100,ref:'SYNTH'}),annotations:[annotation]}),'horizontal'),200,100);
  const result=render({...doc,crop:{x:2,y:2,w:196,h:96}},source);
  const without=render({...doc,annotations:[],crop:{x:2,y:2,w:196,h:96}},source);

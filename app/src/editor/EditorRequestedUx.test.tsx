@@ -41,7 +41,7 @@ it('uses official number/scroll controls, only two arrow types, and validates an
  expect(report().crop).toBeNull();expect(crop().draggable).toBe(true);
  await act(async()=>crop().onDragMove({cancelBubble:false,target:{x:()=>30,y:()=>40,position:vi.fn()}}));
  expect(crop()).toMatchObject({x:30,y:40});expect(report().crop).toBeNull();
- const handle=boundary.circles.filter(p=>p.name==='crop-handle-se').at(-1);expect(handle).toBeDefined();
+ const handle=boundary.rects.filter(p=>p.name==='crop-handle-se').at(-1);expect(handle).toBeDefined();
  await act(async()=>handle.onDragMove({cancelBubble:false,target:{position:()=>({x:250,y:200})}}));
  expect(crop()).toMatchObject({x:30,y:40,width:220,height:160});expect(report().crop).toBeNull();
  await click('Annuler le recadrage');expect(report().crop).toBeNull();expect(report().canUndo).toBe(false);expect(host.querySelector('[aria-label="Valider le recadrage"]')).toBeNull();

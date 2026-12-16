@@ -1,14 +1,75 @@
-import type { EditorDocument, Point } from './model/types';
-import { arrowGeometry } from './arrowGeometry';
-import { smoothStroke } from './strokeGeometry';
-import { drawText } from './textDrawing';
-import { drawCounter } from './counterDrawing';
+import type { EditorDocument, SpotlightAnnotation } from './model/types';
 import { redactPreview } from './privacyPreview';
+import { drawAnnotation, isLocalAnnotation } from './annotationDrawing';
+import { deviceScale } from './annotationStyle';
 
-function polyline(ctx: CanvasRenderingContext2D, points: readonly Point[]): void {
-  ctx.beginPath();
-  ctx.moveTo(points[0].x, points[0].y);
-  for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
+/** Offscreen layer factory (export passes its own; browsers use OffscreenCanvas). */
+export type LayerFactory = (w: number, h: number) => { getContext(type: '2d'): unknown } | null;
+const defaultLayer: LayerFactory = (w, h) => {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h) as unknown as ReturnType<LayerFactory>;
+  if (typeof document !== 'undefined') { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+  return null;
+};
+
+/** Spotlight hole: corner radius and soft edge, in local pixels. */
+export const SPOTLIGHT_RADIUS = 10;
+export const SPOTLIGHT_FEATHER = 8;
+
+/** Spotlights sharing one veil: from `index` to the next privacy effect (which
+ * rewrites pixels and therefore ends a veil). Both renderers use this grouping. */
+export function spotlightGroup(annotations: EditorDocument['annotations'], index: number): SpotlightAnnotation[] {
+  const group: SpotlightAnnotation[] = [];
+  for (let i = index; i < annotations.length; i++) {
+    const a = annotations[i];
+    if (a.type === 'blur' || a.type === 'pixelate') break;
+    if (a.type === 'spotlight') group.push(a);
+  }
+  return group;
+}
+
+/** ONE veil for a group of spotlights: no hole is dimmed by another spotlight's veil.
+ * Opacity = the strongest dimOpacity × opacity of the group; holes have rounded corners and a
+ * feathered edge (destination-out with a transform-compensated blur). Without an
+ * offscreen layer, falls back to hard-edged holes on the same veil. */
+function drawVeil(ctx: CanvasRenderingContext2D, spots: readonly SpotlightAnnotation[], w: number, h: number, color: string, createLayer: LayerFactory): void {
+  const dim = Math.max(0, Math.min(1, Math.max(...spots.map(s => s.dimOpacity * s.opacity))));
+  if (dim === 0) return;
+  const hole = (c: CanvasRenderingContext2D, s: SpotlightAnnotation, inset: number) => {
+    const r = Math.max(0, Math.min(SPOTLIGHT_RADIUS, s.w / 2, s.h / 2));
+    c.roundRect(s.x + inset, s.y + inset, Math.max(0, s.w - inset * 2), Math.max(0, s.h - inset * 2), Math.max(0, r - inset));
+  };
+  let layer: ReturnType<LayerFactory> = null;
+  try { layer = createLayer(w, h); } catch { layer = null; }
+  const l = layer?.getContext('2d') as CanvasRenderingContext2D | null | undefined;
+  ctx.save();
+  try {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = dim;
+    if (!l) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.rect(0, 0, w, h);
+      for (const s of spots) { ctx.save(); ctx.setTransform(...s.transform); hole(ctx, s, 0); ctx.restore(); }
+      ctx.fill('evenodd');
+      return;
+    }
+    l.fillStyle = color;
+    l.fillRect(0, 0, w, h);
+    l.globalCompositeOperation = 'destination-out';
+    l.fillStyle = '#000';
+    for (const s of spots) {
+      l.setTransform(...s.transform);
+      const k = deviceScale(l);
+      l.shadowColor = '#000';
+      l.shadowBlur = SPOTLIGHT_FEATHER * k;
+      l.beginPath();
+      // The blur extends outwards: inset by half the feather so the perceived edge
+      // stays on the rectangle the user drew.
+      hole(l, s, Math.min(SPOTLIGHT_FEATHER / 2, s.w / 4, s.h / 4));
+      l.fill();
+    }
+    ctx.drawImage(layer as unknown as CanvasImageSource, 0, 0);
+  } finally { ctx.restore(); }
 }
 
 /** Render source then annotations back-to-front in full document pixels.
@@ -20,6 +81,9 @@ function polyline(ctx: CanvasRenderingContext2D, points: readonly Point[]): void
  * original. Its opacity/mode cannot weaken redaction: both blur modes retain the
  * secure redactPreview policy. Legacy affine masks use its conservative bounds.
  * Annotation matrices act on complete local geometry, including strokes/fonts.
+ * Local annotations are painted by drawAnnotation, the painter the Konva preview
+ * also uses. Spotlights between two privacy effects share ONE veil, painted at the
+ * first of them (see spotlightGroup).
  */
 export function renderComposite(
   ctx: CanvasRenderingContext2D,
@@ -27,6 +91,7 @@ export function renderComposite(
   source: CanvasImageSource,
   colors: { light: string; dark: string },
   resolveSource: (ref: string) => CanvasImageSource | undefined = () => undefined,
+  createLayer: LayerFactory = defaultLayer,
 ): void {
   ctx.save();
   try {
@@ -53,98 +118,26 @@ export function renderComposite(
       try { ctx.setTransform(...image.transform);ctx.drawImage(original,0,0,image.w,image.h); }
       finally {ctx.restore();}
     }
-    for (const annotation of doc.annotations) {
+    let veiled = false;
+    doc.annotations.forEach((annotation, index) => {
       ctx.save();
       try {
         if (annotation.type === 'blur' || annotation.type === 'pixelate') {
+          veiled = false;
           ctx.setTransform(1, 0, 0, 1, 0, 0);
           const pixels = ctx.getImageData(0, 0, doc.w, doc.h);
           const redacted = redactPreview({ width: doc.w, height: doc.h, data: pixels.data }, [annotation]);
           const replacement = ctx.createImageData(doc.w, doc.h);
           replacement.data.set(redacted.data);
           ctx.putImageData(replacement, 0, 0);
-        } else {
+        } else if (annotation.type === 'spotlight') {
+          if (!veiled) drawVeil(ctx, spotlightGroup(doc.annotations, index), doc.w, doc.h, colors.dark, createLayer);
+          veiled = true;
+        } else if (isLocalAnnotation(annotation)) {
           ctx.setTransform(...annotation.transform);
-          if (annotation.type === 'text') {
-            drawText(ctx, annotation, colors);
-          } else {
-            ctx.globalAlpha = annotation.opacity;
-            ctx.fillStyle = annotation.color;
-            ctx.strokeStyle = annotation.color;
-            ctx.lineWidth = annotation.thickness;
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-            switch (annotation.type) {
-              case 'rect':
-              case 'rectFill':
-                ctx.beginPath();
-                if ((annotation.radius ?? 0) > 0)
-                  ctx.roundRect(annotation.x, annotation.y, annotation.w, annotation.h,
-                    Math.min(annotation.radius!, annotation.w / 2, annotation.h / 2));
-                else ctx.rect(annotation.x, annotation.y, annotation.w, annotation.h);
-                if (annotation.type === 'rectFill') ctx.fill();
-                else ctx.stroke();
-                break;
-              case 'ellipse':
-                ctx.beginPath();
-                ctx.ellipse(annotation.x + annotation.w / 2, annotation.y + annotation.h / 2,
-                  annotation.w / 2, annotation.h / 2, 0, 0, Math.PI * 2);
-                ctx.stroke();
-                break;
-              case 'arrow': {
-                const geometry = arrowGeometry(annotation);
-                ctx.lineWidth = geometry.strokeWidth;
-                if (geometry.shaftPoints.length > 1) {
-                  polyline(ctx, geometry.shaftPoints);
-                  ctx.stroke();
-                }
-                for (const head of geometry.heads) {
-                  polyline(ctx, head.points);
-                  ctx.closePath();
-                  ctx.fill();
-                }
-                break;
-              }
-              case 'pencil':
-              case 'highlighter': {
-                // autoSize is a gesture-time heuristic; its resolved width is stored.
-                const points = annotation.type === 'pencil'
-                  ? smoothStroke(annotation.points, annotation.smoothing) : annotation.points;
-                if (!points.length) break;
-                if (points.length === 1) {
-                  ctx.beginPath();
-                  ctx.arc(points[0].x, points[0].y, annotation.thickness / 2, 0, Math.PI * 2);
-                  ctx.fill();
-                } else {
-                  polyline(ctx, points);
-                  ctx.stroke();
-                }
-                break;
-              }
-              case 'counter':
-                drawCounter(ctx, annotation);
-                break;
-              case 'spotlight':
-                ctx.globalAlpha *= annotation.dimOpacity;
-                ctx.fillStyle = colors.dark;
-                ctx.setTransform(1, 0, 0, 1, 0, 0);
-                ctx.beginPath();
-                ctx.rect(0, 0, doc.w, doc.h);
-                ctx.setTransform(...annotation.transform);
-                ctx.rect(annotation.x, annotation.y, annotation.w, annotation.h);
-                ctx.setTransform(1, 0, 0, 1, 0, 0);
-                ctx.fill('evenodd');
-                break;
-              case 'line':
-                ctx.beginPath();
-                ctx.moveTo(annotation.start.x, annotation.start.y);
-                arrowGeometry(annotation).points.slice(1).forEach(p=>ctx.lineTo(p.x,p.y));
-                ctx.stroke();
-                break;
-            }
-          }
+          drawAnnotation(ctx, annotation, colors);
         }
       } finally { ctx.restore(); }
-    }
+    });
   } finally { ctx.restore(); }
 }

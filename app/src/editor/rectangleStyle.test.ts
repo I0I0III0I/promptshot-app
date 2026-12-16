@@ -7,7 +7,8 @@ import { createDocument, rotate, flip, resize } from './model/ops';
 import { IDENTITY, type Annotation, type EditorDocument } from './model/types';
 
 const colors={light:'#FFFFFF',dark:'#16161B'};
-const rect={id:'outline',type:'rect' as const,x:10,y:10,w:60,h:40,transform:IDENTITY,color:'#FF4B3E' as const,thickness:2,opacity:1};
+const rect={id:'outline',type:'rect' as const,x:10,y:10,w:60,h:40,transform:IDENTITY,color:'#FF4B3E' as const,thickness:2,opacity:1,shadow:false};
+// Geometry oracles below compare exact pixels: the default soft shadow (A10) is off here.
 const source=createCanvas(100,80);
 const factory=(w:number,h:number)=>createCanvas(w,h) as unknown as HTMLCanvasElement;
 const doc=(annotations:readonly Annotation[]):EditorDocument=>({...createDocument({w:100,h:80,ref:'SYNTH-private'}),annotations});

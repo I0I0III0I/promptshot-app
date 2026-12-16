@@ -3,9 +3,10 @@ import { renderComposite } from './compositeDrawing';
 import { IDENTITY, TEXT_STYLES, type Annotation, type EditorDocument, type Matrix, type TextAnnotation } from './model/types';
 import { redactPreview } from './privacyPreview';
 import { arrowGeometry } from './arrowGeometry';
-import { smoothStroke } from './strokeGeometry';
+import { pencilOutline } from './strokeGeometry';
+import { highlighterAlpha } from './annotationStyle';
 import { layoutText } from './textDrawing';
-import { counterInk } from './counterDrawing';
+import { counterFontSize, counterInk } from './counterDrawing';
 
 const colors = { light: '#fefefe', dark: '#010101' };
 const base = { id: 'a', transform: IDENTITY, color: '#123456' as const, thickness: 2, opacity: 1 };
@@ -38,7 +39,7 @@ function recordingCanvas() {
   ctx.restore = () => { trace('restore', []); const saved = stack.pop()!; matrix = saved.matrix; Object.assign(ctx, saved.state); };
   ctx.setTransform = (...m: number[]) => { matrix = m as unknown as Matrix; trace('setTransform', m); };
   ctx.getTransform = () => ({ transformPoint: ({x,y}: {x:number;y:number}) => ({x:matrix[0]*x+matrix[2]*y+matrix[4],y:matrix[1]*x+matrix[3]*y+matrix[5]}) });
-  for (const name of ['clearRect', 'beginPath', 'rect', 'clip', 'moveTo', 'lineTo', 'closePath', 'stroke', 'fill',
+  for (const name of ['clearRect', 'beginPath', 'rect', 'roundRect', 'quadraticCurveTo', 'clip', 'moveTo', 'lineTo', 'closePath', 'stroke', 'fill',
     'fillRect', 'strokeRect', 'ellipse', 'arc', 'strokeText', 'setLineDash']) {
     ctx[name] = (...args: unknown[]) => trace(name, args);
   }
@@ -83,7 +84,7 @@ describe('renderComposite vector tools', () => {
     draw.mockImplementation(() => {
       expect(r.ctx.textAlign).toBe('center');
       expect(r.ctx.textBaseline).toBe('middle');
-      expect(r.ctx.font).toBe('2px "Geist Variable"');
+      expect(r.ctx.font).toBe(`600 ${counterFontSize(2, 17)}px "Geist Variable"`);
       expect(r.ctx.fillStyle).toBe(counterInk(base.color,0.5,[...source().data]));
       expect(r.ctx.globalAlpha).toBe(1);
       expect(r.matrix()).toEqual(matrix);
@@ -91,7 +92,7 @@ describe('renderComposite vector tools', () => {
     renderComposite(r.ctx, documentWith([annotation]), source() as unknown as CanvasImageSource, colors);
     expect(r.events.find(e => e.name === 'arc')?.args).toEqual([3, 2, 2, 0, Math.PI * 2]);
     expect(r.events.find(e => e.name === 'fill')).toMatchObject({ matrix, alpha: 0.5, ink: base.color });
-    expect(draw).toHaveBeenCalledWith('17', 3, 2);
+    expect(draw).toHaveBeenCalledWith('17', 3, 2 + counterFontSize(2, 17) * 0.04);
   });
 
   it('dims the full document outside the transformed spotlight without erasing source pixels', () => {
@@ -100,59 +101,70 @@ describe('renderComposite vector tools', () => {
     const annotation: Annotation = { ...base, type: 'spotlight', x: 1, y: 1, w: 3, h: 2, transform: matrix,
       opacity: 0.5, dimOpacity: 0.6 };
     renderComposite(r.ctx, documentWith([annotation]), source() as unknown as CanvasImageSource, colors);
+    // No offscreen layer in this harness: hard-edged fallback of the same single veil,
+    // with the rounded hole (A1) in the spotlight's own matrix.
     const rects = r.events.filter(e => e.name === 'rect');
-    expect(rects).toHaveLength(2);
+    expect(rects).toHaveLength(1);
     expect(rects[0]).toMatchObject({ args: [0, 0, 8, 4], matrix: IDENTITY });
-    expect(rects[1]).toMatchObject({ args: [1, 1, 3, 2], matrix });
-    expect(r.events.find(e => e.name === 'fill')).toMatchObject({ args: ['evenodd'], matrix: IDENTITY, alpha: 0.3, ink: colors.dark });
+    expect(r.events.filter(e => e.name === 'roundRect')).toEqual([expect.objectContaining({ args: [1, 1, 3, 2, 1], matrix })]);
+    expect(r.events.find(e => e.name === 'fill')).toMatchObject({ args: ['evenodd'], alpha: 0.3, ink: colors.dark });
     expect(r.events.filter(e => e.name === 'clearRect')).toHaveLength(1);
   });
 
-  it.each(['standard', 'curved', 'double', 'thin'] as const)('draws %s arrow shaft and filled heads from shared local geometry', style => {
+  it.each(['standard', 'curved', 'double', 'thin'] as const)('draws %s arrow from shared local geometry: one path, one paint', style => {
     const r = recordingCanvas();
     const annotation = { ...base, type: 'arrow' as const, style, transform: [-1, 0.2, 0.3, 2, 4, 1] as Matrix,
       opacity: 0.6, start: { x: 1, y: 2 }, end: { x: 7, y: 3 }, control: { x: 3, y: 0 } };
     const geometry = arrowGeometry(annotation);
     renderComposite(r.ctx, documentWith([annotation]), source() as unknown as CanvasImageSource, colors);
-    expect(r.events.filter(e => e.name === 'lineTo').map(e => e.args)).toEqual([
-      ...geometry.shaftPoints.slice(1).map(p => [p.x, p.y]),
-      ...geometry.heads.flatMap(head => head.points.slice(1).map(p => [p.x, p.y])),
-    ]);
-    expect(r.events.filter(e => e.name === 'stroke')).toHaveLength(geometry.shaftPoints.length > 1 ? 1 : 0);
-    expect(r.events.filter(e => e.name === 'fill')).toHaveLength(geometry.heads.length);
+    const expected = geometry.outline.length ? geometry.outline.slice(1) : geometry.strokes.flatMap(s => s.slice(1));
+    expect(r.events.filter(e => e.name === 'lineTo').map(e => e.args)).toEqual(expected.map(p => [p.x, p.y]));
+    // Filled styles: ONE fill (one shadow) plus a shadowless corner-softening stroke; thin: ONE stroke.
+    expect(r.events.filter(e => e.name === 'fill')).toHaveLength(geometry.outline.length ? 1 : 0);
+    expect(r.events.filter(e => e.name === 'stroke')).toHaveLength(1);
     for (const e of r.events.filter(e => ['stroke', 'fill'].includes(e.name))) {
-      expect(e).toMatchObject({ matrix: annotation.transform, alpha: 0.6, width: geometry.strokeWidth, ink: base.color });
+      expect(e).toMatchObject({ matrix: annotation.transform, alpha: 0.6, ink: base.color });
     }
+    if (style === 'thin') expect(r.events.find(e => e.name === 'stroke')).toMatchObject({ width: geometry.strokeWidth });
   });
 
-  it.each(['pencil', 'highlighter'] as const)('draws %s with stored width and smoothing only for pencil', type => {
+  it('draws pencil as ONE filled, smoothed, variable-width outline', () => {
     const r = recordingCanvas();
     const points = [{ x: 0, y: 0 }, { x: 4, y: 4 }, { x: 6, y: 0 }];
-    const annotation: Annotation = type === 'pencil'
-      ? { ...base, type, points, smoothing: 1, thickness: 7, opacity: 0.35 }
-      : { ...base, type, points, autoSize: true, thickness: 7, opacity: 0.35 };
-    const stroke = vi.spyOn(r.ctx, 'stroke');
-    stroke.mockImplementation(() => {
-      expect(r.ctx.lineCap).toBe('round');
-      expect(r.ctx.lineJoin).toBe('round');
-      expect(r.ctx.lineWidth).toBe(7);
-      expect(r.ctx.globalAlpha).toBe(0.35);
-    });
+    const annotation: Annotation = { ...base, type: 'pencil', points, smoothing: 1, thickness: 7, opacity: 0.35 };
     renderComposite(r.ctx, documentWith([annotation]), source() as unknown as CanvasImageSource, colors);
-    const expected = type === 'pencil' ? smoothStroke(points, 1) : points;
-    expect(r.events.filter(e => e.name === 'lineTo').map(e => e.args)).toEqual(expected.slice(1).map(p => [p.x, p.y]));
-    expect(stroke).toHaveBeenCalledOnce();
+    const outline = pencilOutline(points, 7, 1);
+    expect(r.events.filter(e => e.name === 'lineTo').map(e => e.args)).toEqual(outline.slice(1).map(p => [p.x, p.y]));
+    expect(r.events.filter(e => e.name === 'fill')).toEqual([expect.objectContaining({ alpha: 0.35, ink: base.color })]);
+    expect(r.events.filter(e => e.name === 'stroke')).toHaveLength(0);
     expect(r.events.filter(e => e.name === 'getImageData')).toHaveLength(0);
   });
 
-  it('renders a one-point highlighter as a round dot and skips empty strokes', () => {
+  it('draws highlighter as one multiplied stroke with flat ends (A13)', () => {
+    const r = recordingCanvas();
+    const points = [{ x: 0, y: 0 }, { x: 4, y: 4 }, { x: 6, y: 0 }];
+    const annotation: Annotation = { ...base, type: 'highlighter', points, autoSize: true, thickness: 7, opacity: 0.35 };
+    const stroke = vi.spyOn(r.ctx, 'stroke');
+    stroke.mockImplementation(() => {
+      expect(r.ctx.lineCap).toBe('butt');
+      expect(r.ctx.lineJoin).toBe('round');
+      expect(r.ctx.lineWidth).toBe(7);
+      expect(r.ctx.globalAlpha).toBeCloseTo(highlighterAlpha(0.35), 12);
+      expect(r.ctx.globalCompositeOperation).toBe('multiply');
+    });
+    renderComposite(r.ctx, documentWith([annotation]), source() as unknown as CanvasImageSource, colors);
+    expect(r.events.filter(e => e.name === 'lineTo').map(e => e.args)).toEqual(points.slice(1).map(p => [p.x, p.y]));
+    expect(stroke).toHaveBeenCalledOnce();
+  });
+
+  it('renders a one-point highlighter as a flat dot and skips empty strokes', () => {
     const r = recordingCanvas();
     renderComposite(r.ctx, documentWith([
       { ...base, type: 'pencil', points: [], smoothing: 1 },
       { ...base, type: 'highlighter', points: [{ x: 3, y: 2 }], autoSize: false, thickness: 6 },
     ]), source() as unknown as CanvasImageSource, colors);
     expect(r.events.filter(e => e.name === 'stroke')).toHaveLength(0);
-    expect(r.events.find(e => e.name === 'arc')?.args).toEqual([3, 2, 3, 0, Math.PI * 2]);
+    expect(r.events.find(e => e.name === 'rect')?.args).toEqual([1.5, -1, 3, 6]);
     expect(r.events.filter(e => e.name === 'fill')).toHaveLength(1);
   });
 
@@ -250,8 +262,10 @@ describe('renderComposite ordered privacy', () => {
     ];
     renderComposite(r.ctx, documentWith(annotations), source() as unknown as CanvasImageSource, colors);
     expect(r.events.filter(e => ['drawImage', 'stroke', 'fill', 'fillText', 'getImageData', 'putImageData'].includes(e.name)).map(e => e.name)).toEqual([
-      'drawImage', 'stroke', 'fill', 'stroke', 'stroke', 'fill', 'fill', 'stroke',
-      'getImageData', 'putImageData', 'stroke', 'getImageData', 'fill', 'fillText', 'fill', 'getImageData', 'putImageData', 'fillText',
+      // arrow: one outline fill + corner stroke; pencil: one outline fill; opaque counter:
+      // no backdrop read, badge fill + ring stroke + numeral; spotlight: one veil fill.
+      'drawImage', 'stroke', 'fill', 'stroke', 'stroke', 'fill', 'stroke', 'fill',
+      'getImageData', 'putImageData', 'stroke', 'fill', 'stroke', 'fillText', 'fill', 'getImageData', 'putImageData', 'fillText',
     ]);
   });
 
