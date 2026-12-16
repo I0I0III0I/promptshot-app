@@ -1,15 +1,18 @@
-import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { listen } from '@tauri-apps/api/event';
 import type { SelectionMessage } from './api';
 import { Button, IconButton, NumberField, Segmented, Kbd, Divider } from '../ds/components';
 import { captureApi, type Monitor, type ScrollAxis } from './api';
-import { move, nudge, toPhys, type Handle, type Pt, type Rect } from './geometry';
+import { contains, move, nudge, toEdge, toPhys, type Handle, type Pt, type Rect } from './geometry';
 import { RecognitionPanel, type FrozenRecognitionSnapshot } from '../editor/RecognitionPanel';
 import '../editor/editor.css';
 import './allInOneHud.css';
 import { Loupe, Crosshair } from './Loupe';
-import { pointerSelection, createSelection, captureRequest, rememberSelection, restoreSelection, selectMode, setDimension, setLocked, setRatio, type SelectionState, type RatioPreset } from './allInOne';
+import type { Box } from './loupeGeometry';
+import { SelectionBadge, GhostSelection } from './SelectionBadge';
+import { friendly } from './messages';
+import { pointerSelection, captureRequest, emptySelection, needsRect, rememberSelection, restoreSelection, selectMode, setDimension, setLocked, setRatio, type SelectionState, type RatioPreset } from './allInOne';
 
 const handles: Array<[Handle, number, number, string]> = [
   ['nw', 0, 0, 'nwse-resize'], ['n', .5, 0, 'ns-resize'], ['ne', 1, 0, 'nesw-resize'],
@@ -21,24 +24,30 @@ const handles: Array<[Handle, number, number, string]> = [
 const lastSelection = new Map<number, SelectionState>();
 const modes = [{ value: 'area', label: 'Zone', icon: 'area' }, { value: 'window', label: 'Fenêtre', icon: 'window' }, { value: 'screen', label: 'Plein écran', icon: 'screen' }, { value: 'ocr', label: 'Texte', icon: 'ocr' }, { value: 'scroll', label: 'Défilement', icon: 'scroll' }] as const;
 const ratios = [{ value: 'free', label: 'Libre' }, { value: '1:1', label: '1:1' }, { value: '4:3', label: '4:3' }, { value: '16:9', label: '16:9' }, { value: '9:16', label: '9:16' }] as const;
+/** C6 : le minuteur agit en Zone et en Plein écran ; ailleurs il est désactivé avec la raison. */
+const timerReason: Record<string, string> = {
+  window: 'En mode Fenêtre, la capture part au clic sur la fenêtre.',
+  ocr: 'Le texte est lu sur l’écran figé : pas de minuteur.',
+  scroll: 'La capture défilante démarre à votre premier coup de molette.',
+};
+/** Un clic sans glisser (moins de 4 px CSS) ne crée pas de zone d'un pixel. */
+const CLICK_SLOP = 4;
 
-/** Functional HUD from the supplied All-In-One reference; all measurements are physical. */
+/** All-In-One : écran vierge où l'on trace partout (C1), badge de mesure collé à la zone (C2). */
 export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, showMagnifier = true, showCrosshair = true }: { initialActive?: number; sessionId?: string; seconds?: number; mon: Monitor; onEnd: () => void; showMagnifier?: boolean; showCrosshair?: boolean }) {
   const linked = !!sessionId && initialActive !== undefined;
   const [active, setActive] = useState(initialActive ?? mon.index);
   const activeRef = useRef(active); activeRef.current = active;
   const [mirror, setMirror] = useState<{state: SelectionState; dimensions: {w:string;h:string}; dimensionErrors: {w:string;h:string}; busy:boolean; error:string; timerOn:boolean; scrollAxis:ScrollAxis} | null>(null);
   const owner = !linked || active === mon.index;
-  const hud = !linked || mon.primary;
+  // C10 : une seule barre, sur l'écran où l'on travaille (le dernier cliqué), jamais dupliquée.
+  const hud = owner;
   const relay = (op: string, data?: unknown) => captureApi.selectionRelay(sessionId!, mon.index, op, data, ['read','claim','snapshot'].includes(op) ? undefined : activeRef.current);
-  const remote = (op: string, data?: unknown) => { if (!linked || owner) return false; void relay(op, data).catch(e => setError(String(e))); return true; };
+  const remote = (op: string, data?: unknown) => { if (!linked || owner) return false; void relay(op, data).catch(e => setError(friendly(e, 'Action refusée : relancez la capture.'))); return true; };
   const [timerOn, setTimerOn] = useState(false);
   const [scrollAxis, setScrollAxis] = useState<ScrollAxis>('vertical');
   const previous = restoreSelection(mon, lastSelection.get(mon.index) ?? null);
-  const [localState, setState] = useState(() => previous ?? createSelection(mon, {
-    x: Math.floor((mon.w - Math.min(1280, mon.w)) / 2), y: Math.floor((mon.h - Math.min(720, mon.h)) / 2),
-    w: Math.min(1280, mon.w), h: Math.min(720, mon.h),
-  }));
+  const [localState, setState] = useState(() => emptySelection(mon));
   const state = !owner && mirror ? mirror.state : localState;
   const preset: RatioPreset = state.locked && state.ratio
     ? ratios.find(option => {
@@ -54,13 +63,17 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const live = useRef(true);
-  const drag = useRef<{ id: number; kind: 'new' | 'move' | Handle; from: Pt; rect: Rect; state: SelectionState } | null>(null);
+  const drag = useRef<{ id: number; kind: 'new' | 'move' | Handle; from: Pt; css: Pt; rect: Rect; state: SelectionState; ghost: boolean } | null>(null);
+  const [dragging, setDragging] = useState(false);
   const space = useRef<{ from: Pt; rect: Rect } | null>(null);
   const lastPointer = useRef<Pt>([0, 0]);
   const currentRect = useRef(state.rect); currentRect.current = state.rect;
   const [hover, setHover] = useState<{ p: Pt; css: Pt } | null>(null);
   const [overHud, setOverHud] = useState(false);
+  const hudRef = useRef<HTMLDivElement>(null);
+  const [hudBox, setHudBox] = useState<Box | null>(null);
   const dpr = window.devicePixelRatio;
+  const empty = !!state.empty && needsRect(state.mode);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const edit = (fn: () => SelectionState) => {
     if (submitting.current || recognition) return;
@@ -68,29 +81,39 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
       const next = fn(); if (remote('edit', next)) return; setState(next);
       setDimensions(current => ({ w: dimensionErrors.w ? current.w : String(next.rect.w), h: dimensionErrors.h ? current.h : String(next.rect.h) }));
       setError('');
-    } catch (e) { setError(String(e instanceof Error ? e.message : e)); }
+    } catch (e) { setError(friendly(e, 'Cette zone ne tient pas sur l’écran.')); }
   };
   const dimension = (axis: 'w' | 'h', text: string) => {
     if (remote('dimension', {axis,text})) return;
     if (submitting.current) return;
     setDimensions(current => ({ ...current, [axis]: text }));
+    const name = axis === 'w' ? 'Largeur' : 'Hauteur';
+    const max = axis === 'w' ? state.monitor.w : state.monitor.h;
     try {
-      if (!/^[1-9][0-9]*$/.test(text)) throw new Error('Saisissez une dimension entière en pixels physiques');
-      const next = setDimension(state, axis, Number(text));
+      if (!/^[1-9][0-9]*$/.test(text)) throw new Error(`${name} : nombre entier de pixels attendu.`);
+      const value = Number(text);
+      if (value > max) throw new Error(`${name} : ${max} px au plus sur cet écran.`);
+      const next = setDimension(state, axis, value);
       setState(next);
       setDimensions(current => ({ w: axis === 'w' || !dimensionErrors.w ? String(next.rect.w) : current.w, h: axis === 'h' || !dimensionErrors.h ? String(next.rect.h) : current.h }));
       setDimensionErrors(current => ({ ...current, [axis]: '' })); setError('');
-    } catch (e) { setDimensionErrors(current => ({ ...current, [axis]: `${axis === 'w' ? 'Largeur' : 'Hauteur'} : ${String(e instanceof Error ? e.message : e)}` })); }
+    } catch (e) {
+      const message = e instanceof Error && e.message.startsWith(name) ? e.message
+        : `${name} : incompatible avec le ratio verrouillé.`;
+      setDimensionErrors(current => ({ ...current, [axis]: message }));
+    }
   };
+  const reuse = () => { if (previous) edit(() => previous); };
   const confirm = async () => {
     if (remote('confirm')) return;
     if (submitting.current || dimensionError || recognition) return;
+    if (state.empty && needsRect(state.mode)) { if (previous) reuse(); return; }
     if(state.mode==='ocr') {
-      if(!sessionId){setError('Identité de sélection native indisponible. Relancez la capture.');return;}
+      if(!sessionId){setError('Cette sélection n’est plus active. Relancez la capture.');return;}
       const request=captureRequest(state);
       setRecognition({capabilities:captureApi.ocrCapabilities,recognize:async language=>{
         const result=await captureApi.ocr(sessionId,request.index,request.rect,language);
-        if(result.sessionId!==sessionId)throw new Error('Résultat de sélection étrangère');
+        if(result.sessionId!==sessionId)throw new Error('Cette sélection n’est plus active. Relancez la capture.');
         return result;
       }});
       return;
@@ -99,17 +122,33 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
     try {
       const request = captureRequest(state);
       if (request.mode === 'scroll') {
-        if (!sessionId) throw new Error('Identité de sélection indisponible. Relancez la capture.');
+        if (!sessionId) throw new Error('Sélection périmée');
         await captureApi.scrollStart(sessionId, request.index, request.rect, scrollAxis);
         return; // Native scroll-started consumes selection; never clear its new HUD on late reply.
       }
-      if (request.mode === 'area') {
+      if (request.mode === 'area' && timerOn) {
+        await captureApi.choose('timer', mon.index, request.rect);
+        if (live.current) lastSelection.set(mon.index, rememberSelection(state));
+      } else if (request.mode === 'area') {
         await captureApi.finish(request.index, request.rect);
         if (live.current) lastSelection.set(mon.index, rememberSelection(state));
       } else if(request.mode!=='ocr') await captureApi.choose(request.mode === 'screen' && timerOn ? 'timer' : request.mode, mon.index);
       if (live.current) onEnd();
-    } catch (e) { if (live.current) setError(String(e)); }
+    } catch (e) { if (live.current) setError(friendly(e, 'La capture n’a pas pu être prise. Réessayez.')); }
     finally { submitting.current = false; if (live.current) setBusy(false); }
+  };
+  // C7 : choisir « Fenêtre » bascule tout de suite sur le survol des fenêtres (pas de cadre de zone résiduel).
+  const pickMode = (mode: string) => {
+    if (mode === 'window' && !submitting.current && !recognition) {
+      if (remote('edit', selectMode(state, mode))) return;
+      submitting.current = true; setBusy(true); setError('');
+      void captureApi.choose('window', mon.index)
+        .then(() => { if (live.current) onEnd(); })
+        .catch(e => { if (live.current) setError(friendly(e, 'Le mode Fenêtre est indisponible. Réessayez.')); })
+        .finally(() => { submitting.current = false; if (live.current) setBusy(false); });
+      return;
+    }
+    edit(() => selectMode(state, mode));
   };
   const cancel = async () => {
     if (remote('cancel')) return;
@@ -118,17 +157,17 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
     // a newer session. Pending IPC is therefore an irreversible boundary, not a
     // promise that Escape can undo an already queued delivery.
     if (submitting.current) {
-      if (busy) setError('Demande déjà transmise : annulation native non garantie. Attendez la réponse ; aucune nouvelle session ne sera annulée.');
+      if (busy) setError('La capture est déjà partie : elle ne peut plus être annulée.');
       return;
     }
     submitting.current = true;
     try { await (sessionId?captureApi.cancelSelection(sessionId):captureApi.cancel()); if (live.current) onEnd(); }
-    catch (e) { if (live.current) setError(String(e)); }
+    catch (e) { if (live.current) setError(friendly(e, 'Annulation impossible. Réessayez.')); }
     finally { submitting.current = false; }
   };
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if(recognition || (!owner && !hud))return;
+      if(recognition || !owner)return;
       if (event.key === 'Escape') { event.preventDefault(); void cancel(); return; }
       const target = event.target as HTMLElement;
       if (target?.closest?.('button, [role="radiogroup"], [role="scrollbar"]')) return;
@@ -138,6 +177,7 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
       if (event.key === ' ' && drag.current?.kind === 'new' && !space.current) {
         event.preventDefault(); space.current = { from: lastPointer.current, rect: currentRect.current }; return;
       }
+      if (state.empty) return;
       // Alt resize while locked is handled by the physical dimensions, never breaks the ratio.
       if (event.altKey && state.locked) return;
       const next = nudge(state.rect, event.key, event.shiftKey, event.altKey, state.monitor.w, state.monitor.h);
@@ -154,11 +194,12 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('keyup', up); };
   });
   const phys = (e: { clientX: number; clientY: number }) => toPhys(e.clientX, e.clientY, dpr, mon.w, mon.h);
+  const edge = (e: { clientX: number; clientY: number }) => toEdge(e.clientX, e.clientY, dpr, mon.w, mon.h);
   const updatePointer = (e: RPointerEvent<HTMLDivElement>) => {
-    const p = phys(e);
-    setHover({ p, css: [e.clientX, e.clientY] });
+    setHover({ p: phys(e), css: [e.clientX, e.clientY] });
     const current = drag.current;
     if (!current || current.id !== e.pointerId || submitting.current || (linked && activeRef.current !== mon.index)) return;
+    const p = current.kind === 'move' ? phys(e) : edge(e);
     lastPointer.current = p;
     const s = space.current;
     const drawing = e.shiftKey && current.kind === 'new' ? { ...current.state, locked: true, ratio: [1, 1] as [number, number] } : current.state;
@@ -166,46 +207,70 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
       : current.kind === 'move' ? move(current.rect, p[0] - current.from[0], p[1] - current.from[1], mon.w, mon.h)
       : pointerSelection(drawing, current.rect, current.from, p, current.kind === 'new' ? undefined : current.kind);
     currentRect.current = rect;
-    edit(() => ({ ...current.state, rect }));
+    edit(() => ({ ...current.state, rect, empty: false }));
   };
   const down = (e: RPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || submitting.current || recognition || !['area','ocr','scroll'].includes(state.mode) || drag.current) return;
+    if (e.button !== 0 || submitting.current || recognition || !needsRect(state.mode) || drag.current) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    lastPointer.current = phys(e);
+    lastPointer.current = edge(e);
     if (!owner) {
-      const next = {...createSelection(mon, {x:phys(e)[0],y:phys(e)[1],w:1,h:1}),mode:state.mode};
+      const from = edge(e);
+      const next: SelectionState = { ...emptySelection(mon), mode: state.mode };
       activeRef.current = mon.index; setActive(mon.index); setState(next); setMirror(null);
-      drag.current = {id:e.pointerId,kind:'new',from:phys(e),rect:next.rect,state:next};
-      void relay('claim').catch(async err => { drag.current=null; setError(String(err)); const current=await relay('read'); if(live.current){activeRef.current=current.active;setActive(current.active);setMirror(current.snapshot as typeof mirror);} });
+      drag.current = { id: e.pointerId, kind: 'new', from, css: [e.clientX, e.clientY], rect: next.rect, state: next, ghost: false };
+      setDragging(true);
+      void relay('claim').catch(async err => { drag.current=null; setDragging(false); setError(friendly(err, 'Cet écran n’est plus disponible pour la sélection.')); const current=await relay('read'); if(live.current){activeRef.current=current.active;setActive(current.active);setMirror(current.snapshot as typeof mirror);} });
       return;
     }
     const target = (e.target as HTMLElement).dataset;
-    const kind = target.handle as Handle | undefined ?? (target.testid === 'aio-selection' ? 'move' : 'new');
-    drag.current = { id: e.pointerId, kind, from: phys(e), rect: state.rect, state };
-    if (kind === 'new') updatePointer(e);
+    const handle = !state.empty ? target.handle as Handle | undefined : undefined;
+    const inside = !state.empty && target.testid === 'aio-selection';
+    const kind = handle ?? (inside ? 'move' : 'new');
+    const ghost = !!state.empty && !!previous && contains(previous.rect, phys(e));
+    drag.current = { id: e.pointerId, kind, from: kind === 'move' ? phys(e) : edge(e), css: [e.clientX, e.clientY], rect: state.rect, state, ghost };
+    setDragging(true);
   };
   const up = (e: RPointerEvent<HTMLDivElement>) => {
-    if (drag.current?.id !== e.pointerId) return;
-    updatePointer(e); drag.current = null; space.current = null;
+    const current = drag.current;
+    if (current?.id !== e.pointerId) return;
+    const click = Math.hypot(e.clientX - current.css[0], e.clientY - current.css[1]) < CLICK_SLOP && !space.current;
+    if (click && current.kind === 'new') {
+      // C1 : un clic sur la dernière sélection (pointillés) la reprend ; ailleurs, rien n'est tracé.
+      drag.current = null; space.current = null; setDragging(false);
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+      if (current.ghost && previous) edit(() => previous);
+      else edit(() => current.state);
+      return;
+    }
+    updatePointer(e); drag.current = null; space.current = null; setDragging(false);
     e.currentTarget.releasePointerCapture?.(e.pointerId);
   };
   const abortPointer = (e: RPointerEvent<HTMLDivElement>) => {
     const current = drag.current;
     if (!current || current.id !== e.pointerId) return;
-    drag.current = null; space.current = null;
+    drag.current = null; space.current = null; setDragging(false);
     edit(() => current.state);
     if (e.type !== 'lostpointercapture') e.currentTarget.releasePointerCapture?.(e.pointerId);
+  };
+  // C14 : clic droit = annule le tracé en cours, efface la zone, puis quitte la capture.
+  const context = (e: RMouseEvent) => {
+    e.preventDefault();
+    if (submitting.current || recognition) return;
+    const current = drag.current;
+    if (current) { drag.current = null; space.current = null; setDragging(false); edit(() => current.state); return; }
+    if (!state.empty && needsRect(state.mode)) { edit(() => ({ ...emptySelection(mon), mode: state.mode })); return; }
+    void cancel();
   };
   const actions = useRef<(message: SelectionMessage) => void>(()=>{});
   actions.current = message => {
     if (message.active !== mon.index || activeRef.current !== mon.index) return;
     const data = message.data;
     switch(message.op) {
-      case 'edit': edit(()=>{const next=data as SelectionState; createSelection(mon,next.rect); return {...next,monitor:mon};}); break;
+      case 'edit': edit(()=>{const next=data as SelectionState; return {...next,monitor:mon};}); break;
       case 'dimension': {const d=data as {axis:'w'|'h';text:string}; dimension(d.axis,d.text);break;}
       case 'timer': setTimerOn(Boolean(data));break;
       case 'axis': if(data==='vertical'||data==='horizontal')setScrollAxis(data);break;
-      case 'previous': if(previous)edit(()=>previous);break;
+      case 'previous': reuse();break;
       case 'confirm': void confirm();break;
       case 'cancel': void cancel();break;
     }
@@ -218,14 +283,17 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
     const receive=(m:SelectionMessage)=>{
       if(disposed || m.sessionId!==sessionId || m.revision<=revision.current)return;
       revision.current=m.revision; activeRef.current=m.active;setActive(m.active);
-      setMirror(m.snapshot as typeof mirror);
-      if(m.active!==mon.index){drag.current=null;space.current=null;}
+      const snap=m.snapshot as typeof mirror;
+      setMirror(snap);
+      // C10 : la barre suit l'écran actif ; ses options (minuteur, axe) la suivent aussi.
+      if(snap){setTimerOn(snap.timerOn);setScrollAxis(snap.scrollAxis);}
+      if(m.active!==mon.index){drag.current=null;space.current=null;setDragging(false);}
     };
     const subscriptions=Promise.all([
       listen<SelectionMessage>('selection-state',({payload})=>receive(payload)),
       listen<SelectionMessage>('selection-action',({payload})=>{if(!disposed&&payload.sessionId===sessionId)actions.current(payload);}),
     ]);
-    void subscriptions.then(async()=>{if(disposed)return;const m=await relay('read');if(m)receive(m);if(!disposed)setRelayReady(true);}).catch(e=>{if(!disposed)setError(String(e));});
+    void subscriptions.then(async()=>{if(disposed)return;const m=await relay('read');if(m)receive(m);if(!disposed)setRelayReady(true);}).catch(e=>{if(!disposed)setError(friendly(e, 'La sélection entre écrans est indisponible. Relancez la capture.'));});
     return()=>{disposed=true;void subscriptions.then(list=>list.forEach(un=>un()));};
   },[linked,sessionId,mon.index]);
   useEffect(()=>{
@@ -233,48 +301,83 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
     void relay('snapshot',{state:localState,dimensions,dimensionErrors,busy,error,timerOn,scrollAxis,recognition:!!recognition}).catch(()=>{});
   },[linked,relayReady,owner,localState,dimensions,dimensionErrors,busy,error,timerOn,scrollAxis,recognition]);
 
+  const r = state.rect;
+  // HUD en bas, sauf si la zone occupe le bas de l'écran et laisse le haut libre (on ne masque jamais la zone).
+  const vh = window.innerHeight;
+  const hudTop = !empty && needsRect(state.mode) && (r.y + r.h) / dpr > vh - 150 && r.y / dpr > 150;
+  useLayoutEffect(() => {
+    const el = hudRef.current;
+    if (!el) { setHudBox(null); return; }
+    // Mise en page seule (offset*), jamais getBoundingClientRect : l'animation d'entrée ne doit pas boucler.
+    // `| 0` : entiers garantis (jamais NaN), sinon la comparaison ci-dessous ne se stabiliserait pas.
+    const w = el.offsetWidth | 0, h = el.offsetHeight | 0, top = el.offsetTop | 0;
+    const left = (el.offsetLeft | 0) - (w >> 1); // `translate: -50% 0`
+    const next = { left: left - 8, top: top - 8, right: left + w + 8, bottom: top + h + 8 };
+    setHudBox(current => current && current.left === next.left && current.top === next.top && current.right === next.right && current.bottom === next.bottom ? current : next);
+    // Mesuré seulement quand le contenu de la barre change (jamais à chaque rendu : pas de boucle possible).
+  }, [hudTop, empty, state.mode, busy, error, dimensionError, timerOn, !!recognition, owner, window.innerWidth]);
+
   const displayBusy=!owner&&mirror?mirror.busy:busy;
-  const displayTimer=!owner&&mirror?mirror.timerOn:timerOn;
   const displayError=error || (!owner&&mirror?mirror.error:'');
   const displayDimensionError=!owner&&mirror?Object.values(mirror.dimensionErrors).filter(Boolean).join(' · '):dimensionError;
-  const r = state.rect;
-  return <div onPointerDown={down} onPointerMove={updatePointer} onPointerUp={up}
+  const timerUsable = state.mode === 'area' || state.mode === 'screen';
+  const showGhost = owner && empty && !!previous && !recognition;
+  return <div data-testid="aio-surface" onPointerDown={down} onPointerMove={updatePointer} onPointerUp={up} onContextMenu={context}
     onPointerCancel={abortPointer} onLostPointerCapture={abortPointer} onPointerLeave={() => setHover(null)}
-    style={{ position: 'fixed', inset: 0, userSelect: 'none', touchAction: 'none', cursor: 'crosshair', overflow: 'hidden' }}>
-    {owner && <div data-testid="aio-selection" style={{
-      position: 'absolute', left: r.x / dpr, top: r.y / dpr, width: r.w / dpr, height: r.h / dpr,
-      boxShadow: '0 0 0 100vmax var(--scrim)', outline: '1.5px solid var(--sel)', outlineOffset: -1.5, cursor: 'move',
-    }} />}
-    {owner && !recognition && ['area','ocr','scroll'].includes(state.mode) && handles.map(([h, fx, fy, cursor]) => <span key={h} className="ann-handle" data-handle={h}
-      style={{ left: (r.x + fx * (r.w - 1)) / dpr, top: (r.y + fy * (r.h - 1)) / dpr, cursor }} />)}
-    {!recognition && ['area','ocr','scroll'].includes(state.mode) && hover && !overHud && <>
-      {showCrosshair && <Crosshair p={hover.p} dpr={dpr} />}
-      {showMagnifier && <Loupe index={mon.index} p={hover.p} cursorCss={hover.css} />}
+    style={{ position: 'fixed', inset: 0, userSelect: 'none', touchAction: 'none', cursor: needsRect(state.mode) ? 'crosshair' : 'default', overflow: 'hidden' }}>
+    {/* Écran inactif, ou rien de tracé : voile uniforme (l'écran figé reste lisible). */}
+    {(!owner || empty) && <div data-testid="aio-scrim" style={{ position: 'absolute', inset: 0, background: 'var(--scrim)', pointerEvents: 'none' }} />}
+    {owner && state.mode === 'screen' && <div data-testid="aio-screen" style={{ position: 'absolute', inset: 0, outline: '2px solid var(--sel)', outlineOffset: -2, pointerEvents: 'none' }} />}
+    {showGhost && <GhostSelection rect={previous!.rect} dpr={dpr} />}
+    {owner && !empty && needsRect(state.mode) && <>
+      <div data-testid="aio-selection" style={{
+        position: 'absolute', left: r.x / dpr, top: r.y / dpr, width: r.w / dpr, height: r.h / dpr,
+        boxShadow: '0 0 0 100vmax var(--scrim)', outline: '1.5px solid var(--sel)', outlineOffset: -1.5, cursor: 'move',
+      }} />
+      {!recognition && !dragging && handles.map(([h, fx, fy, cursor]) => <span key={h} className="ann-handle aio-handle" data-handle={h}
+        style={{ left: (r.x + fx * r.w) / dpr, top: (r.y + fy * r.h) / dpr, cursor }} />)}
+      {!recognition && <SelectionBadge rect={r} dpr={dpr} locked={state.locked} ratio={preset === 'free' ? null : preset} avoid={hudBox} />}
     </>}
-    {recognition ? <RecognitionPanel snapshot={recognition} onClose={()=>setRecognition(undefined)}/> : hud && <div className="ps-glass aio-hud" onPointerDown={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()}
+    {!recognition && needsRect(state.mode) && owner && hover && !overHud && <>
+      {showCrosshair && <Crosshair p={hover.p} dpr={dpr} />}
+      {showMagnifier && <Loupe index={mon.index} p={hover.p} cursorCss={hover.css} avoid={hudBox} />}
+    </>}
+    {recognition ? <RecognitionPanel snapshot={recognition} onClose={()=>setRecognition(undefined)}/> : hud && <div ref={hudRef} className={`ps-float aio-hud ps-anim-float-in${hudTop ? ' is-top' : ''}`} onPointerDown={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onContextMenu={e => e.stopPropagation()}
       onPointerEnter={() => setOverHud(true)} onPointerLeave={() => setOverHud(false)}>
       <div className="aio-hud__row" role="group" aria-label="Modes et actions de capture">
-        <Segmented options={modes} value={state.mode} onChange={mode => edit(() => selectMode(state, mode))} ariaLabel="Mode de capture" />
+        <Segmented options={modes} value={state.mode} onChange={pickMode} ariaLabel="Mode de capture" />
         <Divider />
-        <Button variant="ghost" size="sm" icon="timer" aria-pressed={displayTimer} disabled={displayBusy} onClick={() => {if(!remote('timer',!displayTimer))setTimerOn(on=>!on);}}>Minuteur : {displayTimer ? `${seconds}s` : 'off'}</Button>
-        <Button variant="ghost" size="sm" disabled={owner && !previous || displayBusy} onClick={() => {if(!remote('previous')&&previous)edit(()=>previous);}}>Dernière sélection</Button>
+        <span className="aio-tip-host" title={timerUsable ? (timerOn ? `Capture ${seconds} s après validation — cliquez pour désactiver` : `Attendre ${seconds} s avant de capturer`) : timerReason[state.mode]}>
+          <Button variant="ghost" size="sm" icon="timer" aria-pressed={timerOn && timerUsable} disabled={displayBusy || !timerUsable} onClick={() => {if(!remote('timer',!timerOn))setTimerOn(on=>!on);}}>
+            {timerOn && timerUsable ? `Minuteur ${seconds} s` : 'Minuteur'}
+          </Button>
+        </span>
+        <span className="aio-tip-host" title={previous ? 'Reprendre la dernière zone capturée sur cet écran (Entrée)' : 'Aucune zone capturée sur cet écran pour l’instant'}>
+          <Button variant="ghost" size="sm" icon="restore" disabled={!previous || displayBusy || !needsRect(state.mode)} onClick={() => {if(!remote('previous'))reuse();}}>Dernière sélection</Button>
+        </span>
         <Button variant="ghost" size="sm" disabled={displayBusy} onClick={() => void cancel()}>Annuler<Kbd keys="Échap" /></Button>
-        <Button variant="primary" size="sm" disabled={displayBusy || !!displayDimensionError || linked&&!owner&&!mirror} onClick={() => void confirm()}>{state.mode==='ocr'?'Reconnaître le texte':'Capturer'}<Kbd keys="↵" /></Button>
+        <Button variant="primary" size="sm" disabled={displayBusy || !!displayDimensionError || empty || linked&&!owner&&!mirror} onClick={() => void confirm()}>{state.mode==='ocr'?'Reconnaître le texte':'Capturer'}<Kbd keys="↵" /></Button>
       </div>
-      <div className="aio-hud__row aio-hud__dimensions" role="group" aria-label="Dimensions et ratio">
-        <div className="aio-dimension" onInputCapture={e => dimension('w', (e.target as HTMLInputElement).value)} onBlurCapture={() => dimension('w', String(state.rect.w))}>
-          <NumberField label="Largeur" hideLabel min={1} max={state.monitor.w} value={state.rect.w} disabled={!['area','ocr','scroll'].includes(state.mode) || displayBusy} unit="px" onChange={v => flushSync(() => dimension('w', String(v)))} />
+      {needsRect(state.mode) && (empty
+        ? <div className="aio-hud__row aio-hud__hint" role="group" aria-label="Dimensions et ratio">
+          <Segmented options={ratios} value="free" ariaLabel="Ratio" onChange={ratio => edit(() => setRatio(state, ratio))} />
+          <span className="t-sm t-2 aio-hint">Tracez une zone<span className="aio-hint__sep" /><Kbd keys="Maj" />carré<span className="aio-hint__sep" /><Kbd keys="Espace" />déplacer{previous && <><span className="aio-hint__sep" /><Kbd keys="↵" />dernière zone</>}</span>
         </div>
-        <span className="t-3">×</span>
-        <div className="aio-dimension" onInputCapture={e => dimension('h', (e.target as HTMLInputElement).value)} onBlurCapture={() => dimension('h', String(state.rect.h))}>
-          <NumberField label="Hauteur" hideLabel min={1} max={state.monitor.h} value={state.rect.h} disabled={!['area','ocr','scroll'].includes(state.mode) || displayBusy} unit="px" onChange={v => flushSync(() => dimension('h', String(v)))} />
-        </div>
-        <IconButton icon="lock" size="sm" label="Ratio verrouillé" active={state.locked} disabled={busy} onClick={() => edit(() => setLocked(state, !state.locked))} />
-        <Segmented options={ratios} value={preset} ariaLabel="Ratio" onChange={ratio => edit(() => setRatio(state, ratio))} />
-      </div>
+        : <div className="aio-hud__row aio-hud__dimensions" role="group" aria-label="Dimensions et ratio">
+          <div className="aio-dimension" onInputCapture={e => dimension('w', (e.target as HTMLInputElement).value)} onBlurCapture={() => dimension('w', String(state.rect.w))}>
+            <NumberField label="Largeur" hideLabel min={1} max={state.monitor.w} value={state.rect.w} disabled={displayBusy} unit="px" onChange={v => flushSync(() => dimension('w', String(v)))} />
+          </div>
+          <span className="t-3">×</span>
+          <div className="aio-dimension" onInputCapture={e => dimension('h', (e.target as HTMLInputElement).value)} onBlurCapture={() => dimension('h', String(state.rect.h))}>
+            <NumberField label="Hauteur" hideLabel min={1} max={state.monitor.h} value={state.rect.h} disabled={displayBusy} unit="px" onChange={v => flushSync(() => dimension('h', String(v)))} />
+          </div>
+          <IconButton icon="lock" size="sm" label={state.locked ? 'Déverrouiller le ratio' : 'Verrouiller le ratio'} active={state.locked} disabled={busy} onClick={() => edit(() => setLocked(state, !state.locked))} />
+          <Segmented options={ratios} value={preset} ariaLabel="Ratio" onChange={ratio => edit(() => setRatio(state, ratio))} />
+        </div>)}
+      {state.mode === 'screen' && <div className="aio-hud__row aio-hud__hint"><span className="t-sm t-2 aio-hint">Plein écran · {mon.w} × {mon.h} px{mon.primary ? ' · écran principal' : ''}</span></div>}
       {state.mode === 'scroll' && <Segmented options={[{value:'vertical',label:'Vertical'},{value:'horizontal',label:'Horizontal'}]} value={!owner&&mirror?mirror.scrollAxis:scrollAxis} ariaLabel="Axe de défilement" onChange={axis => { if (!submitting.current&&!remote('axis',axis)) setScrollAxis(axis); }} />}
 
-      {displayBusy && <span className="ps-help" role="status">Demande transmise au natif : Échap ne peut plus garantir l’annulation après cet envoi.</span>}
+      {displayBusy && <span className="ps-help" role="status">Capture en cours…</span>}
       {(displayDimensionError || displayError) && <span className="ps-help is-error" role="alert">{displayDimensionError || displayError}</span>}
     </div>}
   </div>;

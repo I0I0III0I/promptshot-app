@@ -58,7 +58,7 @@ it('retains the consumed initiating error HUD only and closes it explicitly', as
   await pick();
   await act(async () => emit('window-transparent-error', { requestId: 101, error: 'SYNTH Timeout' }));
   expect(hosts[1].textContent).toBe('');
-  expect(hosts[0].querySelector('[role="alert"]')?.textContent).toContain('Timeout');
+  expect(hosts[0].querySelector('[role="alert"]')?.textContent).toContain('transparence');
   expect(button(0, 'Opaque').closest('fieldset')?.disabled).toBe(true);
   await act(async () => button(0, 'Fermer').click());
   expect(native.hide).not.toHaveBeenCalled(); // dismissal must be scoped natively, not a late renderer hide
@@ -81,7 +81,7 @@ it('keeps the correlated terminal error when a late dispatch rejection arrives',
   await pick();
   await act(async () => emit('window-transparent-error', { requestId: 101, error: 'SYNTH authoritative terminal' }));
   await act(async () => reject(new Error('SYNTH obsolete dispatch reply')));
-  expect(hosts[0].querySelector('[role="alert"]')?.textContent).toContain('authoritative terminal');
+  expect(hosts[0].querySelector('[role="alert"]')?.textContent).toContain('transparence');
   expect(hosts[1].textContent).toBe('');
 });
 

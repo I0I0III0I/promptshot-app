@@ -115,6 +115,8 @@ struct Session {
     timer_seconds: u32,
     timer_pending: bool,
     timer_monitor: Option<Monitor>,
+    /// C6 : zone ABSOLUE capturée en direct à la fin du minuteur (sinon tout l'écran du minuteur).
+    timer_rect: Option<Rect>,
     /// Nombre d'overlays dont on attend le premier rendu.
     expect_paint: usize,
     /// Fenêtres capturables (mode fenêtre), dans l'ordre d'empilement, au moment du gel.
@@ -269,7 +271,7 @@ fn begin(app: &AppHandle, mode: Mode, t0: Instant, all_in_one: bool) {
         Mode::Timer => {
             // Compte à rebours sur l'écran du curseur ; l'écran n'est PAS figé (on capture ce qui se passe à la fin).
             *st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Session {
-                frames: vec![], t0, timings, painted: vec![], active, mode, all_in_one: false, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: Some(mons[active].clone()), expect_paint: 1, windows: vec![], window_targets: vec![],
+                frames: vec![], t0, timings, painted: vec![], active, mode, all_in_one: false, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: Some(mons[active].clone()), timer_rect: None, expect_paint: 1, windows: vec![], window_targets: vec![],
             });
             if let Err(e) = prepare_overlays(app, &mons) { eprintln!("overlays : {e}"); }
             show_overlay(app, &mons[active]);
@@ -293,7 +295,7 @@ fn begin(app: &AppHandle, mode: Mode, t0: Instant, all_in_one: bool) {
             timings.insert("ecran_fige_ms".into(), ms(t0));
             let n = frames.len();
             *st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Session {
-                frames, t0, timings, painted: vec![], active, mode, all_in_one, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: None, expect_paint: n, windows: windows.clone(), window_targets,
+                frames, t0, timings, painted: vec![], active, mode, all_in_one, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: None, timer_rect: None, expect_paint: n, windows: windows.clone(), window_targets,
             });
             // 3. Interface de sélection au-dessus.
             if let Err(e) = prepare_overlays(app, &mons) { eprintln!("overlays : {e}"); }
@@ -597,6 +599,16 @@ pub async fn all_in_one_ocr(window: tauri::WebviewWindow, session_id: String, in
     Ok(result)
 }
 
+/// C6 : une zone n'accompagne que le minuteur, et doit tenir entièrement sur l'écran choisi.
+fn timer_zone(mode: Mode, m: &Monitor, rect: Option<Rect>) -> Result<Option<Rect>, String> {
+    let Some(r) = rect else { return Ok(None) };
+    if mode != Mode::Timer { return Err("zone réservée au minuteur".into()); }
+    let inside = r.w > 0 && r.h > 0 && r.x >= m.x && r.y >= m.y
+        && r.x.checked_add(r.w).is_some_and(|x| x <= m.x + m.w) && r.y.checked_add(r.h).is_some_and(|y| y <= m.y + m.h);
+    if !inside { return Err(format!("zone hors écran : {r:?}")); }
+    Ok(Some(r))
+}
+
 fn all_in_one_choice(mode: &str, all_in_one: bool, has_frame: bool) -> Result<Mode, String> {
     if !all_in_one || !has_frame { return Err("aucun All-In-One actif pour cet écran".into()); }
     match Mode::parse(mode) {
@@ -607,13 +619,14 @@ fn all_in_one_choice(mode: &str, all_in_one: bool, has_frame: bool) -> Result<Mo
 
 /// Choose from the existing frozen session. Screen/window never recapture the HUD.
 #[tauri::command]
-pub fn all_in_one_choose(app: AppHandle, mode: String, index: usize, st: State<'_, CaptureState>) -> Result<(), String> {
+pub fn all_in_one_choose(app: AppHandle, mode: String, index: usize, rect: Option<Rect>, st: State<'_, CaptureState>) -> Result<(), String> {
     let mut settings = crate::settings::snapshot(&app);
     let mut guard = st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let session = guard.as_mut().ok_or("aucune capture en cours")?;
     settings.timer_seconds = session.timer_seconds;
     let mode = all_in_one_choice(&mode, session.all_in_one, session.frames.get(index).is_some())?;
     let monitor = session.frames[index].mon.clone();
+    let timer_rect = timer_zone(mode, &monitor, rect)?;
     match mode {
         Mode::Screen => {
             let pixels = session.frames[index].read(0, 0, monitor.w, monitor.h);
@@ -643,11 +656,13 @@ pub fn all_in_one_choose(app: AppHandle, mode: String, index: usize, st: State<'
             end_session(&app);
             *st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Session {
                 frames: vec![], t0, timings, painted: vec![], active: index, mode: Mode::Timer,
-                all_in_one: false, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: Some(monitor.clone()), expect_paint: 1, windows: vec![], window_targets: vec![],
+                all_in_one: false, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: Some(monitor.clone()), timer_rect, expect_paint: 1, windows: vec![], window_targets: vec![],
             });
             show_overlay(&app, &monitor);
-            emit_start(&app, start_payload(Mode::Timer, index, json!([]), &settings));
-            flow(&app, json!({ "type": "START", "mode": "screen", "withTimer": true }));
+            let mut payload = start_payload(Mode::Timer, index, json!([]), &settings);
+            if let Some(r) = timer_rect { payload["rect"] = json!(r); }
+            emit_start(&app, payload);
+            flow(&app, json!({ "type": "START", "mode": if timer_rect.is_some() { "area" } else { "screen" }, "withTimer": true }));
         }
         Mode::Area | Mode::Scroll => unreachable!(),
     }
@@ -817,11 +832,16 @@ fn timer_complete(app: &AppHandle, generation: u64) {
     let m = target.unwrap();
     // Lock spans acquisition and consumption; stale callbacks never call end_session.
     let f = Frame::grab(&m);
-    let px = f.read(0, 0, m.w, m.h);
+    let zone = s.timer_rect;
+    let (mode, rect, px) = match zone {
+        // C6 : zone tracée puis minuteur → seuls ces pixels, lus en direct à la fin du compte.
+        Some(r) => (Mode::Area, r, f.read(r.x - m.x, r.y - m.y, r.w, r.h)),
+        None => (Mode::Timer, Rect { x: m.x, y: m.y, w: m.w, h: m.h }, f.read(0, 0, m.w, m.h)),
+    };
     let session = guard.take().unwrap();
     hide_window_overlays(&session_overlays(app, &session), None);
     drop(guard);
-    deliver(app, Mode::Timer, Rect { x: m.x, y: m.y, w: m.w, h: m.h }, px, session.timings);
+    deliver(app, mode, rect, px, session.timings);
 }
 
 /// Claim once before the compositor wait; old renderer IDs cannot claim a new Timer.
@@ -915,6 +935,20 @@ mod all_in_one_tests {
         }
         for mode in ["area", "scroll", "pinned", "ocr", "unknown"] {
             assert!(all_in_one_choice(mode, true, true).is_err());
+        }
+    }
+    #[test]
+    fn timer_zone_is_timer_only_and_bounded_to_the_chosen_monitor_with_negative_origins() {
+        use super::*;
+        let m = Monitor { index: 1, name: "SYNTH".into(), primary: false, x: -2560, y: -1440, w: 2560, h: 1440, scale: 1.5 };
+        assert_eq!(timer_zone(Mode::Timer, &m, None).unwrap(), None);
+        let r = Rect { x: -2400, y: -1300, w: 640, h: 360 };
+        assert_eq!(timer_zone(Mode::Timer, &m, Some(r)).unwrap(), Some(r));
+        assert_eq!(timer_zone(Mode::Timer, &m, Some(Rect { x: -2560, y: -1440, w: 2560, h: 1440 })).unwrap().map(|r| r.w), Some(2560));
+        assert!(timer_zone(Mode::Window, &m, Some(r)).is_err());
+        assert!(timer_zone(Mode::Screen, &m, Some(r)).is_err());
+        for bad in [Rect { x: -2561, y: -1300, w: 10, h: 10 }, Rect { x: -10, y: -10, w: 11, h: 5 }, Rect { x: -100, y: -100, w: 0, h: 5 }, Rect { x: 0, y: 0, w: 5, h: 5 }, Rect { x: i32::MAX, y: 0, w: 5, h: 5 }] {
+            assert!(timer_zone(Mode::Timer, &m, Some(bad)).is_err(), "{bad:?}");
         }
     }
 }

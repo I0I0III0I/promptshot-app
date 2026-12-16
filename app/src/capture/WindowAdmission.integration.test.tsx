@@ -33,7 +33,7 @@ beforeEach(async()=>{
 });
 afterEach(async()=>{await act(async()=>roots.forEach(r=>r.unmount()));hosts.forEach(h=>h.remove());vi.unstubAllGlobals();});
 it('refusal before acceptance preserves both real selections and admits a fresh retry',async()=>{
- await pick();usable();expect(hosts[0].textContent).toContain('InvalidTarget');
+ await pick();usable();expect(hosts[0].textContent).toContain('n’a pas pu être capturée');
  finish=async()=>{emit('window-transparent-started',{sessionId:'11',requestId:102,initiator:'overlay-0'});};
  await pick();expect(native.invoke).toHaveBeenCalledWith('finish_window_transparent',{requestId:102,sessionId:'11',presentationShadow:true});
  expect(hosts[1].textContent).toBe('');expect(hosts[0].querySelector('fieldset')?.disabled).toBe(true);
@@ -57,14 +57,14 @@ it.each(['capture-done','window-transparent-cancelled'])('duplicate terminal %s 
 it('keeps selection UI mounted if scoped native close refuses',async()=>{
  await pick();const original=native.invoke.getMockImplementation()!;
  native.invoke.mockImplementation(async(cmd,args)=>{if(cmd==='cancel_capture')throw new Error('SYNTH busy foreign job');return original(cmd,args);});
- await act(async()=>button(0,'Fermer').click());expect(hosts[0].textContent).toContain('SYNTH busy foreign job');usable();
+ await act(async()=>button(0,'Fermer').click());expect(hosts[0].textContent).toContain('Une autre capture est en cours');usable();
 });
 it('keeps consumed HUD mounted if native dismissal is still pending',async()=>{
  finish=async()=>{emit('window-transparent-started',{sessionId:'11',requestId:101,initiator:'overlay-0'});};await pick();
  await act(async()=>emit('window-transparent-error',{requestId:101,error:'SYNTH terminal'}));
  const original=native.invoke.getMockImplementation()!;
  native.invoke.mockImplementation(async(cmd,args)=>{if(cmd==='cancel_window_transparent'&&args.dismiss)throw new Error('SYNTH retirement pending');return original(cmd,args);});
- await act(async()=>button(0,'Fermer').click());expect(hosts[0].textContent).toContain('retirement pending');expect(hosts[1].textContent).toBe('');
+ await act(async()=>button(0,'Fermer').click());expect(hosts[0].textContent).toContain('Fermeture impossible');expect(hosts[1].textContent).toBe('');
 });
 it('old scoped close reply cannot unmount replacement generation',async()=>{
  await pick();let done!:()=>void;const original=native.invoke.getMockImplementation()!;

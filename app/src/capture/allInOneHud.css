@@ -1,11 +1,13 @@
-/* Reference composition (prototype AIO: 8px padding/gap, 14px radius).
-   No scroller: commands wrap together instead of being clipped behind a liquid rail. */
-.aio-hud.ps-glass {
-  position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%);
-  border-radius: 14px; padding: 8px; display: flex; flex-direction: column;
+/* Reference composition (prototype AIO: 8px padding/gap). C8 : matière commune `.ps-float`.
+   No scroller: commands wrap together instead of being clipped behind a liquid rail.
+   Centrage par la propriété `translate` : l'animation d'entrée garde `transform` pour elle. */
+.aio-hud.ps-float {
+  position: absolute; left: 50%; bottom: 40px; translate: -50% 0;
+  padding: 8px; display: flex; flex-direction: column;
   align-items: flex-start; gap: 8px; width: max-content; max-width: calc(100% - 32px);
-  background: var(--s1);
+  cursor: default; z-index: 5;
 }
+.aio-hud.is-top { bottom: auto; top: 40px; }
 .aio-hud__row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
 .aio-hud__row > * { flex-shrink: 0; }
 .aio-hud__dimensions { padding: 0 2px; }
@@ -14,3 +16,27 @@
 .aio-hud > [aria-label="Axe de défilement"] { align-self: flex-start; }
 /* Composition widths retained from the supplied HUD, not a NumberField skin. */
 .aio-dimension { width: 104px; flex: none; }
+.aio-tip-host { display: inline-flex; }
+.aio-hint { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding: 0 4px; }
+.aio-hint__sep { width: 1px; height: 12px; margin: 0 4px; background: var(--line-2); }
+
+/* Poignées : cercles blancs liserés et ombrés (cohérents sur fond clair comme sombre). */
+.aio-handle.ann-handle { width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; border: 1.5px solid var(--sel);
+  background: var(--ps-white); box-shadow: 0 1px 3px rgba(0,0,0,.45); }
+
+/* C2 : badge de mesure collé à la sélection. */
+.aio-badge { position: absolute; display: flex; gap: 6px; align-items: center; pointer-events: none; white-space: nowrap; z-index: 4; }
+.aio-badge__main { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: var(--ps-r-sm);
+  background: var(--sel); color: var(--sel-tx); font-size: 12px; font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.aio-badge__phys { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: var(--ps-r-sm);
+  background: var(--float-bg); color: var(--tx-2); border: 1px solid var(--float-line); font-size: 11px; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+
+/* C1 : dernière sélection proposée en pointillés. */
+.aio-ghost { position: absolute; pointer-events: none; border: 1px dashed color-mix(in srgb, var(--ps-white) 70%, transparent);
+  outline: 1px dashed color-mix(in srgb, var(--ps-black) 45%, transparent); outline-offset: 1px; border-radius: 2px; }
+.aio-ghost__label { position: absolute; display: inline-flex; align-items: center; gap: 8px; height: 24px; padding: 0 4px 0 8px; pointer-events: none;
+  border-radius: var(--ps-r-sm); background: var(--float-bg); border: 1px solid var(--float-line); color: var(--tx-2); font-size: 11px; white-space: nowrap; }
+.aio-ghost__keys { display: inline-flex; align-items: center; gap: 4px; color: var(--tx-3); }
+
+/* C11 : loupe détourée sur fond clair comme sombre. */
+.ps-loupe__lens { box-shadow: 0 0 0 1px rgba(255,255,255,.22), 0 0 0 2px rgba(0,0,0,.45), var(--float-sh); }

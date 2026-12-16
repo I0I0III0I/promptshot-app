@@ -18,4 +18,10 @@ describe('loupe', () => {
     const [x, y] = loupePos(5, 5, 100, 100);
     expect(x).toBeGreaterThanOrEqual(0); expect(y).toBeGreaterThanOrEqual(0);
   });
+  it('C11 : ne couvre jamais le HUD quand un autre coin est libre', () => {
+    const hud = { left: 400, top: 780, right: 1040, bottom: 880 };
+    const [x, y] = loupePos(700, 700, 1440, 900, hud);
+    expect(x < hud.right && x + LOUPE_SIZE > hud.left && y < hud.bottom && y + LOUPE_H > hud.top).toBe(false);
+    expect(loupePos(964, 100, 1440, 900, hud)).toEqual([990, 126]);
+  });
 });

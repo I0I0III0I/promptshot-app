@@ -49,10 +49,10 @@ describe('All-In-One physical model', () => {
       expect(captureRequest(state).index).toBe(monitor.index);
     }
   });
-  it.each([1, 1.25, 1.5, 2])('draws and resizes inclusive physical pixels at DPR %s, including reversed corners and bounds', dpr => {
+  it.each([1, 1.25, 1.5, 2])('draws and resizes half-open physical pixels (C14: 640 px drag = 640 px) at DPR %s, including reversed corners and bounds', dpr => {
     const state = createSelection(mon, { x: 100, y: 80, w: 640, h: 360 });
     const a = toPhys(150 / dpr, 90 / dpr, dpr, mon.w, mon.h);
-    const p = toPhys(789 / dpr, 449 / dpr, dpr, mon.w, mon.h);
+    const p = toPhys(790 / dpr, 450 / dpr, dpr, mon.w, mon.h);
     expect(pointerSelection(state, state.rect, a, p)).toEqual({ x: 150, y: 90, w: 640, h: 360 });
     expect(pointerSelection(state, state.rect, p, a)).toEqual({ x: 150, y: 90, w: 640, h: 360 });
     for (const handle of ['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se'] as Handle[]) {
@@ -82,5 +82,25 @@ describe('All-In-One physical model', () => {
       { x: 0.5, y: 0, w: 1, h: 1 }, { x: 2500, y: 0, w: 100, h: 10 },
       { x: 0, y: 0, w: NaN, h: 1 }, { x: 0, y: 0, w: 1, h: Infinity },
     ]) expect(() => createSelection(mon, rect)).toThrow();
+  });
+});
+
+describe('C1 : écran de zone vierge', () => {
+  it('starts empty: nothing is captured until a zone is drawn, while screen/window modes stay available', async () => {
+    const { emptySelection, selectMode } = await import('./allInOne');
+    const empty = emptySelection(mon);
+    expect(empty.empty).toBe(true);
+    expect(() => captureRequest(empty)).toThrow(/Tracez/);
+    expect(() => captureRequest(selectMode(empty, 'ocr'))).toThrow(/Tracez/);
+    expect(captureRequest(selectMode(empty, 'screen'))).toMatchObject({ mode: 'screen', index: 1 });
+    expect(setDimension(empty, 'w', 500).empty).toBe(false);
+  });
+  it('restoring the remembered zone ends the empty state', async () => {
+    const { emptySelection, restoreSelection, rememberSelection } = await import('./allInOne');
+    const previous = rememberSelection(createSelection(mon, { x: 10, y: 20, w: 300, h: 200 }));
+    const restored = restoreSelection(mon, previous)!;
+    expect(restored.empty).toBeFalsy();
+    expect(restored.rect).toEqual({ x: 10, y: 20, w: 300, h: 200 });
+    expect(emptySelection(mon).rect.w).toBeGreaterThan(0);
   });
 });

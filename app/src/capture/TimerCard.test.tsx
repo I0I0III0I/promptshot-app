@@ -21,7 +21,7 @@ beforeEach(async () => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 async function open(id='71', seconds=3) { await act(async () => start({payload:{mode:'timer',active:1,seconds,sessionId:id}})); }
 async function key(key: string) { await act(async () => window.dispatchEvent(new KeyboardEvent('keydown',{key}))); }
-function button(text: string) { return [...host.querySelectorAll('button')].find(b=>b.textContent===text)!; }
+function button(text: string) { return [...host.querySelectorAll('button')].find(b=>b.textContent?.startsWith(text))!; }
 it('fires once at the monotonic deadline with exact generation, not before', async () => {
   await open('71',7);
   await act(async () => vi.advanceTimersByTime(6900));
@@ -52,7 +52,9 @@ it('keeps pending UI, prevents double fire, and permits scoped Escape during adm
 it.each(['timer_fire','cancel_capture'])('shows %s rejection and supports explicit retry without disappearing', async cmd => {
   await open(); native.invoke.mockRejectedValueOnce(new Error('SYNTH denied'));
   if(cmd==='timer_fire') await key('Enter'); else await key('Escape');
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('SYNTH denied');
+  // X1 : phrase actionnable, jamais le message brut.
+  expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/n’a pas pu partir|Annulation impossible/);
+  expect(host.textContent).not.toContain('SYNTH denied');
   expect(host.querySelector('[role="dialog"]')).not.toBeNull();
   await key('Enter');
   expect(native.invoke).toHaveBeenCalledWith('timer_fire',{sessionId:'71'});
@@ -70,5 +72,16 @@ it('legacy event without identity fails closed rather than issuing global cancel
   await act(async () => start({payload:{mode:'timer',active:1,seconds:3}}));
   await key('Escape'); await key('Enter');
   expect(native.invoke.mock.calls.some(([c])=>c==='timer_fire'||c==='cancel_capture')).toBe(false);
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Identité');
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('n’est plus actif');
+});
+it('C12/C6 shows a single count with a progress ring, and the timed zone instead of a full scrim', async () => {
+  await act(async () => start({payload:{mode:'timer',active:1,seconds:5,sessionId:'73',rect:{x:-90,y:10,w:40,h:30}}}));
+  expect(host.querySelectorAll('[data-testid="timer-count"]')).toHaveLength(1);
+  expect(host.querySelector('.ps-timer__ring')).not.toBeNull();
+  expect(host.querySelector<HTMLElement>('[data-testid="timer-zone"]')?.style.left).toBe('10px');
+  expect(host.textContent).toContain('Zone · 40 × 30 px');
+  await act(async () => vi.advanceTimersByTime(2500));
+  expect(Number(host.querySelector<SVGCircleElement>('.ps-timer__ring')?.style.strokeDashoffset)).toBeGreaterThan(0);
+  await act(async () => vi.advanceTimersByTime(2600));
+  expect(native.invoke).toHaveBeenCalledWith('timer_fire',{sessionId:'73'});
 });
