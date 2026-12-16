@@ -1,0 +1,16 @@
+[package]
+name = "v2-history-handoff-harness"
+version = "0.0.0"
+edition = "2021"
+publish = false
+[workspace]
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+png = "0.17"
+base64 = "0.23"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+sha2 = "0.10"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_System_JobObjects"] }
+[lib]
+path = "lib.rs"

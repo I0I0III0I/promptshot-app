@@ -6,3 +6,5 @@ export { Input, Segmented, Toggle, Checkbox, Radio, Slider, SettingRow, type Seg
 export { Kbd, Badge, Chip, Swatch, Skeleton, Tip, Menu, type MenuEntry, type MenuItemDef, type BadgeTone } from './Display';
 export { Glass, FloatingBar, Divider, TitleBar, PanelSection, EmptyState } from './Surfaces';
 export { ToastProvider, useToast, type ToastOptions, type ToastTone } from './Toast';
+export { GooeyScroll, type GooeyScrollProps } from './GooeyScroll';
+export { NumberField, type NumberFieldProps } from './NumberField';

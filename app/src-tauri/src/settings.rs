@@ -273,7 +273,7 @@ fn activate_shortcut(app: &AppHandle, value: &str) -> Result<(), String> {
             app.global_shortcut().on_shortcut(shortcut, |app, _, event| {
             // Only this callback dispatches. No plugin-wide handler, including for the default.
             if event.state() == ShortcutState::Pressed {
-                crate::capture::trigger(app, crate::capture::Mode::Area, 0);
+                crate::capture::trigger_all_in_one(app, 0);
             }
         }).map_err(|e| format!("Conflit de raccourci (Windows / Raycast / PowerToys / autre application) : {e}"))
         },

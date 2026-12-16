@@ -1,0 +1,14 @@
+{
+  "base_owner.py": {
+    "original": "tests/out/ui-review/UI27_QUICK_RESTORE/base_owner.py",
+    "sha256": "6b736056efff67194f5e002711775ed8732e6875a5833500627f8e0eee75ec6b"
+  },
+  "sender_broker.py": {
+    "original": "tests/out/ui-review/UI27_QUICK_RESTORE/sender_broker.py",
+    "sha256": "9a3294c6738f1b2d23af2b38da197af0cff186ec443f2cd1918b76f5e2ddfa0a"
+  },
+  "plan_baseline.py": {
+    "original": "app/tests/v2-history-handoff-integration-harness/controller.py",
+    "sha256": "29d7bb31a2407d8d4c70cd70603f411ef36ba45f1c5208224a63646732047ec5"
+  }
+}

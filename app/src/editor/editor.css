@@ -2,15 +2,20 @@
 .ed-root { display: flex; flex-direction: column; height: 100vh; background: var(--bg); color: var(--tx); overflow: hidden; }
 .ed-body { flex: 1; display: flex; min-height: 0; }
 .ed-main { position: relative; flex: 1; min-width: 0; background: var(--grad-app); overflow: hidden; }
-.ed-toolbar { position: absolute; left: 50%; top: var(--ps-s-4); transform: translateX(-50%); z-index: 3; width: max-content; max-width: calc(100% - var(--ps-s-4) * 2); overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scroll-padding-inline: var(--ps-s-2); border-radius: var(--ps-r-lg); }
-.ed-toolbar > [role="toolbar"] { width: max-content; }
+.ed-toolbar { position: absolute; left: 50%; top: var(--ps-s-4); transform: translateX(-50%); z-index: 3; width: max-content; max-width: calc(100% - var(--ps-s-4) * 2); border-radius: var(--ps-r-lg); }
+.ed-toolbar [role="toolbar"] { width: max-content; }
 .ed-toolbar .ps-iconbtn { flex: none; }
 .ed-stage { position: absolute; inset: 0; }
-.ed-panel { width: calc(var(--ps-s-16) * 4 + var(--ps-s-6)); min-width: 0; flex: none; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; }
+.ed-panel { width: calc(var(--ps-s-16) * 4 + var(--ps-s-6)); min-width: 0; flex: none; display: flex; flex-direction: column; overflow: hidden; overflow-wrap: anywhere; }
+.ed-panel-scroll { flex: 1; min-height: 0; }
+.ed-panel-scroll > .ps-lscroll__vp { display: flex; flex-direction: column; }
+.ed-panel-scroll .ps-section { flex-shrink: 0; }
+.ed-crop-actions { display: flex; gap: var(--ps-s-2); }
 .ed-panel > *, .ed-panel .ps-section { flex-shrink: 0; min-width: 0; }
 .ed-panel input { min-width: 0; }
 .ed-image-actions { display: flex; align-items: center; gap: var(--ps-s-2); }
-.ed-image-size { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: var(--ps-s-2); }
+.ed-flip-vertical .i-flip { transform: rotate(90deg); }
+.ed-image-size { display: flex; flex-direction: column; align-items: stretch; gap: var(--ps-s-2); }
 .ed-image-size input { font-family: var(--ps-mono); }
 .ed-root > .ps-titlebar > .ps-titlebar__title { flex: 1; }
 .ed-root > .ps-titlebar > [data-no-drag] { flex: none; }
@@ -18,7 +23,21 @@
 .ed-status > * { flex-shrink: 0; }
 .ed-status > .t-mono:last-child { min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-layer { height: var(--ps-h-sm); cursor: pointer; border: 0; background: transparent; width: 100%; text-align: left; }
-.ed-layer.is-on { background: var(--sel-soft); }
+.ed-layer.is-on { background: var(--sel-soft); box-shadow: inset 0 0 0 1.5px var(--sel); }
 .ed-status { height: var(--ps-h-sm); flex: none; display: flex; align-items: center; gap: var(--ps-s-3); padding: 0 var(--ps-s-2); background: var(--s1); border-top: 1px solid var(--line); }
 .ed-status .t-mono { font-size: var(--ps-fs-cap); }
 .ed-status .ps-iconbtn { width: var(--ps-h-xs); height: var(--ps-h-xs); }
+.ed-layer { cursor: grab; }
+.ed-layer:active { cursor: grabbing; }
+.ed-layer--front { box-shadow: inset 0 2px var(--sel); }
+.ed-layer--back { box-shadow: inset 0 -2px var(--sel); }
+.ed-arrow-style { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ed-close { margin: auto; padding: 0; color: var(--tx); background: var(--s1); border: 1px solid var(--line); border-radius: var(--ps-r-lg); max-width: calc(100vw - var(--ps-s-4) * 2); }
+.ed-close::backdrop { background: var(--scrim); }
+.ed-close-actions { display: flex; flex-wrap: wrap; gap: var(--ps-s-2); }
+.ed-font-picker { display: flex; flex-direction: column; gap: var(--ps-s-2); min-width: 0; }
+.ed-font-picker > .ps-btn { overflow: hidden; text-overflow: ellipsis; }
+.ed-font-picker .ps-menu { max-height: calc(var(--ps-h-md) * 5); overflow-y: auto; width: 100%; min-width: 0; }
+.ed-font-picker label { position: relative; overflow: hidden; }
+.ed-font-picker input[type=file] { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.ed-font-picker label:focus-within { outline: 2px solid var(--sel); outline-offset: 2px; }

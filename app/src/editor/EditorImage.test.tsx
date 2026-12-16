@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {act} from 'react';
+import {numberInput,setNumber} from './numberField.testSupport';
 import {createRoot} from 'react-dom/client';
 import {expect,it,vi} from 'vitest';
 const b=vi.hoisted(()=>({invoke:vi.fn(),stage:{} as any,nodes:[] as any[],images:[] as any[],p:{x:100,y:100}}));
@@ -13,6 +14,7 @@ import {Editor} from './Editor';
 import {defaults} from '../settings/model';
 import {compose} from './view';
 import {transformPoint} from './model/ops';
+import {createWorkspace,workspaceBounds} from './workspace';
 it('real editor actions transform, move, resize, drop and undo editable content',async()=>{
  (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
@@ -42,9 +44,9 @@ it('real editor actions transform, move, resize, drop and undo editable content'
   expect(transformed.w).toBe(original.w);expect(transformed.h).toBe(original.h);
   const corner=transformPoint(transformed.transform,original);
   expect(corner.x).toBeCloseTo(reflected.x);expect(corner.y).toBeCloseTo(reflected.y);
-  const width=host.querySelector<HTMLInputElement>('input[aria-label="Largeur image"]')!;
+  const width=numberInput(host,'Largeur image')!;
   expect(width).not.toBeNull();
-  await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(width,'600');width.dispatchEvent(new Event('input',{bubbles:true}));});
+  await setNumber(width,'600');
   await click('Redimensionner');expect(report().w).toBe(600);
   expect(report().annotations[0].w).toBe(original.w);
   await click('Annuler (Ctrl+Z)');expect(report().w).toBe(300);
@@ -52,17 +54,18 @@ it('real editor actions transform, move, resize, drop and undo editable content'
   const drop=new Event('drop',{bubbles:true,cancelable:true});
   Object.defineProperty(drop,'dataTransfer',{value:{files:[new File(['original'],'add.png',{type:'image/png'})]}});
   await act(async()=>{host.querySelector('main')!.dispatchEvent(drop);await new Promise(r=>setTimeout(r,40));});
-  expect(report().w).toBe(302);expect(report().sources).toHaveLength(1);
+  expect(report().w).toBe(300);expect(report().sources).toHaveLength(1);
   expect(report().annotations).toHaveLength(1);expect(report().annotations[0].w).toBe(original.w);
   await click('Annuler (Ctrl+Z)');expect(report().w).toBe(300);expect(report().sources??[]).toHaveLength(0);
   await click('Rétablir (Ctrl+Y)');expect(report().sources).toHaveLength(1);
   const invalid=new Event('drop',{bubbles:true,cancelable:true});Object.defineProperty(invalid,'dataTransfer',{value:{files:[new File(['svg'],'x.svg',{type:'image/svg+xml'})]}});
   await act(async()=>host.querySelector('main')!.dispatchEvent(invalid));
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Formats acceptés');expect(report().w).toBe(302);
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Formats acceptés');expect(report().w).toBe(300);
   await click('Spotlight (S)');b.images=[];
   await act(async()=>{b.p={x:110,y:120};b.stage.onMouseDown(e);});
   await act(async()=>{b.p={x:180,y:200};b.stage.onMouseUp(e);});
   expect(report().annotations.at(-1).type).toBe('spotlight');
-  expect(b.images.some(p=>p.width===302&&p.height===400)).toBe(true); // full-canvas ordered compositor, not finite local dim rectangle
+  const bounds=workspaceBounds(createWorkspace({...report(),crop:null}));
+  expect(b.images.filter(p=>p.listening===false).map(p=>[p.width,p.height])).toContainEqual([Math.ceil(bounds.x+bounds.w)-Math.floor(bounds.x),Math.ceil(bounds.y+bounds.h)-Math.floor(bounds.y)]); // physical overhang, independent of preserved viewport zoom
  }finally{await act(async()=>root.unmount());host.remove();vi.restoreAllMocks();vi.unstubAllGlobals();}
 });

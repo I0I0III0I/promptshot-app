@@ -1,0 +1,16 @@
+/* Reference composition (prototype AIO: 8px padding/gap, 14px radius).
+   No scroller: commands wrap together instead of being clipped behind a liquid rail. */
+.aio-hud.ps-glass {
+  position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%);
+  border-radius: 14px; padding: 8px; display: flex; flex-direction: column;
+  align-items: flex-start; gap: 8px; width: max-content; max-width: calc(100% - 32px);
+  background: var(--s1);
+}
+.aio-hud__row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
+.aio-hud__row > * { flex-shrink: 0; }
+.aio-hud__dimensions { padding: 0 2px; }
+.aio-hud [aria-label="Mode de capture"] { flex-wrap: wrap; max-width: 100%; }
+/* Keep the official Segmented intrinsic padding, not a full-width axis rectangle. */
+.aio-hud > [aria-label="Axe de défilement"] { align-self: flex-start; }
+/* Composition widths retained from the supplied HUD, not a NumberField skin. */
+.aio-dimension { width: 104px; flex: none; }

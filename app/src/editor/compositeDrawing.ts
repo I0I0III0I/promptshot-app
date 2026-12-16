@@ -2,6 +2,7 @@ import type { EditorDocument, Point } from './model/types';
 import { arrowGeometry } from './arrowGeometry';
 import { smoothStroke } from './strokeGeometry';
 import { drawText } from './textDrawing';
+import { drawCounter } from './counterDrawing';
 import { redactPreview } from './privacyPreview';
 
 function polyline(ctx: CanvasRenderingContext2D, points: readonly Point[]): void {
@@ -77,7 +78,7 @@ export function renderComposite(
               case 'rect':
               case 'rectFill':
                 ctx.beginPath();
-                if (annotation.type === 'rect' && (annotation.radius ?? 0) > 0)
+                if ((annotation.radius ?? 0) > 0)
                   ctx.roundRect(annotation.x, annotation.y, annotation.w, annotation.h,
                     Math.min(annotation.radius!, annotation.w / 2, annotation.h / 2));
                 else ctx.rect(annotation.x, annotation.y, annotation.w, annotation.h);
@@ -93,8 +94,10 @@ export function renderComposite(
               case 'arrow': {
                 const geometry = arrowGeometry(annotation);
                 ctx.lineWidth = geometry.strokeWidth;
-                polyline(ctx, geometry.points);
-                ctx.stroke();
+                if (geometry.shaftPoints.length > 1) {
+                  polyline(ctx, geometry.shaftPoints);
+                  ctx.stroke();
+                }
                 for (const head of geometry.heads) {
                   polyline(ctx, head.points);
                   ctx.closePath();
@@ -119,15 +122,7 @@ export function renderComposite(
                 break;
               }
               case 'counter':
-                ctx.beginPath();
-                ctx.arc(annotation.x, annotation.y, annotation.radius, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.font = `${annotation.radius}px "Geist Variable"`;
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.direction = 'ltr';
-                ctx.fillStyle = colors.light;
-                ctx.fillText(String(annotation.number), annotation.x, annotation.y);
+                drawCounter(ctx, annotation);
                 break;
               case 'spotlight':
                 ctx.globalAlpha *= annotation.dimOpacity;
@@ -143,7 +138,7 @@ export function renderComposite(
               case 'line':
                 ctx.beginPath();
                 ctx.moveTo(annotation.start.x, annotation.start.y);
-                ctx.lineTo(annotation.end.x, annotation.end.y);
+                arrowGeometry(annotation).points.slice(1).forEach(p=>ctx.lineTo(p.x,p.y));
                 ctx.stroke();
                 break;
             }

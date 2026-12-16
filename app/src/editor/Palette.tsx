@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getSettings } from '../settings/api';
 import { migrateSettings } from '../settings/model';
-import { IconButton, PanelSection, Swatch } from '../ds/components';
+import { Button, Input, IconButton, PanelSection, Swatch } from '../ds/components';
 const SPECTRUM = [
   ['red', 'Rouge'], ['orange', 'Orange'], ['yellow', 'Jaune'], ['lime', 'Lime'],
   ['cyan', 'Cyan'], ['blue', 'Bleu'], ['violet', 'Violet'], ['pink', 'Rose'],
@@ -12,6 +12,13 @@ const SPECTRUM = [
 export function Palette({ color, onChange }: { color: string; onChange: (color: string) => void }) {
   const root = useRef<HTMLDivElement>(null);
   const [spectrum, setSpectrum] = useState<Record<string, string>>({});
+  const [custom,setCustom]=useState(color);
+  const [customError,setCustomError]=useState('');
+  useEffect(()=>{setCustom(color);setCustomError('');},[color]);
+  const applyCustom=()=>{
+    if(!/^#[0-9a-f]{6}$/i.test(custom)){setCustomError('Format attendu : #RRGGBB');return;}
+    setCustomError('');onChange(custom.toUpperCase());
+  };
   useEffect(() => {
     const styles = getComputedStyle(root.current!);
     setSpectrum(Object.fromEntries(SPECTRUM.map(([token]) => [token, styles.getPropertyValue(`--ps-${token}`).trim().toUpperCase()])));
@@ -83,6 +90,9 @@ export function Palette({ color, onChange }: { color: string; onChange: (color: 
         <IconButton icon="eyedropper" label="Pipette écran" active={picking} disabled={picking} onClick={pick} />
 
       </div>
+      <Input label="Couleur personnalisée" mono value={custom} maxLength={9} placeholder="#RRGGBB" error={customError||undefined}
+        onChange={e=>{setCustom(e.target.value);setCustomError('');}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();applyCustom();}}}/>
+      <Button size="sm" variant="ghost" onClick={applyCustom}>Appliquer la couleur</Button>
       {picking && <p role="status" className="t-sm t-3">Cliquez un pixel de l’écran · Échap pour annuler</p>}
       {error && <p role="alert" className="t-sm t-3">{error}</p>}
     </PanelSection>

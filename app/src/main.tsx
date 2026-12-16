@@ -7,10 +7,12 @@ import './fonts.css';
 import { PsRoot, ToastProvider } from './ds/components';
 import { routeOf } from './route';
 import { Hub } from './windows/Hub';
+import { HistoryWindow } from './windows/HistoryWindow';
 import { Settings } from './windows/Settings';
 import { SettingsThemeSync } from './settings/SettingsThemeSync';
 import { Overlay } from './capture/Overlay';
 import { QuickAccess } from './quick/QuickAccess';
+import { Pinned } from './pinned/Pinned';
 // Éditeur (et Konva) chargé à part : les autres fenêtres ne le chargent pas (mémoire au repos).
 const EditorWindow = lazy(() => import('./editor/Editor').then((m) => ({ default: m.EditorWindow })));
 
@@ -20,6 +22,10 @@ createRoot(document.getElementById('root')!).render(
   route.kind === 'overlay' ? (
     // L'overlay de capture est toujours en thème sombre (prototype : écran figé + HUD sombre).
     <PsRoot initial="dark" className="ps-overlay-root"><Overlay index={route.index} /></PsRoot>
+  ) : route.kind === 'history' ? (
+    <HistoryWindow />
+  ) : route.kind === 'pinned' ? (
+    <PsRoot initial="system"><SettingsThemeSync /><Pinned /></PsRoot>
   ) : route.kind === 'settings' ? (
     <PsRoot initial="system"><SettingsThemeSync /><Settings /></PsRoot>
   ) : route.kind === 'editor' ? (

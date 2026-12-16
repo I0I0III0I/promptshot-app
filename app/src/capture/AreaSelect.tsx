@@ -111,7 +111,7 @@ export function AreaSelect({ index, mon, onEnd, showMagnifier = true, showCrossh
         <>
           <div data-inside="1" style={{
             position: 'absolute', left: css(sel.x), top: css(sel.y), width: css(sel.w), height: css(sel.h),
-            boxShadow: '0 0 0 100vmax var(--scrim)', outline: '1px solid var(--ps-white)', cursor: 'move',
+            boxShadow: '0 0 0 100vmax var(--scrim)', outline: '1.5px solid var(--sel)', outlineOffset: -1.5, cursor: 'move',
           }} />
           {!drag.current && HANDLES.map(([h, fx, fy]) => (
             <span key={h} className="ann-handle" data-handle={h} style={{

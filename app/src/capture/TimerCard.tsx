@@ -3,17 +3,34 @@ import { Button } from '../ds/components';
 import { captureApi, type Monitor } from './api';
 
 /** Minuteur (écran « 5. MINUTEUR » du prototype) : 3 s puis capture plein écran de l'écran du curseur. */
-export function TimerCard({ mon, seconds, onEnd }: { mon: Monitor; seconds: number; onEnd: () => void }) {
+export function TimerCard({ mon, seconds, onEnd, sessionId }: { mon: Monitor; seconds: number; onEnd: () => void; sessionId?: string }) {
   const [count, setCount] = useState(seconds);
   const done = useRef(false);
-  const fire = () => { if (done.current) return; done.current = true; onEnd(); captureApi.timerFire(); };
-  const cancel = () => { if (done.current) return; done.current = true; onEnd(); captureApi.cancel(); };
+  const live = useRef(true);
+  const cancelling = useRef(false);
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const fire = async () => {
+    if (done.current || cancelling.current) return;
+    if (!sessionId) { setError('Identité native indisponible. Relancez la capture.'); return; }
+    done.current = true; setPending(true); setError('');
+    try { await captureApi.timerFire(sessionId); if (live.current && !cancelling.current) onEnd(); }
+    catch (e) { if (live.current && !cancelling.current) { done.current = false; setPending(false); setError(String(e)); } }
+  };
+  const cancel = async () => {
+    if (cancelling.current) return;
+    if (!sessionId) { setError('Identité native indisponible. Relancez la capture.'); return; }
+    cancelling.current = true; done.current = true; setError('');
+    try { await captureApi.cancelSelection(sessionId); if (live.current) onEnd(); }
+    catch (e) { if (live.current) { cancelling.current = false; done.current = false; setPending(false); setError(String(e)); } }
+  };
 
   useEffect(() => {
     const t0 = performance.now();
     const iv = window.setInterval(() => {
       const left = seconds - Math.floor((performance.now() - t0) / 1000);
-      if (left <= 0) { window.clearInterval(iv); fire(); } else setCount(left);
+      if (left <= 0) { window.clearInterval(iv); void fire(); } else setCount(left);
     }, 100);
     return () => window.clearInterval(iv);
   }, [seconds]);
@@ -47,8 +64,9 @@ export function TimerCard({ mon, seconds, onEnd }: { mon: Monitor; seconds: numb
         </div>
         <div style={{ display: 'flex', gap: 'var(--ps-s-2)', justifyContent: 'flex-end' }}>
           <Button variant="ghost" size="sm" onClick={cancel}>Annuler</Button>
-          <Button variant="secondary" size="sm" onClick={fire}>Maintenant</Button>
+          <Button variant="secondary" size="sm" disabled={pending} onClick={() => void fire()}>Maintenant</Button>
         </div>
+        {error && <p role="alert" className="ps-help is-error">{error}</p>}
       </div>
     </div>
   );

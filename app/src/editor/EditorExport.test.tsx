@@ -18,11 +18,13 @@ async function setup(){
  Object.defineProperties(HTMLImageElement.prototype,{decode:{configurable:true,value:async()=>{}},naturalWidth:{configurable:true,get:()=>200},naturalHeight:{configurable:true,get:()=>100}});
  vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({drawImage:()=>{}} as any);
  vi.spyOn(window,'getComputedStyle').mockReturnValue({getPropertyValue:()=>'#FFFFFF'} as any);
- Object.defineProperty(document,'fonts',{configurable:true,value:{ready:Promise.resolve()}});
+ Object.defineProperty(document,'fonts',{configurable:true,value:{ready:Promise.resolve(),load:vi.fn(async()=>[])}});
  b.invoke.mockReset();b.raster.mockReset();b.close.mockReset();
  b.raster.mockReturnValue({w:1,h:1,rgba:new Uint8ClampedArray([1,2,3,255])});
  b.invoke.mockImplementation(async c=>c==='get_settings'?defaults():c==='quick_info'?{id:1,w:200,h:100,at:0}:c==='editor_export'?{status:'copied'}:null);
  await act(async()=>root.render(<Editor id={1}/>));
+ expect(document.fonts.load).toHaveBeenCalledWith('16px "Geist Variable"');
+ expect(document.fonts.load).toHaveBeenCalledWith('16px "Geist Mono Variable"');
  return {host,button:(label:string)=>Array.from(host.querySelectorAll('button')).find(x=>x.getAttribute('aria-label')===label||x.textContent===label)!,click:async(label:string)=>{const el=Array.from(host.querySelectorAll('button')).find(x=>x.getAttribute('aria-label')===label||x.textContent===label);expect(el,label).toBeDefined();await act(async()=>el!.click());},dispose:async()=>{await act(async()=>root.unmount());host.remove();vi.restoreAllMocks();vi.unstubAllGlobals();}};
 }
 it('copies and saves only final pixels through one output command, with undo applied',async()=>{

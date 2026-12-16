@@ -5,9 +5,9 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { Settings } from './Settings';
 import { PsRoot } from '../ds/components';
 import { defaults } from '../settings/model';
-const native = vi.hoisted(() => ({ invoke: vi.fn(), close: vi.fn(), listen: vi.fn() }));
+const native = vi.hoisted(() => ({ invoke: vi.fn(), close: vi.fn(), hide: vi.fn().mockResolvedValue(undefined), listen: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: native.invoke }));
-vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ close: native.close, onCloseRequested: native.listen }) }));
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ close: native.close, hide: native.hide, onCloseRequested: native.listen }) }));
 let root: Root, host: HTMLDivElement;
 let disk = { ...defaults(), saveDirectory: 'C:\\SYNTH' };
 const button = (label: string) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === label || b.getAttribute('aria-label') === label)!;
@@ -23,41 +23,38 @@ async function edit(label: string, value: string) {
   field.dispatchEvent(new Event('input', { bubbles: true }));
  });
 }
-it.each(['0', '61', '1.5', ''])('raccorde le minuteur invalide %j au message français et à l’état erreur DS', async value => {
+it('uses the official numeric control and liquid content viewport without shortcut helper prose', async () => {
  await act(async () => root.render(<PsRoot><Settings /></PsRoot>));
- await click('Capture'); await edit('Durée du minuteur', value); await click('Enregistrer');
- const field = input('Durée du minuteur');
- expect(field.getAttribute('aria-invalid')).toBe('true');
- expect(field.closest('.ps-input')?.classList.contains('is-error')).toBe(true);
- const note = document.getElementById(field.getAttribute('aria-describedby')!);
- expect(note?.textContent).toBe('Saisissez une durée entière de 1 à 60 secondes pour le minuteur.');
- expect(note?.classList.contains('is-error')).toBe(true);
- expect(host.querySelector('[role="alert"]')?.textContent).toBe(note?.textContent);
- expect(native.invoke.mock.calls.filter(([c]) => c === 'set_settings')).toHaveLength(0);
- expect(disk.timerSeconds).toBe(3);
- await edit('Durée du minuteur', '5');
- expect(field.hasAttribute('aria-invalid')).toBe(false);
- expect(field.hasAttribute('aria-describedby')).toBe(false);
- expect(host.querySelector('[role="alert"]')).toBeNull();
- await click('Enregistrer');
- expect(disk.timerSeconds).toBe(5);
- expect(host.querySelector('[role="status"]')?.textContent).toBe('Réglages enregistrés');
- expect(field.closest('.ps-input')?.classList.contains('is-error')).toBe(false);
+ await click('Capture');
+ expect(input('Durée du minuteur').getAttribute('role')).toBe('spinbutton');
+ expect(host.querySelector('.ps-lscroll__vp')).not.toBeNull();
+ await click('Raccourcis');
+ expect(host.textContent).not.toContain('Raycast');
 });
-it('Annuler efface aussi l’erreur du minuteur et restaure le brouillon', async () => {
+it.each([['0', 1], ['61', 60], ['1.5', 2], ['', 3]] as const)('commits %j through official bounds and step to %s', async (value, expected) => {
  await act(async () => root.render(<PsRoot><Settings /></PsRoot>));
- await click('Capture'); await edit('Durée du minuteur', '0'); await click('Enregistrer');
- expect(input('Durée du minuteur').getAttribute('aria-invalid')).toBe('true');
+ await click('Capture');
+ await act(async () => input('Durée du minuteur').focus());
+ await edit('Durée du minuteur', value);
+ await act(async () => input('Durée du minuteur').blur());
+ expect(Number(input('Durée du minuteur').getAttribute('aria-valuenow'))).toBe(expected);
+ if (!button('Enregistrer').disabled) await click('Enregistrer');
+ expect(disk.timerSeconds).toBe(expected);
+});
+it('Annuler restores a committed timer draft without persisting it', async () => {
+ await act(async () => root.render(<PsRoot><Settings /></PsRoot>));
+ await click('Capture');
+ await act(async () => input('Durée du minuteur').focus());
+ await edit('Durée du minuteur', '5');
+ await act(async () => input('Durée du minuteur').blur());
  await click('Annuler');
  expect(input('Durée du minuteur').value).toBe('3');
- expect(input('Durée du minuteur').hasAttribute('aria-invalid')).toBe(false);
- expect(host.querySelector('[role="alert"]')).toBeNull();
+ expect(disk.timerSeconds).toBe(3);
 });
 it.each([
- ['Quick Access', 'Fermeture automatique', '301', 'Saisissez une durée entière de 0 à 300 secondes pour la fermeture automatique (0 = jamais).'],
- ['Quick Access', 'Fermeture automatique', '', 'Saisissez une durée entière de 0 à 300 secondes pour la fermeture automatique (0 = jamais).'],
- ['Raccourcis', 'Raccourci de capture de zone', 'Win+S', 'Raccourci : Ctrl/Alt/Maj + lettre, chiffre ou F1–F24 requis (Win réservé)'],
- ['Raccourcis', 'Raccourci de capture de zone', 'Ctrl+Ctrl+S', 'Modificateur répété'],
+
+ ['Raccourcis', 'Raccourci All-In-One', 'Win+S', 'Raccourci : Ctrl/Alt/Maj + lettre, chiffre ou F1–F24 requis (Win réservé)'],
+ ['Raccourcis', 'Raccourci All-In-One', 'Ctrl+Ctrl+S', 'Modificateur répété'],
 ])('raccorde aussi la validation locale de %s : %s = %j', async (tab, label, value, message) => {
  await act(async () => root.render(<PsRoot><Settings /></PsRoot>));
  await click(tab); await edit(label, value); await click('Enregistrer');
@@ -70,7 +67,7 @@ it.each([
  await click('Annuler');
  expect(field.hasAttribute('aria-invalid')).toBe(false);
  expect(host.querySelector('[role="alert"]')).toBeNull();
- if (tab === 'Quick Access') expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toBe('0 = jamais. Par défaut : 8 secondes.');
+
 });
 it.each(['dark', 'light'] as const)('applique le color-scheme %s résolu par le DS à la surface défilante', async theme => {
  await act(async () => root.render(<PsRoot initial={theme}><Settings initialSettings={{ ...defaults(), theme }} /></PsRoot>));
@@ -95,7 +92,7 @@ beforeEach(() => {
  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
  disk = { ...defaults(), saveDirectory: 'C:\\SYNTH' };
- native.invoke.mockReset(); native.close.mockReset(); native.close.mockResolvedValue(undefined); native.listen.mockReset(); native.listen.mockResolvedValue(() => {});
+ native.hide.mockClear(); native.invoke.mockReset(); native.close.mockReset(); native.close.mockResolvedValue(undefined); native.listen.mockReset(); native.listen.mockResolvedValue(() => {});
  native.invoke.mockImplementation(async (cmd, args) => {
   if (cmd === 'get_settings') return disk;
   if (cmd === 'choose_save_directory') return 'C:\\SYNTH selected';
@@ -134,7 +131,20 @@ it('refuse Alt+F4 pendant une modification puis autorise la fermeture après Ann
  expect(host.querySelector('[role="alert"]')?.textContent).toContain('annulez');
  await click('Annuler'); event.preventDefault.mockClear();
  await act(async () => native.listen.mock.calls[0][0](event));
- expect(event.preventDefault).not.toHaveBeenCalled();
+ expect(event.preventDefault).toHaveBeenCalledOnce();
+ expect(native.hide).toHaveBeenCalledOnce();
+});
+it('contrat Tauri installé : close listener sans preventDefault exige destroy non autorisé', async () => {
+ const { Window } = await vi.importActual<typeof import('@tauri-apps/api/window')>('@tauri-apps/api/window');
+ const { readFileSync } = await vi.importActual<{ readFileSync: (path: string, encoding: string) => string }>('node:fs');
+ const capabilities = JSON.parse(readFileSync('src-tauri/capabilities/default.json', 'utf8'));
+ expect(capabilities.permissions).toContain('core:window:allow-hide');
+ expect(capabilities.permissions).not.toContain('core:window:allow-destroy');
+ let listener!: (e: unknown) => Promise<void>;
+ const destroy = vi.fn().mockRejectedValue(new Error('SYNTH capability refuses destroy'));
+ await Window.prototype.onCloseRequested.call({ listen: async (_: unknown, cb: typeof listener) => { listener = cb; return () => {}; }, destroy } as unknown as InstanceType<typeof Window>, () => {});
+ await expect(listener({ event: 'tauri://close-requested', id: 1, payload: null })).rejects.toThrow('capability refuses destroy');
+ expect(destroy).toHaveBeenCalledOnce();
 });
 it('sélectionne un dossier natif, ne persiste pas avant Enregistrer, relit puis ferme', async () => {
  await act(async () => root.render(<PsRoot><Settings /></PsRoot>));
@@ -146,5 +156,6 @@ it('sélectionne un dossier natif, ne persiste pas avant Enregistrer, relit puis
  await click('Enregistrer');
  expect(disk.saveDirectory).toBe('C:\\SYNTH selected');
  expect(native.invoke.mock.calls.slice(-1)[0][0]).toBe('get_settings');
- await click('Fermer'); expect(native.close).toHaveBeenCalledOnce();
+ await click('Fermer'); expect(native.hide).toHaveBeenCalledOnce();
+ expect(native.close).not.toHaveBeenCalled();
 });

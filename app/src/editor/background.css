@@ -1,0 +1,9 @@
+/* Layout only; existing DS primitives and reference fill colors are unchanged. */
+.ed-background-swatches{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:var(--ps-s-2);padding:var(--ps-s-2) 0;}
+.ed-background-swatches .ps-swatch{width:100%;height:auto;aspect-ratio:1;}
+.ed-background-alignments.ps-seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));}
+.ed-background-alignments.ps-seg button{min-width:0;padding:0 4px;white-space:normal;height:auto;min-height:26px;}
+.ed-background-ratios{display:flex;flex-wrap:nowrap;width:100%;}
+.ed-background-ratios button{flex:1 1 0;min-width:0;padding-inline:var(--ps-s-2);}
+.ed-background-actions{display:flex;flex-wrap:wrap;gap:var(--ps-s-2);}
+.ed-background-output{position:absolute;inset:0;pointer-events:none;}

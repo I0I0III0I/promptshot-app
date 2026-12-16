@@ -1,0 +1,13 @@
+# S00-R1 — lever uniquement les défauts de banc, obtenir une preuve native
+
+Décision coordinateur après les deux échecs S00 : ne pas changer GDI et ne pas ajouter de garde/framework. Les rapports lus prouvent un arrêt AVANT acquisition ; aucune panne produit ni insuffisance GDI établie. Autorisation d'UNE reprise corrective bornée, pas d'une boucle de campagnes identiques. F01 reste indépendant, aucun autre test natif en cours.
+
+Racine C:/Users/<utilisateur>/Documents/PromptShot. Relire GOAL_V3.md et tests/v3-scroll-spike/RESULTAT.md ; règles et skills pertinents. Tu es Sol 6.1 medium. Écritures uniquement tests/v3-scroll-spike/ et nouvelles feuilles tests/out/v3-scroll-spike/. Ne pas modifier scroll_stitch.rs sauf défaut algorithmique réellement révélé et précisément documenté ; ne pas toucher F01/V2/helpers partagés.
+
+Objectif dans 15 minutes/35 itérations : corriger le protocole de disponibilité Windows et le cleanup Popen du banc, tester ces frontières sans capture, viser explicitement le CLI FINAL existant, puis obtenir UNE campagne verticale réelle. Si succès, horizontal permis dans le budget. Pas de troisième réparation en cascade : si nouveau problème distinct empêche encore les pixels, rendre ce fait et une simplification concrète sans créer de framework.
+
+Examiner la publication/lecture state.json ; prouver localement la cause ou étiqueter hypothèse. Utiliser un protocole simple qui ne lit pas un fichier en cours d'écriture, ou un canal possédé équivalent ; une indisponibilité temporaire doit être bornée et observable, jamais boucle infinie ou altération ACL. Garder identification de cible et contrôle foreground avant molette ; ne pas exiger ce foreground avant l'activation normale. Ne pas changer les protections Windows ni cliquer une fenêtre non possédée. Harmoniser fermeture Popen/handle sans modifier native_window_owner.py.
+
+Préserver vertical-01/02, leurs rapports et binaires historiques. Nouvelle campagne nommée et source exacte connue. Pas de hash/scellement supplémentaires au-delà de l'identité du code et binaire réellement utilisés. Résultat exigé : événements molette et offsets oracle, frames natives, assemblage via CLI final sans oracle communiqué au moteur, comparaison pixels intégrale, dimensions et temps. Contrôle nettoyage simple sur ressources possédées. Aucun PASS sur images synthétiques seules. Priorité au nominal, ne pas élargir aux cibles tierces.
+
+Livrable tests/v3-scroll-spike/REPRISE_R1.md avec preuve corrective des frontières, commandes, résultat natif, limites et prochaine étape minimale. Aucun commit/push/reset/install ; aucune app personnelle arrêtée. Astra reste coordinateur ; ne change pas modèle et ne délègue pas.

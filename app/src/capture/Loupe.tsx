@@ -34,7 +34,7 @@ export function Loupe({ index, p, cursorCss }: { index: number; p: Pt; cursorCss
       busy.current = true;
       captureApi.magnifier(index, q[0], q[1]).then((g) => {
         busy.current = false;
-        setGrid(g);
+        setGrid(Array.isArray(g) ? g : []);
         const n = want.current;
         if (n[0] !== q[0] || n[1] !== q[1]) run(n);
       }, () => { busy.current = false; });

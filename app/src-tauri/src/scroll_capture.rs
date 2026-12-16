@@ -1,0 +1,625 @@
+//! Automatic acquisition orchestration, private child of capture.rs.
+//! Sync command entrypoints run on the recorded GUI thread. Only owned bytes
+//! leave that thread; registration/encoding never run in a GUI acquisition loop.
+use super::{
+    scroll_auto::Auto, scroll_clock::Clock, scroll_codec, scroll_gdi, scroll_session, CaptureState,
+    Mode, Rect, ScrollAxis,
+};
+use crate::{
+    flow,
+    screen::{self, Monitor},
+};
+use serde_json::json;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use std::time::Instant;
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+
+static WORKER: AtomicBool = AtomicBool::new(false);
+static THREAD: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
+// Posted GUI callbacks run only after spawn returned on this same GUI thread.
+// Joining here observes the worker's real exit before releasing its permit;
+// workers never await GUI execution (run_on_main_thread is dispatch-only).
+fn join_worker() {
+    let handle = THREAD.lock().unwrap().take();
+    if let Some(handle) = handle {
+        let _ = handle.join();
+    }
+}
+pub(super) fn worker_busy() -> bool {
+    WORKER.load(Ordering::SeqCst)
+        || THREAD
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|h| !h.is_finished())
+}
+pub(super) struct Live {
+    id: String,
+    owner: String,
+    rect: Rect,
+    monitor: Monitor,
+    gui: std::thread::ThreadId,
+    started: Instant,
+    active: bool,
+    core: Option<Auto>,
+    clock: Arc<Clock>,
+    stop_at: Option<u64>,
+    busy: bool,
+    failed: bool,
+    error: Option<String>,
+    cancelled: Arc<AtomicBool>,
+}
+fn is_current(s: &Live, id: &str, owner: &str) -> bool {
+    s.id == id && s.owner == owner
+}
+fn gui(st: &CaptureState) -> Result<std::thread::ThreadId, String> {
+    let expected = st
+        .gui_thread
+        .lock()
+        .unwrap()
+        .ok_or("Thread GUI non initialisé")?;
+    if std::thread::current().id() != expected {
+        return Err("Commande hors thread GUI refusée".into());
+    }
+    Ok(expected)
+}
+fn region(r: Rect) -> [i32; 4] {
+    [r.x, r.y, r.w, r.h]
+}
+fn bounds(m: &Monitor) -> [i32; 4] {
+    [m.x, m.y, m.w, m.h]
+}
+fn progress(app: &AppHandle, s: &Live, status: &str, error: Option<String>) {
+    let _ = app.emit_to(
+        &s.owner,
+        "scroll-progress",
+        json!({"sessionId":s.id,"status":status,"error":error}),
+    );
+}
+pub(super) fn start(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    id: String,
+    index: usize,
+    rect: Rect,
+    axis: ScrollAxis,
+) -> Result<(), String> {
+    let st = app.state::<CaptureState>();
+    let thread = gui(&st)?;
+    if worker_busy() || st.scroll.lock().unwrap().is_some() || st.transparent.lock().unwrap().busy()
+    {
+        return Err("Capture défilante occupée".into());
+    }
+    let monitor = {
+        let guard = st.session.lock().unwrap();
+        let s = guard.as_ref().ok_or("Sélection périmée")?;
+        if !s.all_in_one
+            || id != s.ocr_generation.to_string()
+            || window.label() != super::label(index)
+        {
+            return Err("Sélection périmée ou overlay étranger".into());
+        }
+        s.frames.get(index).ok_or("Écran absent")?.mon.clone()
+    };
+    if screen::monitors().get(index) != Some(&monitor) {
+        return Err("Écran modifié : relancez la sélection".into());
+    }
+    scroll_session::validate_region(bounds(&monitor), region(rect))?;
+    let hud = scroll_session::hud_region(
+        bounds(&monitor),
+        region(rect),
+        (320.0 * monitor.scale).ceil() as i32,
+        (72.0 * monitor.scale).ceil() as i32,
+    )?;
+    // Arrange before consumption: failure remains a recoverable frozen selection.
+    let layout = window
+        .set_size(tauri::PhysicalSize::new(hud[2] as u32, hud[3] as u32))
+        .and_then(|_| window.set_position(tauri::PhysicalPosition::new(hud[0], hud[1])));
+    if let Err(e) = layout {
+        if let Ok(h) = window.hwnd() {
+            screen::place(h.0 as _, &monitor, true);
+        }
+        return Err(format!("Placement des commandes impossible : {e}"));
+    }
+    super::end_session(app); // frozen pixels discarded; never fed into the stitcher
+    *st.scroll.lock().unwrap() = Some(Live {
+        id: id.clone(),
+        owner: window.label().into(),
+        rect,
+        monitor,
+        gui: thread,
+        started: Instant::now(),
+        active: false,
+        core: Some(Auto::new(
+            axis.stitch_axis(),
+            rect.w as usize,
+            rect.h as usize,
+            0,
+        )),
+        clock: Arc::new(Clock::new()),
+        stop_at: None,
+        busy: false,
+        failed: false,
+        error: None,
+        cancelled: Arc::new(AtomicBool::new(false)),
+    });
+    if let Err(e) = app.emit(
+        "scroll-started",
+        json!({"sessionId":id,"initiator":window.label(),"axis":axis}),
+    ) {
+        st.scroll.lock().unwrap().take();
+        return Err(format!("Transition défilante impossible : {e}"));
+    }
+    // Restore only this compact HUD. Siblings and frozen desktop stay hidden.
+    if let Err(e) = window.show() {
+        // Selection is already consumed. Retire only this generation/caller;
+        // a reentrant newer session must never be cancelled by this failure.
+        let _ = cancel(app, window, id);
+        return Err(e.to_string());
+    }
+    // Selection prepares the HUD. No live pixels before Commencer.
+    Ok(())
+}
+pub(super) fn begin(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<(), String> {
+    let st = app.state::<CaptureState>();
+    gui(&st)?;
+    {
+        let mut guard = st.scroll.lock().unwrap();
+        let s = guard.as_mut().filter(|s| is_current(s, &id, window.label()))
+            .ok_or("Session défilante périmée")?;
+        if s.failed || s.cancelled.load(Ordering::SeqCst) {
+            return Err("Session refusée : annulez puis recommencez".into());
+        }
+        if s.active {
+            return Ok(()); // Repeated clicks must not create another timer.
+        }
+        s.started = Instant::now();
+        s.active = true;
+        progress(app, s, "first", None);
+    }
+    // Wheel input goes to the target, not a fullscreen selection overlay.
+    // No synthetic scroll, focus stealing, or guessed target offset.
+    arm_timer(app, window, id)
+}
+fn elapsed(s: &Live) -> u64 {
+    s.started.elapsed().as_millis() as u64
+}
+fn fail(app: &AppHandle, s: &mut Live, error: String) {
+    s.failed = true;
+    s.clock.cancelled.store(true, Ordering::SeqCst);
+    s.core = None;
+    s.error = Some(error.clone());
+    progress(app, s, "error", Some(error));
+}
+fn arm_timer(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<(), String> {
+    let st = app.state::<CaptureState>();
+    let (clock, started) = {
+        let guard = st.scroll.lock().unwrap();
+        let s = guard
+            .as_ref()
+            .filter(|s| is_current(s, &id, window.label()))
+            .ok_or("Session périmée")?;
+        (s.clock.clone(), s.started)
+    };
+    let a = app.clone();
+    let owner = window.label().to_string();
+    let spawn = std::thread::Builder::new()
+        .name("scroll-timer".into())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if clock.cancelled.load(Ordering::SeqCst) {
+                    break;
+                }
+                let now = started.elapsed().as_millis() as u64;
+                // Watchdog runs independently of GUI/worker progress. Expiration is
+                // sticky, so even an already encoded late reply cannot publish.
+                let valid = clock.valid(now);
+                if valid && !clock.admit(now) {
+                    continue;
+                }
+                if !valid && !clock.admit_terminal() {
+                    continue;
+                }
+                let b = a.clone();
+                let id = id.clone();
+                let owner = owner.clone();
+                let c = clock.clone();
+                if a.run_on_main_thread(move || {
+                    tick(&b, &id, &owner, c);
+                })
+                .is_err()
+                {
+                    clock.cancelled.store(true, Ordering::SeqCst);
+                    clock.release();
+                    break;
+                }
+                if !valid {
+                    break;
+                }
+            }
+        });
+    if let Err(e) = spawn {
+        let mut guard = st.scroll.lock().unwrap();
+        if let Some(s) = guard.as_mut() {
+            fail(app, s, format!("Timer indisponible : {e}"));
+        }
+        return Err(e.to_string());
+    }
+    Ok(())
+}
+// Legacy wire name is retained for a read-only status replay. No acquisition.
+pub(super) fn step(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<(), String> {
+    let st = app.state::<CaptureState>();
+    gui(&st)?;
+    let guard = st.scroll.lock().unwrap();
+    let s = guard
+        .as_ref()
+        .filter(|s| is_current(s, &id, window.label()))
+        .ok_or("Session défilante périmée")?;
+    let status = if !s.active {
+        "prepared"
+    } else if s.failed || !s.clock.valid(elapsed(s)) {
+        "error"
+    } else if s.stop_at.is_some() {
+        "finishing"
+    } else if s.core.as_ref().is_some_and(|c| c.moves > 0) {
+        "moved"
+    } else {
+        "first"
+    };
+    progress(
+        app,
+        s,
+        status,
+        s.error.clone().or_else(|| {
+            if status == "error" {
+                Some("Session abandonnée ou expirée : aucun résultat publié.".into())
+            } else {
+                None
+            }
+        }),
+    );
+    Ok(())
+}
+fn process_sample(
+    core: &mut Auto,
+    at: u64,
+    rgb: Vec<u8>,
+    stop_at: Option<u64>,
+) -> Result<(), String> {
+    if let Some(t) = stop_at {
+        core.request_stop(t)?;
+    }
+    core.sample(at, rgb)?;
+    if core.quarantined_now() {
+        core.cancel();
+        return Err(
+            "Contenu instable ou raccord perdu : session abandonnée, aucun résultat publié.".into(),
+        );
+    }
+    Ok(())
+}
+fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
+    let st = app.state::<CaptureState>();
+    if gui(&st).is_err() {
+        clock.cancelled.store(true, Ordering::SeqCst);
+        clock.release();
+        return;
+    }
+    let (bytes, mut core, cancel, at, stop_at) = {
+        let mut guard = st.scroll.lock().unwrap();
+        let Some(s) = guard.as_mut().filter(|s| is_current(s, id, owner)) else {
+            clock.release();
+            return;
+        };
+        if !s.active || s.failed || s.cancelled.load(Ordering::SeqCst) {
+            clock.release();
+            return;
+        }
+        if !clock.valid(elapsed(s)) || screen::monitors().get(s.monitor.index) != Some(&s.monitor) {
+            fail(
+                app,
+                s,
+                "Session expirée ou écran modifié : aucun résultat publié.".into(),
+            );
+            clock.release();
+            return;
+        }
+        // Timer posts are periodic; acquisition completion timestamps are not.
+        // Skip early posts without grabbing, taking WORKER, or losing Stop intent.
+        if s.busy || !s.core.as_ref().is_some_and(|c| c.due(elapsed(s))) {
+            clock.release();
+            return;
+        }
+        if WORKER
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            clock.release();
+            return;
+        }
+        let bytes = match scroll_gdi::grab(s.gui, region(s.rect)) {
+            Ok(v) => v,
+            Err(e) => {
+                WORKER.store(false, Ordering::SeqCst);
+                fail(app, s, e);
+                clock.release();
+                return;
+            }
+        };
+        s.busy = true;
+        (
+            bytes,
+            s.core.take().unwrap(),
+            s.cancelled.clone(),
+            elapsed(s),
+            s.stop_at,
+        )
+    };
+    let a = app.clone();
+    let id = id.to_string();
+    let owner = owner.to_string();
+    let c = clock.clone();
+    let queue_clock = clock.clone();
+    let spawn = std::thread::Builder::new()
+        .name("scroll-register".into())
+        .spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err("Annulé".to_string());
+                }
+                let mut rgb = Vec::new();
+                rgb.try_reserve_exact(bytes.len() / 4 * 3)
+                    .map_err(|_| "Mémoire insuffisante")?;
+                for p in bytes.chunks_exact(4) {
+                    rgb.extend_from_slice(&[p[2], p[1], p[0]]);
+                }
+                process_sample(&mut core, at, rgb, stop_at)?;
+                if cancel.load(Ordering::SeqCst) {
+                    return Err("Annulé".to_string());
+                }
+                Ok::<_, String>(core)
+            }))
+            .unwrap_or_else(|_| Err("Assemblage interrompu : aucun résultat publié".into()));
+            let b = a.clone();
+            if a.run_on_main_thread(move || {
+                join_worker();
+                let st = b.state::<CaptureState>();
+                let mut guard = st.scroll.lock().unwrap();
+                let mut publish = false;
+                if let Some(s) = guard.as_mut().filter(|s| is_current(s, &id, &owner)) {
+                    s.busy = false;
+                    if !s.cancelled.load(Ordering::SeqCst) && !s.failed {
+                        if !c.valid(elapsed(s)) {
+                            fail(&b, s, "Délai dépassé : aucun résultat publié.".into());
+                        } else {
+                            match result {
+                                Ok(mut core) => {
+                                    // Stop admitted during an in-flight pre-stop sample:
+                                    // invalidate that tail and require the next fresh grab.
+                                    if stop_at.is_none() {
+                                        if let Some(t) = s.stop_at {
+                                            let _ = core.request_stop(t.max(at.saturating_add(1)));
+                                        }
+                                    }
+                                    publish = core.ready();
+                                    let status = if s.stop_at.is_some() {
+                                        "finishing"
+                                    } else if core.quarantined_now() {
+                                        "quarantine"
+                                    } else if core.moves > 0 {
+                                        "moved"
+                                    } else {
+                                        "first"
+                                    };
+                                    s.core = Some(core);
+                                    progress(&b, s, status, None);
+                                }
+                                Err(e) => fail(&b, s, e),
+                            }
+                        }
+                    }
+                }
+                drop(guard);
+                WORKER.store(false, Ordering::SeqCst);
+                c.release();
+                if publish {
+                    if let Some(w) = b.get_webview_window(&owner) {
+                        let _ = publish_ready(&b, &w, id);
+                    }
+                }
+            })
+            .is_err()
+            {
+                queue_clock.cancelled.store(true, Ordering::SeqCst);
+                queue_clock.release();
+                WORKER.store(false, Ordering::SeqCst);
+            }
+        });
+    if let Ok(handle) = spawn {
+        *THREAD.lock().unwrap() = Some(handle);
+    } else if let Err(e) = spawn {
+        WORKER.store(false, Ordering::SeqCst);
+        clock.release();
+        if let Some(s) = st.scroll.lock().unwrap().as_mut() {
+            fail(app, s, format!("Worker indisponible : {e}"));
+        }
+    }
+}
+pub(super) fn stop(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<(), String> {
+    let st = app.state::<CaptureState>();
+    gui(&st)?;
+    let mut guard = st.scroll.lock().unwrap();
+    let s = guard
+        .as_mut()
+        .filter(|s| is_current(s, &id, window.label()))
+        .ok_or("Session défilante périmée")?;
+    if !s.active || s.failed || !s.clock.valid(elapsed(s)) {
+        return Err("Session refusée ou expirée".into());
+    }
+    let now = elapsed(s);
+    s.stop_at.get_or_insert(now);
+    s.clock.stop(now);
+    // This call never encodes cached pixels. Tick must acquire a fresh tail.
+    progress(app, s, "finishing", None);
+    Ok(())
+}
+fn publish_ready(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<(), String> {
+    let st = app.state::<CaptureState>();
+    gui(&st)?;
+    let (core, cancel, origin) = {
+        let mut guard = st.scroll.lock().unwrap();
+        let s = guard
+            .as_mut()
+            .filter(|s| is_current(s, &id, window.label()))
+            .ok_or("Session défilante périmée")?;
+        if s.busy || s.failed || !s.clock.valid(elapsed(s)) {
+            return Err("Session occupée ou refusée".into());
+        }
+        if s.started.elapsed().as_secs() >= 300 {
+            s.failed = true;
+            progress(
+                app,
+                s,
+                "error",
+                Some("Session expirée : aucune publication. Annulez cette session.".into()),
+            );
+            return Ok(());
+        }
+        if WORKER
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Err("Worker occupé".into());
+        }
+        if !s.core.as_ref().is_some_and(|core| core.ready()) {
+            WORKER.store(false, Ordering::SeqCst);
+            return Err("Aucune queue stable disponible".into());
+        }
+        // Atomic with the timer watchdog; never renew an expired tail lease.
+        if !s.clock.begin_encode(elapsed(s)) {
+            WORKER.store(false, Ordering::SeqCst);
+            fail(app, s, "Queue expirée : aucun résultat publié.".into());
+            return Err("Queue expirée".into());
+        }
+        let Some(core) = s.core.take() else {
+            WORKER.store(false, Ordering::SeqCst);
+            return Err("Aucune queue stable disponible".into());
+        };
+        s.busy = true;
+        (core, s.cancelled.clone(), s.rect)
+    };
+    let a = app.clone();
+    let owner = window.label().to_string();
+    let spawn = std::thread::Builder::new()
+        .name("scroll-encode".into())
+        .spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err("Annulé".into());
+                }
+                let raster = core.finish()?;
+                let rect = Rect {
+                    x: origin.x,
+                    y: origin.y,
+                    w: raster.width as i32,
+                    h: raster.height as i32,
+                };
+                let (png, thumb) = scroll_codec::encode_delivery(raster)?;
+                Ok::<_, String>((rect, png, thumb))
+            }))
+            .unwrap_or_else(|_| Err("Encodage interrompu : aucune publication".into()));
+            let b = a.clone();
+            let queued = a.run_on_main_thread(move || {
+                join_worker();
+                let st = b.state::<CaptureState>();
+                let mut guard = st.scroll.lock().unwrap();
+                let Some(s) = guard.as_mut().filter(|s| is_current(s, &id, &owner)) else {
+                    WORKER.store(false, Ordering::SeqCst);
+                    return;
+                };
+                if s.cancelled.load(Ordering::SeqCst) || !s.clock.valid(elapsed(s)) {
+                    s.busy = false;
+                    fail(&b, s, "Publication périmée : aucun résultat publié.".into());
+                    WORKER.store(false, Ordering::SeqCst);
+                    return;
+                }
+                s.busy = false;
+                match result {
+                    Err(error) => {
+                        fail(&b, s, error);
+                        WORKER.store(false, Ordering::SeqCst);
+                    }
+                    Ok((rect, png, thumb)) => {
+                        // GUI linearization point: cancellation before here removes
+                        // this exact slot. There is exactly one final Quick insertion.
+                        let session = guard.take().unwrap();
+                        session.clock.cancelled.store(true, Ordering::SeqCst);
+                        drop(guard);
+                        if let Some(w) = b.get_webview_window(&session.owner) {
+                            hide_hud(&w);
+                        }
+                        flow(&b, json!({"type":"CONFIRM"}));
+                        crate::quick::push_encoded_with_presentation(
+                            &b,
+                            Mode::Scroll,
+                            rect,
+                            png,
+                            thumb,
+                            None,
+                        );
+                        WORKER.store(false, Ordering::SeqCst);
+                        let _ = b.emit("scroll-ended", json!({"sessionId":id}));
+                        let _ = b.emit("capture-done", json!({"mode":"scroll","rect":rect}));
+                    }
+                }
+            });
+            if queued.is_err() {
+                WORKER.store(false, Ordering::SeqCst);
+            }
+        });
+    if let Ok(handle) = spawn {
+        *THREAD.lock().unwrap() = Some(handle);
+    } else if let Err(e) = spawn {
+        WORKER.store(false, Ordering::SeqCst);
+        let mut guard = st.scroll.lock().unwrap();
+        if let Some(s) = guard.as_mut() {
+            s.busy = false;
+            fail(app, s, format!("Worker indisponible : {e}"));
+        }
+    }
+    Ok(())
+}
+// Called only after retiring the matching generation/caller on the GUI thread.
+// Raw Win32 hide alone leaves Tao's cached VISIBLE bit set after the first
+// scroll show; the next show then has an empty flag diff and never shows HWND.
+fn hide_hud(window: &WebviewWindow) {
+    let _ = window.hide(); // keep the framework's visibility state in sync
+    if let Ok(h) = window.hwnd() {
+        screen::hide(h.0 as _); // retain immediate native hiding/failure fallback
+    }
+}
+
+pub(super) fn cancel(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<(), String> {
+    let st = app.state::<CaptureState>();
+    gui(&st)?;
+    let mut guard = st.scroll.lock().unwrap();
+    if !guard
+        .as_ref()
+        .is_some_and(|s| is_current(s, &id, window.label()))
+    {
+        return Err("Session défilante périmée".into());
+    }
+    let s = guard.take().unwrap();
+    s.cancelled.store(true, Ordering::SeqCst);
+    s.clock.cancelled.store(true, Ordering::SeqCst);
+    drop(guard);
+    hide_hud(window);
+    flow(app, json!({"type":"CANCEL"}));
+    let _ = app.emit("scroll-ended", json!({"sessionId":id}));
+    Ok(())
+}

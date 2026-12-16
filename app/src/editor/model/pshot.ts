@@ -1,3 +1,5 @@
+import {validateBackground} from './background';
+import {presentationGeometry} from '../presentationShadow';
 import { ARROW_STYLES, TEXT_STYLES, RECT_RADIUS_MAX, type EditorDocument } from './types';
 
 export interface PshotFile {
@@ -33,6 +35,12 @@ function string(v: unknown, path: string, nonempty = true): string {
 function choice(v: unknown, options: readonly unknown[], path: string): void {
   if (!options.includes(v)) fail(path, 'unknown option');
 }
+function layerName(v: RecordValue, path: string): string[] {
+  if (!Object.hasOwn(v, 'name')) return [];
+  const name = string(v.name, `${path}.name`);
+  if (!name.trim() || name.length > 128 || /[\u0000-\u001f\u007f]/.test(name)) fail(`${path}.name`, 'expected single-line name, 1–128 characters');
+  return ['name'];
+}
 function matrix(v: unknown, path: string): void {
   if (!Array.isArray(v) || v.length !== 6) fail(path, 'expected affine matrix');
   Array.from(v).forEach((n, i) => number(n, `${path}[${i}]`));
@@ -52,12 +60,12 @@ function annotation(v: unknown, path: string): RecordValue {
   string(a.id, `${path}.id`); matrix(a.transform, `${path}.transform`);
   if (!/^#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/i.test(string(a.color, `${path}.color`))) fail(`${path}.color`, 'expected hex color');
   positive(a.thickness, `${path}.thickness`); number(a.opacity, `${path}.opacity`, 0, 1);
-  const base = ['id', 'type', 'transform', 'color', 'thickness', 'opacity'];
+  const base = ['id', 'type', 'transform', 'color', 'thickness', 'opacity', ...layerName(a, path)];
   let fields: string[];
   switch (a.type) {
     case 'rect': case 'rectFill': case 'ellipse': case 'spotlight': case 'blur': case 'pixelate': case 'text': {
       rect(a, path); fields = ['x', 'y', 'w', 'h'];
-      if (a.type === 'rect' && Object.hasOwn(a, 'radius')) {
+      if ((a.type === 'rect' || a.type === 'rectFill') && Object.hasOwn(a, 'radius')) {
         fields.push('radius'); number(a.radius, `${path}.radius`, 0, RECT_RADIUS_MAX);
       }
       if (a.type === 'spotlight') { fields.push('dimOpacity'); number(a.dimOpacity, `${path}.dimOpacity`, 0, 1); }
@@ -72,7 +80,10 @@ function annotation(v: unknown, path: string): RecordValue {
     }
     case 'line': case 'arrow':
       fields = ['start', 'end']; point(a.start, `${path}.start`); point(a.end, `${path}.end`);
-      if (a.type === 'arrow') { fields.push('style', 'control'); choice(a.style, ARROW_STYLES, `${path}.style`); point(a.control, `${path}.control`); }
+      if (a.type === 'line' && Object.hasOwn(a, 'control')) { fields.push('control'); point(a.control, `${path}.control`); }
+      if (a.type === 'arrow') { fields.push('style', 'control'); choice(a.style, ARROW_STYLES, `${path}.style`); point(a.control, `${path}.control`);
+        if (Object.hasOwn(a, 'curved')) { fields.push('curved'); if (typeof a.curved !== 'boolean') fail(`${path}.curved`); }
+      }
       break;
     case 'pencil': case 'highlighter':
       fields = ['points'];
@@ -132,12 +143,22 @@ function validate(value: unknown): asserts value is PshotFile {
   const w = integer(image.w, 'image.w'), h = integer(image.h, 'image.h');
   dimensions(w,h);
   png(image.png, w, h);
-  const d = object(f.document, 'document'); keys(d, ['image', 'w', 'h', 'crop', 'annotations', ...(Object.hasOwn(d,'sources')?['sources']:[])], 'document');
+  const d = object(f.document, 'document'); keys(d, ['image', 'w', 'h', 'crop', 'annotations', ...(Object.hasOwn(d,'workspace')?['workspace']:[]), ...(Object.hasOwn(d,'sources')?['sources']:[]), ...(Object.hasOwn(d,'background')?['background']:[]),...(Object.hasOwn(d,'presentationShadow')?['presentationShadow']:[])], 'document');
+  if(Object.hasOwn(d,'workspace')){
+    const ws=object(d.workspace,'document.workspace');keys(ws,['version','imageOrder'],'document.workspace');
+    if(ws.version!==1)fail('document.workspace.version');
+    const count=1+(Array.isArray(d.sources)?d.sources.length:0),order=ws.imageOrder;
+    if(!Array.isArray(order)||order.length!==count||new Set(order).size!==count||order.some(i=>!Number.isInteger(i)||i<0||i>=count))fail('document.workspace.imageOrder');
+  }
+  if(Object.hasOwn(d,'presentationShadow')&&typeof d.presentationShadow!=='boolean')fail('document.presentationShadow');
+  if(Object.hasOwn(d,'background'))validateBackground(d.background);
   let totalPixels=w*h;
+  const backgroundFill=(d.background as EditorDocument['background'])?.fill;
+  if(backgroundFill?.type==='image')totalPixels+=backgroundFill.w*backgroundFill.h;
   if(Object.hasOwn(d,'sources')){
     if(!Array.isArray(d.sources)||d.sources.length>256)fail('document.sources');
     Array.from(d.sources).forEach((v,i)=>{
-      const path=`document.sources[${i}]`,s=object(v,path);keys(s,['w','h','ref','transform'],path);
+      const path=`document.sources[${i}]`,s=object(v,path);keys(s,['w','h','ref','transform',...layerName(s,path)],path);
       const sw=integer(s.w,`${path}.w`),sh=integer(s.h,`${path}.h`);matrix(s.transform,`${path}.transform`);
       dimensions(sw,sh);totalPixels+=sw*sh;if(totalPixels>134217728)fail(path,'sources limit: 128 Mpx maximum');
       const ref=string(s.ref,`${path}.ref`);
@@ -152,12 +173,16 @@ function validate(value: unknown): asserts value is PshotFile {
   }
   const dw = integer(d.w, 'document.w'), dh = integer(d.h, 'document.h');
   for (const [bw,bh] of [[w,h],[dw,dh]]) if (bw>16384 || bh>16384 || bw*bh>67108864) fail('dimensions','16384 px / 64 Mpx maximum');
-  const source = object(d.image, 'document.image'); keys(source, ['w', 'h', 'ref', 'transform'], 'document.image');
+  const source = object(d.image, 'document.image'); keys(source, ['w', 'h', 'ref', 'transform', ...layerName(source, 'document.image')], 'document.image');
   if (source.w !== w || source.h !== h) fail('document.image', 'source dimensions mismatch');
   string(source.ref, 'document.image.ref'); matrix(source.transform, 'document.image.transform');
   if (d.crop !== null) {
     const c = object(d.crop, 'document.crop'); keys(c, ['x', 'y', 'w', 'h'], 'document.crop'); rect(c, 'document.crop');
-    if ((c.x as number) < 0 || (c.y as number) < 0 || (c.x as number) + (c.w as number) > dw || (c.y as number) + (c.h as number) > dh) fail('document.crop', 'outside canvas');
+    if (!d.workspace && ((c.x as number) < 0 || (c.y as number) < 0 || (c.x as number) + (c.w as number) > dw || (c.y as number) + (c.h as number) > dh)) fail('document.crop', 'outside canvas');
+  }
+  if(Object.hasOwn(d,'background')||d.presentationShadow){
+    const c=d.crop as {x:number;y:number;w:number;h:number}|null;
+    presentationGeometry(c?Math.floor(c.x+c.w)-Math.ceil(c.x):dw,c?Math.floor(c.y+c.h)-Math.ceil(c.y):dh,d.background as EditorDocument['background'],d.presentationShadow as boolean|undefined);
   }
   if (!Array.isArray(d.annotations) || d.annotations.length>10000) fail('document.annotations', 'annotations limit: 10000 maximum');
   const ids = new Set<string>(); let count = 0;

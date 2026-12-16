@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {act} from 'react';
+import {numberInput,setNumber} from './numberField.testSupport';
 import {createRoot} from 'react-dom/client';
 import {expect,it,vi} from 'vitest';
 
@@ -42,16 +43,11 @@ it('présente le document et les propriétés avant l’image, même avec un nom
  expect(s.host.querySelector('header')?.textContent).toContain('Enregistré');
  const sections=Array.from(s.host.querySelectorAll('aside .ps-section'));
  expect(sections[0].textContent).toContain('Rectangle');
- expect(sections.map(e=>e.querySelector('.t-cap')?.textContent).filter(Boolean)).toEqual(['Style','Couleur','Image','Calques · 1']);
+ expect(sections.map(e=>e.querySelector('.t-cap')?.textContent).filter(Boolean)).toEqual(['Style','Couleur','Image','Calques · 3']);
  expect(s.host.querySelector('.ed-tip')).toBeNull();
- expect(s.host.querySelector('.ed-toolbar')?.getAttribute('tabindex')).toBe('0');
- const toolbar=s.host.querySelector<HTMLElement>('.ed-toolbar')!;
- Object.defineProperties(toolbar,{clientWidth:{value:400},scrollWidth:{value:1200}});
- const scrollKey=async(key:string)=>act(async()=>{toolbar.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));});
- await scrollKey('End');expect(toolbar.scrollLeft).toBe(1200);
- await scrollKey('Home');expect(toolbar.scrollLeft).toBe(0);
- await scrollKey('ArrowRight');expect(toolbar.scrollLeft).toBe(200);
- await scrollKey('ArrowLeft');expect(toolbar.scrollLeft).toBe(0);
+ const toolbar=s.host.querySelector<HTMLElement>('.ed-toolbar [role="scrollbar"]')!;
+ expect(toolbar.getAttribute('aria-orientation')).toBe('horizontal');
+ expect(s.host.querySelector(`[id="${toolbar.getAttribute('aria-controls')}"]`)?.classList.contains('ps-lscroll__vp')).toBe(true);
  await s.click('Rotation 90°');expect(s.host.querySelector('header')?.textContent).toContain('modifié');
  await s.click('Enregistrer le projet (Ctrl+S)');
  expect(s.host.querySelector('.ps-titlebar__title')?.textContent).toBe('été capture.pshot');
@@ -62,11 +58,24 @@ it.each([96])('préserve une épaisseur chargée de %s sans défaut logique ni m
  const original=file();const data={...original,document:{...original.document,annotations:original.document.annotations.map(a=>({...a,thickness}))}};
  const s=await setup({json:serialize(data),path:'SYNTH.pshot'});try{
  await act(async()=>s.host.querySelector<HTMLButtonElement>('.ed-layer')!.click());
- expect(s.host.querySelector<HTMLInputElement>('input[aria-label="Épaisseur"]')?.value).toBe(String(thickness));
+ expect(numberInput(s.host,'Épaisseur')?.value).toBe(String(thickness));
  expect(s.report().annotations[0].thickness).toBe(thickness);expect(s.report().canUndo).toBe(false);
  await s.click('Enregistrer le projet (Ctrl+S)');
  expect(parse(b.invoke.mock.calls.find(([c])=>c==='project_save')![1].json).document.annotations[0].thickness).toBe(thickness);
  }finally{await s.dispose();}
+});
+it('reopens world crop, reorders original via DS keyboard, cancels save without loss, saves and reopens exact workspace',async()=>{
+ const f=file();const document={...f.document,crop:{x:-50,y:-30,w:500,h:160},workspace:{version:1 as const,imageOrder:[1,0]},image:{...f.document.image,name:'Original monde',transform:[1,0,0,1,-20,-10] as const}};
+ const s=await setup({json:serialize({...f,document}),path:'SYNTH.pshot'});let saved='';try{
+ expect(s.report().crop).toEqual(document.crop);expect(s.report().workspace.imageOrder).toEqual([1,0]);
+ await act(async()=>s.host.querySelector('[data-image-index="0"]')!.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',altKey:true,bubbles:true})));
+ expect(s.report().workspace.imageOrder).toEqual([0,1]);
+ b.invoke.mockImplementation(async()=>null);await s.click('Enregistrer le projet (Ctrl+S)');expect(s.host.textContent).toContain('modifié');expect(s.report().crop).toEqual(document.crop);
+ await s.click('Annuler (Ctrl+Z)');expect(s.report().workspace.imageOrder).toEqual([1,0]);
+ b.invoke.mockImplementation(async c=>c==='project_save'?'SYNTH.pshot':null);await s.click('Enregistrer le projet (Ctrl+S)');
+ saved=b.invoke.mock.calls.filter(([c])=>c==='project_save').at(-1)![1].json;expect(parse(saved).document).toEqual(document);
+ }finally{await s.dispose();}
+ const reopened=await setup({json:saved,path:'SYNTH.pshot'});try{expect(reopened.report().crop).toEqual(document.crop);expect(reopened.report().workspace.imageOrder).toEqual([1,0]);expect(reopened.report().image).toEqual(document.image);}finally{await reopened.dispose();}
 });
 it('reopens without Quick Access, restores source canvases and saves editable original bytes',async()=>{
  const s=await setup();try{
@@ -100,6 +109,8 @@ it('save cancellation during native close keeps the window and modifications',as
  const s=await setup();try{
  await s.click('Rotation 90°');b.invoke.mockImplementation(async c=>c==='project_confirm_close'?'save':null);
  const preventDefault=vi.fn();await act(async()=>b.onClose.mock.calls.at(-1)![0]({preventDefault}));
+ await act(async()=>Array.from(s.host.querySelectorAll<HTMLButtonElement>('dialog button')).find(b=>b.textContent==='Enregistrer')!.click());
+ expect(b.invoke.mock.calls.some(([c])=>c==='project_save')).toBe(true);
  expect(preventDefault).toHaveBeenCalled();expect(b.close).not.toHaveBeenCalled();expect(s.host.textContent).toContain('modifié');
  }finally{await s.dispose();}
 });
@@ -110,6 +121,37 @@ it('edits made while saving remain dirty after the older snapshot is saved',asyn
  await s.click('Enregistrer le projet (Ctrl+S)');await s.click('Rotation 90°');
  await act(async()=>finish('C:/été capture.pshot'));expect(s.host.textContent).toContain('modifié');
  const saved=parse(b.invoke.mock.calls.find(([c])=>c==='project_save')![1].json);expect(saved.document.w).toBe(100);expect(s.report().w).toBe(400);
+ }finally{await s.dispose();}
+});
+it.each(['unexpected','cancel',''])('never closes for non-explicit discard/save confirmation: %s',async choice=>{
+ const s=await setup();try{
+ await s.click('Rotation 90°');b.invoke.mockImplementation(async c=>c==='project_confirm_close'?choice:null);
+ await s.click('Fermer');expect(b.close).not.toHaveBeenCalled();expect(s.host.textContent).toContain('modifié');
+ }finally{await s.dispose();}
+});
+it.each(['cancelled','failed'])('save %s during close preserves the document',async outcome=>{
+ const s=await setup();try{
+ await s.click('Rotation 90°');b.invoke.mockImplementation(async c=>{if(c==='project_save'&&outcome==='failed')throw new Error('disque plein');return null;});
+ await s.click('Fermer');await act(async()=>Array.from(s.host.querySelectorAll<HTMLButtonElement>('dialog button')).find(b=>b.textContent==='Enregistrer')!.click());expect(b.close).not.toHaveBeenCalled();expect(s.host.textContent).toContain('modifié');
+ expect(b.invoke.mock.calls.some(([c])=>c==='project_save')).toBe(true);
+ }finally{await s.dispose();}
+});
+it('offers the three DS choices, traps focus and Escape preserves dirty work',async()=>{
+ const s=await setup();try{
+ await s.click('Rotation 90°');await s.click('Fermer');
+ const dialog=s.host.querySelector('[role="dialog"]');expect(dialog).not.toBeNull();
+ expect(Array.from(dialog!.querySelectorAll('button')).map(b=>b.textContent)).toEqual(['Enregistrer','Ne pas enregistrer','Annuler']);
+ expect(document.activeElement?.textContent).toBe('Annuler');
+ await act(async()=>dialog!.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true})));expect(document.activeElement?.textContent).toBe('Enregistrer');
+ expect(b.invoke.mock.calls.some(([c])=>c==='project_confirm_close')).toBe(false);
+ await act(async()=>dialog!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
+ expect(s.host.querySelector('[role="dialog"]')).toBeNull();expect(b.close).not.toHaveBeenCalled();expect(s.host.textContent).toContain('modifié');
+ }finally{await s.dispose();}
+});
+it('explicit discard closes without saving the dirty project',async()=>{
+ const s=await setup();try{
+ await s.click('Rotation 90°');b.invoke.mockImplementation(async c=>c==='project_confirm_close'?'discard':null);
+ await s.click('Fermer');await act(async()=>Array.from(s.host.querySelectorAll<HTMLButtonElement>('dialog button')).find(b=>b.textContent==='Ne pas enregistrer')!.click());expect(b.close).toHaveBeenCalledTimes(1);expect(b.invoke.mock.calls.some(([c])=>c==='project_save')).toBe(false);
  }finally{await s.dispose();}
 });
 it('refuses future versions visibly and cannot save the rejected document',async()=>{

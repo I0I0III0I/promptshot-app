@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import {act} from 'react';
+import {numberInput,setNumber} from './numberField.testSupport';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { defaults } from '../settings/model';
@@ -73,14 +74,10 @@ it('règle épaisseur et rayon du rectangle, historique et prochains tracés ave
     await act(async()=>root.render(<Editor id={1}/>));
     await draw(); expect(report().annotations[0].thickness).toBe(4);
     const setRadius=async(value:string)=>{
-      const input=host.querySelector<HTMLInputElement>('input[aria-label="Rayon"]');
+      const input=numberInput(host,'Rayon');
       expect(input, 'contrôle Rayon DS du rectangle contour').not.toBeNull();
-      expect(input!.type).toBe('range');
-      await act(async()=>{
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value);
-        input!.dispatchEvent(new Event('input',{bubbles:true}));
-        input!.dispatchEvent(new Event('change',{bubbles:true}));
-      });
+      expect(input!.getAttribute('role')).toBe('spinbutton');
+      await setNumber(input!,value);
     };
     await setRadius('4');expect(report().annotations[0].radius).toBe(4);
     await setRadius('4');
@@ -96,15 +93,11 @@ it('règle épaisseur et rayon du rectangle, historique et prochains tracés ave
     await click('Rectangle (R)');
     const firstLayer=host.querySelector<HTMLButtonElement>('.ed-layer')!;
     await act(async()=>firstLayer.click());
-    expect(host.querySelector<HTMLInputElement>('input[aria-label="Rayon"]')!.value).toBe('4');
+    expect(numberInput(host,'Rayon')!.value).toBe('4');
     const setWidth=async(value:string)=>{
-      const input=host.querySelector<HTMLInputElement>('input[aria-label="Épaisseur"]');
+      const input=numberInput(host,'Épaisseur');
       expect(input).not.toBeNull();
-      await act(async()=>{
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value);
-        input!.dispatchEvent(new Event('input',{bubbles:true}));
-        input!.dispatchEvent(new Event('change',{bubbles:true}));
-      });
+      await setNumber(input!,value);
     };
     await setWidth('12'); expect(report().annotations[0].thickness).toBe(12);
     await setWidth('12'); // no duplicate history entry for an unchanged value
@@ -112,7 +105,7 @@ it('règle épaisseur et rayon du rectangle, historique et prochains tracés ave
     await click('Rétablir (Ctrl+Y)'); expect(report().annotations[0].thickness).toBe(12);
     await draw(); expect(report().annotations[1].thickness).toBe(12);
     await setWidth('0'); expect(report().annotations[1].thickness).toBe(1);
-    expect(host.querySelector<HTMLInputElement>('input[aria-label="Épaisseur"]')!.value).toBe('1');
+    expect(numberInput(host,'Épaisseur')!.value).toBe('1');
     await draw(); expect(report().annotations[2].thickness).toBe(1);
     await setWidth('999'); expect(report().annotations[2].thickness).toBe(32);
     await setWidth('-1'); expect(report().annotations[2].thickness).toBe(1);
@@ -120,15 +113,15 @@ it('règle épaisseur et rayon du rectangle, historique et prochains tracés ave
     expect(host.querySelector('aside')?.textContent).toContain('Style de flèche');
     const escape=async()=>act(async()=>{window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));});
     await escape();await click('Texte (T)');
-    expect(host.querySelector('input[aria-label="Épaisseur"]')).toBeNull();
-    expect(host.textContent).toContain('Épaisseur non applicable');
+    expect(numberInput(host,'Épaisseur')).toBeNull();
+    expect(host.textContent).not.toContain('Épaisseur non applicable');
     await draw();const text=report().annotations.at(-1);
     expect(text.type).toBe('text');expect(text.thickness).toBe(4);
     // Picking a layer while another tool is active exposes the layer's actual controls.
     await escape();await click('Rectangle (R)');
     const textLayer=Array.from(host.querySelectorAll<HTMLButtonElement>('.ed-layer')).find(b=>b.textContent?.includes('Texte'))!;
     await act(async()=>textLayer.click());
-    expect(host.querySelector('input[aria-label="Épaisseur"]')).toBeNull();
+    expect(numberInput(host,'Épaisseur')).toBeNull();
     expect(host.querySelector('input[value="Texte"]')).not.toBeNull();
     await escape();await click('Surligneur (H)');
     vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({drawImage:()=>{},getImageData:()=>({data:new Uint8ClampedArray(129*129*4)})} as any);
@@ -140,14 +133,14 @@ it('règle épaisseur et rayon du rectangle, historique et prochains tracés ave
     await click('Taille automatique');
     await draw();expect(report().annotations.at(-1).autoSize).toBe(true);
     for(const label of ['Rectangle plein (F)','Texte (T)','Compteur (N)','Flou (B)','Pixeliser (X)','Spotlight (S)','Recadrer (C)']) {
-      await click(label);expect(host.querySelector('input[aria-label="Épaisseur"]'),label).toBeNull();
-      expect(host.querySelector('input[aria-label="Rayon"]'),label).toBeNull();
+      await click(label);expect(numberInput(host,'Épaisseur'),label).toBeNull();
+      if(label==='Rectangle plein (F)')expect(numberInput(host,'Rayon')).not.toBeNull();else expect(numberInput(host,'Rayon'),label).toBeNull();
     }
     for(const [label,type] of [['Rectangle (R)','rect'],['Ellipse (E)','ellipse'],['Ligne (L)','line'],['Flèche (A)','arrow'],['Crayon (P)','pencil']]) {
       await click(label);await setWidth('8');await draw();
       expect(report().annotations.at(-1)).toMatchObject({type,thickness:8});
     }
-    await escape();await click('Rectangle plein (F)');await draw();
+    await escape();await click('Rectangle plein (F)');await setRadius('0');await draw();
     const filled=report().annotations.at(-1);
     expect(filled.type).toBe('rectFill');
     const filledPreview=boundary.rects.filter(props=>props.annId===filled.id).at(-1)!;

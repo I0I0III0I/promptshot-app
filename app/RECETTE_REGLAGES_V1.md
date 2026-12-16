@@ -1,4 +1,18 @@
-# Recette Réglages V1 — à exécuter par le parent sur l’application native
+# Recette Réglages V1 — qualification native partielle
+
+## Résultat natif après intégration
+
+`node tests/native_settings_harness.mjs S02_FINAL_EDITOR --armed` : **15/15 contrôles** sur le binaire SHA-256 `1ff3e327b86514b369dd145858ffd7cb66d8eb6f8f4a24b255c333b9bd628fab`. Fenêtre unique ; six onglets V1 réellement montés ; brouillon sans effet disque/thème ; vraie demande Win32 WM_CLOSE refusée quand sale ; Annuler ; Enregistrer clair/sombre, PNG/JPG et loupe avec relecture du fichier SYNTH. Images/états/rapport dans `tests/out/settings-ui/S02_FINAL_EDITOR/`. Le précédent `S01_NATIVE` passe aussi ; ne pas lui attribuer le hash final.
+
+Canal : vraie WebView de l'application construite, CDP local explicitement activé pour les activations DOM et captures ; WM_CLOSE envoyé par Windows. Ouverture par IPC `open_settings`, **pas par un geste tray physique**. Aucun registre ni installation : démarrage Windows maintenu faux. Les autres scénarios ci-dessous (raccourci effectivement modifié, saisies invalides, dialogue de dossier, démarrage de session et ses échecs réels) restent **non qualifiés nativement** ; les tests unitaires de leurs transactions ne remplacent pas ces parcours. Ce résultat ne clôture pas toute la recette V1.
+
+## S06 — ownership, nettoyage et saisies invalides contre-testés nativement
+
+`tests/native_settings_validation.mjs` prépare dix cas depuis le vrai formulaire : minuteur nul/hors borne/fractionnaire/vide, durée Quick Access négative/hors borne/fractionnaire, raccourci Windows réservé/modificateur répété/F25. Chaque cas exige une modification effective du champ et du statut, une erreur spécifique après Enregistrer, les octets persistés inchangés, puis **la vraie valeur du champ restaurée par Annuler**, sans erreur ni changement du thème appliqué. Il utilise uniquement l'interface CDP déjà opt-in, pas le clavier global ni le registre.
+
+Après réception du correctif d'ownership, le parent a réexécuté **24 tests Python et 18 tests Node** (dont les 12 régressions CDP/Annuler), puis lancé réellement `node tests/native_settings_harness.mjs S06_OWNERSHIP_VALIDATION --armed --validation` : **35/35 contrôles** sur R1 SHA-256 `5dc438cf1d43015be997230a53d7d2c4215800bac4669ce02aee114de12ac40d`. Les dix nouveaux cas passent dans la vraie WebView, erreur spécifique et restauration du champ/disque/thème contrôlées.
+
+Rapport `tests/out/settings-ui/S06_OWNERSHIP_VALIDATION/report.json` : `app_exit_verified`, `owned_processes_exit_verified`, `job_empty_verified` et `debug_endpoint_closed` tous vrais. L'application a été lancée suspendue, assignée à un Job Object privé avant reprise ; WM_CLOSE n'est autorisé qu'après contrôle HWND/PID/FILETIME/image avec handles conservés. `tasklist` relu après le run : aucun `promptshot.exe`. **Revue indépendante du correctif encore demandée**, pas de commit ni de clôture globale présumés. Cette qualification Settings n'étend pas la sûreté à tous les anciens lanceurs de bancs ; le parent `ui_review_harness.py` reste à traiter séparément.
 
 ## État de livraison hors bureau
 

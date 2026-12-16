@@ -1,0 +1,6 @@
+# F02 clôture documentaire — low, pas de développement
+Racine C:/Users/<utilisateur>/Documents/PromptShot. Agent F02 terminé limite 55 itérations, code/tests livrés mais V3_F02_RESULTAT.md absent. Sol 6.1 LOW, 6 minutes/16 itérations. Lire V3_MISSION_F02.md, GOAL_V3.md, fichiers Pinned/pinned.rs et preuves ciblées app/tests/out/v3-f02/. Aucun code modifié, aucune UI/tests/build à relancer, pas de nouveau modèle/délégation. S01-I modifie capture/history en parallèle, ne pas y toucher.
+
+Écrire seulement app/V3_F02_RESULTAT.md : changements réels et décisions plages/pas, commandes/logs exacts, résultats RED/GREEN, limites natives et statut de compilation au moment réellement testé. Attention verification.json rapporte 1028 tests, dernier agent annonce 1029 et CSS ajouté après : lire les DERNIERS logs afin de distinguer les étapes et source finale ; ne pas inventer une couverture finale à partir d'un résumé ancien. Si preuve finale manquante, écrire NON VÉRIFIÉ sans relancer une campagne. Identifier ce qui est nécessaire pour review F02/F03 et le candidat suivant. Ne pas considérer le code sortie 1 de limite d'itérations comme échec produit.
+
+Préserver staging, tous fichiers et autres rapports. Pas d'édition ETAT/DECISIONS ni manifeste de preuve. Conclusion concise et exploitable, pas un rapport historique de 100 lignes.

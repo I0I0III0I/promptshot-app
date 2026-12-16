@@ -1,0 +1,13 @@
+import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { parse, serialize } from '../../src/editor/model/pshot';
+const src = 'app/tests/out/v2-history-final-preflight/offline-1793716642692451400/synthetic.pshot';
+const dir = 'app/tests/out/v2-history-handoff-input-prepared';
+const file = parse(readFileSync(src, 'utf8'));
+const bytes = serialize(file);
+parse(bytes);
+mkdirSync(dir, {recursive:true});
+writeFileSync(`${dir}/synthetic.pshot`, bytes, {flag:'wx'});
+writeFileSync(`${dir}/synthetic.png`, Buffer.from(file.image.png, 'base64'), {flag:'wx'});
+writeFileSync(`${dir}/codec.json`, JSON.stringify({source:src, codec:'actual parse/serialize/parse', sha256:createHash('sha256').update(bytes).digest('hex')},null,2), {flag:'wx'});
+console.log('Actual TS codec parse/serialize/parse PASS');

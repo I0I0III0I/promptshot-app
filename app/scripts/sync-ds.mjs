@@ -5,5 +5,5 @@ import { cpSync, rmSync } from 'node:fs';
 const from = new URL('../../design/promptshot-ui/', import.meta.url);
 const to = new URL('../src/ds/', import.meta.url);
 rmSync(to, { recursive: true, force: true });
-for (const d of ['styles', 'components', 'flow']) cpSync(new URL(`src/${d}`, from), new URL(d, to), { recursive: true });
+for (const d of ['styles', 'components', 'flow', 'lib']) cpSync(new URL(`src/${d}`, from), new URL(d, to), { recursive: true });
 console.log('design system copié dans src/ds');

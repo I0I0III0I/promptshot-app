@@ -1,5 +1,9 @@
 # Objectif permanent : terminer la V2 — Présenter et retrouver
 
+## Résultat final — objectif atteint avec réserves acceptées
+
+`RAPPORT_V2.md` livré, puis validation finale explicite de I0I0III0I : « Oui j'accepte », à la question incluant les réserves du rapport et la vérification différée de persistance des préréglages après relance. V2 clôturée avec réserves acceptées ; candidat SHA `1ba5f9ad289a66762cd3b1339b584f8043fa35056645beaa14b12566949148de`. Les tests manquants restent non exécutés, les verdicts historiques ne changent pas. Arrêt du goal V2 ; ne pas commencer V3 sans nouvelle instruction.
+
 ## Mandat
 I0I0III0I demande explicitement de créer et démarrer le goal V2, comme pour la V1. La V1 est clôturée avec réserves acceptées : voir RAPPORT_V1.md et DECISIONS_V1.md. Enchaîner les étapes de PLAN_V2.md sans validation technique entre elles ; consigner les décisions dans DECISIONS_V2.md. Fin : RAPPORT_V2.md avec preuves et limites, puis validation de I0I0III0I. Ne pas commencer la V3.
 

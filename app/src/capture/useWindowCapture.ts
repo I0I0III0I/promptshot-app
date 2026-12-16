@@ -1,0 +1,119 @@
+import { useEffect, useRef, useState } from 'react';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { captureApi } from './api';
+
+type Operation = {
+  transparent: boolean; id?: number; dispatched: boolean; cancelled: boolean;
+  settled: boolean; unlisten: UnlistenFn[];
+};
+type Result = { requestId: number; transparent?: boolean; mode?: string; error?: string };
+
+/** Owns only native-issued reservation IDs. No PNG/path delivery or alpha fabrication in JS. */
+export function useWindowCapture(onEnd: () => void, sessionId?: string) {
+  const live = useRef(true);
+  const operation = useRef<Operation | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [consumed, setConsumed] = useState(false);
+  const current = (op: Operation) => live.current && operation.current === op;
+  const release = (op: Operation) => { op.unlisten.splice(0).forEach(fn => fn()); };
+  const close = async (op: Operation, dismiss = false) => {
+    if (!current(op)) return;
+    // Dispatch/terminal visibility is native and serialized with request retirement.
+    // Explicit error dismissal is scoped by ID + caller + native selection generation.
+    if (dismiss && op.id !== undefined) await captureApi.dismissWindowTransparent(op.id);
+    if (current(op)) onEnd();
+  };
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      const op = operation.current;
+      if (!op) return;
+      op.cancelled = true; release(op);
+      if (op.id !== undefined && !op.settled) void captureApi.cancelWindowTransparent(op.id).catch(() => {});
+    };
+  }, []);
+  const capture = async (hwnd: number, transparent: boolean, presentationShadow?: boolean) => {
+    if (operation.current || consumed) return;
+    const op: Operation = { transparent, dispatched: false, cancelled: false, settled: false, unlisten: [] };
+    operation.current = op; setBusy(true); setError('');
+    try {
+      if (!transparent) {
+        await captureApi.finishWindow(hwnd, presentationShadow, sessionId);
+        if (current(op)) onEnd();
+        return;
+      }
+      const terminal = (kind: 'done' | 'error' | 'cancelled', result: Result) => {
+        if (!current(op) || op.settled || op.id === undefined || result.requestId !== op.id) return;
+        if (kind === 'done' && (result.transparent !== true || result.mode !== 'window')) return;
+        op.settled = true; release(op); setBusy(false);
+        if (kind === 'error') {
+          setConsumed(true);
+          setError(`Capture transparente impossible : ${result.error ?? 'erreur WGC'}. Relancez une sélection ; aucun repli opaque automatique.`);
+
+        } else void close(op).catch(e => { if (current(op)) setError(String(e)); });
+      };
+      for (const [name, kind] of [['capture-done', 'done'], ['window-transparent-error', 'error'], ['window-transparent-cancelled', 'cancelled']] as const) {
+        const un = await listen<Result>(name, event => terminal(kind, event.payload));
+        if (!current(op)) { un(); return; }
+        op.unlisten.push(un);
+      }
+      const started = await listen<{ sessionId: string; requestId: number }>('window-transparent-started', ({ payload }) => {
+        if (current(op) && !op.settled && payload.requestId === op.id && (sessionId === undefined || payload.sessionId === sessionId)) {
+          op.dispatched = true; setConsumed(true);
+        }
+      });
+      if (!current(op)) { started(); return; }
+      op.unlisten.push(started);
+      const id = await captureApi.reserveWindowTransparent(hwnd, sessionId);
+      if (!Number.isSafeInteger(id) || id <= 0) throw new Error('WGC : identifiant natif non représentable exactement ; relancez la sélection.');
+      op.id = id;
+      if (!current(op) || op.cancelled) {
+        await captureApi.cancelWindowTransparent(id);
+        if (current(op)) {
+          // Scoped reservation cancellation does NOT end the native Window selection.
+          // Keep it usable; closing it would strand an active native session.
+          op.settled = true; release(op); operation.current = null; setBusy(false);
+          setError('Demande annulée. Choisissez une fenêtre ou Échap pour fermer la sélection.');
+        }
+        return;
+      }
+      // Submission is reversible until native acceptance, not itself consumption.
+      await captureApi.finishWindowTransparent(id, sessionId, presentationShadow);
+      if (current(op) && !op.settled) { op.dispatched = true; setConsumed(true); }
+
+    } catch (e) {
+      // Correlated terminal events are authoritative, even before IPC acknowledgement.
+      if (op.settled) return;
+      release(op);
+      if (op.id !== undefined && !op.settled) void captureApi.cancelWindowTransparent(op.id).catch(() => {});
+      op.settled = true;
+      if (current(op)) {
+        setBusy(false); setError(String(e));
+        if (op.dispatched) { setConsumed(true); }
+        else { setConsumed(false); operation.current = null; }
+      }
+    }
+  };
+  const cancel = async () => {
+    const op = operation.current;
+    if (op) {
+      if (!op.transparent) { setError('Demande opaque déjà transmise : attendez la réponse.'); return; }
+      if (op.settled) { try { await close(op, true); } catch (e) { if (current(op)) setError(String(e)); } return; }
+      if (op.cancelled) return;
+      op.cancelled = true;
+      if (op.id === undefined) return; // reservation reply will cancel its own ID, never a newer session
+      try {
+        await captureApi.cancelWindowTransparent(op.id);
+        // After dispatch wait for the native terminal event, not just cancel acknowledgement.
+      } catch (e) { if (current(op)) { op.cancelled = false; setError(`Annulation WGC : ${String(e)}`); } }
+      return;
+    }
+    const idle: Operation = { transparent: false, dispatched: false, cancelled: false, settled: false, unlisten: [] };
+    operation.current = idle; setBusy(true);
+    try { await captureApi.cancelSelection(sessionId); if (current(idle)) onEnd(); }
+    catch (e) { if (current(idle)) { operation.current = null; setBusy(false); setError(String(e)); } }
+  };
+  return { capture, cancel, busy, error, consumed };
+}

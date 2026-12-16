@@ -101,13 +101,6 @@ fn prepare_drag(png: &[u8], dir: &Path) -> Result<(std::path::PathBuf, Vec<u8>),
         .map_err(|e| e.to_string())?
         .to_rgba8();
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let mut file = tempfile::Builder::new()
-        .prefix("PromptShot-")
-        .suffix(".png")
-        .tempfile_in(dir)
-        .map_err(|e| e.to_string())?;
-    file.write_all(png).map_err(|e| e.to_string())?;
-    file.as_file().sync_all().map_err(|e| e.to_string())?;
     // Never enlarge tiny exports; preserve their exact flattened pixels
     // when already below the thumbnail size.
     let k = (336.0 / image.width() as f64)
@@ -122,7 +115,8 @@ fn prepare_drag(png: &[u8], dir: &Path) -> Result<(std::path::PathBuf, Vec<u8>),
     thumb
         .write_to(&mut out, image::ImageFormat::Png)
         .map_err(|e| e.to_string())?;
-    let (_, path) = file.keep().map_err(|e| e.to_string())?;
+    let path = crate::editor::output_names::write_unique(dir,
+        &crate::editor::output_names::file_name(std::time::SystemTime::now(), "png")?, png)?;
     Ok((path, out.into_inner()))
 }
 #[derive(serde::Deserialize)]
@@ -193,7 +187,7 @@ pub async fn editor_export(
                 .set_parent(&window)
                 .set_title("Enregistrer en PNG — image aplatie")
                 .add_filter("Image PNG", &["png"])
-                .set_file_name("PromptShot.png")
+                .set_file_name(crate::editor::output_names::file_name(std::time::SystemTime::now(), "png")?)
                 .save_file()
             else {
                 return Ok(OutputResult::status("cancelled"));

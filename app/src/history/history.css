@@ -1,0 +1,22 @@
+/* Geometry from prototype_template.html:1017–1076 and its .hc rules:598–601.
+   Theme-aware DS tokens replace the feature export's hardcoded dark palette. */
+.history-window { display:flex; flex-direction:column; height:100vh; min-height:0; background:var(--s1); color:var(--tx); }
+.history-layout { display:flex; flex:1; min-height:0; position:relative; }
+.history-layout > nav { min-height:0; flex:none; }
+.history-nav { width:220px; height:100%; background:var(--s1); border-right:1px solid var(--line); }
+.history-nav > .ps-lscroll__vp { padding:12px 10px; display:flex; flex-direction:column; gap:2px; }
+.history-retention { margin-top:auto; padding:12px 8px; display:flex; flex-direction:column; gap:8px; border-top:1px solid var(--line); }
+.history-main { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; background:var(--grad-app); }
+.history-scroll { flex:1; min-height:0; }
+.history-scroll > .ps-lscroll__vp { padding:14px 18px 80px; display:flex; flex-direction:column; gap:6px; }
+.history-heading { display:flex; align-items:center; gap:8px; }
+.history-heading > button { margin-left:auto; }
+.history-selection { position:absolute; left:calc(220px + (100% - 220px) / 2); bottom:20px; transform:translateX(-50%); }
+.history-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
+.history-card { display:flex; flex-direction:column; gap:8px; min-width:0; border-radius:10px; padding:6px; border:0; background:transparent; color:var(--tx); text-align:left; cursor:pointer; transition:background-color 140ms cubic-bezier(.2,.8,.2,1); }
+.history-card:hover { background:var(--s2); }
+.history-card:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+.history-card.is-sel { background:var(--sel-soft); box-shadow:inset 0 0 0 1.5px var(--sel); }
+.history-thumb { display:block; position:relative; width:100%; aspect-ratio:16/10; border-radius:6px; overflow:hidden; box-shadow:0 0 0 1px var(--line); }
+.history-thumb img { width:100%; height:100%; object-fit:contain; }
+.history-card .t-trunc { max-width:100%; }

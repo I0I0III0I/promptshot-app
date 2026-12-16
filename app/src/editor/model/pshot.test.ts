@@ -9,6 +9,14 @@ function mutated(change: (value: any) => void): string {
   const value = JSON.parse(JSON.stringify(file())); change(value); return JSON.stringify(value);
 }
 describe('pshot v1', () => {
+  it('round trips explicit workspace extension with world crop and image order; rejects malformed permutations',()=>{
+    const f:any=file();f.document.sources=[{...f.document.image,ref:`data:image/png;base64,${png}`}];
+    f.document.workspace={version:1,imageOrder:[1,0]};f.document.crop={x:-120,y:-40,w:500,h:200};
+    expect(parse(serialize(f))).toEqual(f);
+    for(const imageOrder of [[0,0],[0],[0,2],[-1,0],[0,1.5]]){const bad=structuredClone(f);bad.document.workspace.imageOrder=imageOrder;expect(()=>serialize(bad)).toThrow();}
+    const bad=structuredClone(f);bad.document.workspace.version=2;expect(()=>serialize(bad)).toThrow();
+    delete bad.document.workspace;expect(()=>serialize(bad)).toThrow(/outside/);
+  });
   it('round trips outline radius without upgrading version or materializing absent legacy fields', () => {
     const legacy=file();
     expect(parse(serialize(legacy))).toEqual(legacy);
@@ -24,9 +32,23 @@ describe('pshot v1', () => {
       expect(()=>serialize(f),String(radius)).toThrow();
       if (radius !== undefined) expect(()=>parse(JSON.stringify(f)),String(radius)).toThrow();
     }
-    for (const type of ['rectFill','ellipse']) {
+    for (const type of ['ellipse']) {
       expect(()=>parse(mutated(f=>{f.document.annotations.find((a:any)=>a.type===type).radius=4;}))).toThrow();
     }
+  });
+  it('round trips bounded layer names and filled radius; preserves absent legacy fields',()=>{
+    const f=file();
+    const named={...f,document:{...f.document,image:{...f.document.image,name:'Capture été'},sources:[{...f.document.image,ref:`data:image/png;base64,${png}`,name:'Image ajoutée'}],annotations:f.document.annotations.map(a=>({...a,name:`Calque ${a.id}`,...(a.type==='rectFill'?{radius:20}:{})}))}};
+    expect(parse(serialize(named))).toEqual(named);
+    expect(Object.hasOwn(parse(serialize(f)).document.image,'name')).toBe(false);
+    for(const name of ['', ' ', 'x'.repeat(129), 'line\nbreak', null, 7, undefined]) {
+      for(const target of ['annotation','image','source']) {
+        const bad:any=structuredClone(named);const item=target==='annotation'?bad.document.annotations[0]:target==='image'?bad.document.image:bad.document.sources[0];item.name=name;
+        expect(()=>serialize(bad)).toThrow();
+        if(name!==undefined)expect(()=>parse(JSON.stringify(bad))).toThrow();
+      }
+    }
+    for(const radius of [-1,21,null,'4']){const bad:any=structuredClone(named);bad.document.annotations.find((a:any)=>a.type==='rectFill').radius=radius;expect(()=>serialize(bad)).toThrow();}
   });
   it('round trips optional original sources without flattening legacy objects',()=>{
     const original=file();const combined={...original,document:{...original.document,sources:[{w:200,h:100,ref:`data:image/png;base64,${png}`,transform:[1,0,0,1,300,0] as const}]}};

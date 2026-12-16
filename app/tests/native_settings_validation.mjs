@@ -14,9 +14,9 @@ export async function runValidationCases({ settings, file, out, check, until, cl
     ['quick-negative', 'Quick Access', 'Fermeture automatique', '-1', 'quickAccessSeconds', 'Durée invalide : quickAccessSeconds'],
     ['quick-above', 'Quick Access', 'Fermeture automatique', '301', 'quickAccessSeconds', 'Durée invalide : quickAccessSeconds'],
     ['quick-fraction', 'Quick Access', 'Fermeture automatique', '1.5', 'quickAccessSeconds', 'Durée invalide : quickAccessSeconds'],
-    ['shortcut-windows', 'Raccourcis', 'Raccourci de capture de zone', 'Win+Shift+S', 'areaShortcut', 'Win réservé'],
-    ['shortcut-duplicate', 'Raccourcis', 'Raccourci de capture de zone', 'Ctrl+Ctrl+S', 'areaShortcut', 'Modificateur répété'],
-    ['shortcut-f25', 'Raccourcis', 'Raccourci de capture de zone', 'Ctrl+Shift+F25', 'areaShortcut', 'F1–F24 requis'],
+    ['shortcut-windows', 'Raccourcis', 'Raccourci All-In-One', 'Win+Shift+S', 'areaShortcut', 'Win réservé'],
+    ['shortcut-duplicate', 'Raccourcis', 'Raccourci All-In-One', 'Ctrl+Ctrl+S', 'areaShortcut', 'Modificateur répété'],
+    ['shortcut-f25', 'Raccourcis', 'Raccourci All-In-One', 'Ctrl+Shift+F25', 'areaShortcut', 'F1–F24 requis'],
   ];
   const inputExpression = label => `(()=>{const labels=[...document.querySelectorAll('label')].filter(x=>x.textContent.trim()===${JSON.stringify(label)});if(labels.length!==1)throw new Error('Expected one input label');const input=document.getElementById(labels[0].htmlFor);if(!(input instanceof HTMLInputElement)||input.disabled)throw new Error('Expected enabled input');return input;})()`;
   for (const [name, tab, label, value, key, expectedError] of cases) {

@@ -124,19 +124,42 @@ pub fn place(hwnd: HWND, m: &Monitor, show: bool) {
 /// Windows refuse SetForegroundWindow à un processus en arrière-plan : on rattache temporairement
 /// notre fil d'entrée à celui de la fenêtre active (méthode documentée AttachThreadInput).
 pub fn force_foreground(hwnd: HWND) -> bool {
+    force_foreground_traced(hwnd, |_| {})
+}
+
+/// Same operations and order; the normal caller supplies a monomorphized no-op.
+/// Only the guarded editor diagnostic supplies timestamps (no extra Win32 queries).
+pub(crate) fn force_foreground_traced(hwnd: HWND, mut mark:impl FnMut(&str)) -> bool {
     use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
     unsafe {
+        mark("foreground_query_begin");
         let fg = GetForegroundWindow();
-        if fg == hwnd { return true; }
+        mark("foreground_query_end");
+        if fg == hwnd { mark("foreground_already_active"); return true; }
+        mark("foreground_threads_begin");
         let me = GetCurrentThreadId();
         let other = if fg.is_null() { 0 } else { GetWindowThreadProcessId(fg, null_mut()) };
-        let attached = other != 0 && other != me && AttachThreadInput(other, me, 1) != 0;
+        mark("foreground_threads_end");
+        let attached = other != 0 && other != me && {
+            mark("attach_begin");
+            let ok=AttachThreadInput(other, me, 1) != 0;
+            mark("attach_end");ok
+        };
+        mark("bring_to_top_begin");
         BringWindowToTop(hwnd);
+        mark("bring_to_top_end");
+        mark("set_foreground_begin");
         SetForegroundWindow(hwnd);
+        mark("set_foreground_end");
+        mark("win32_focus_begin");
         SetFocus(hwnd);
-        if attached { AttachThreadInput(other, me, 0); }
-        GetForegroundWindow() == hwnd
+        mark("win32_focus_end");
+        if attached { mark("detach_begin"); AttachThreadInput(other, me, 0); mark("detach_end"); }
+        mark("foreground_verify_begin");
+        let result=GetForegroundWindow() == hwnd;
+        mark("foreground_verify_end");
+        result
     }
 }
 

@@ -26,7 +26,7 @@ it.each([[false,false],[true,false],[false,true],[true,true]])('consomme le snap
 });
 it('le minuteur consomme 7 secondes et ne déclenche qu’une fois', async () => {
  await act(async () => root.render(<Overlay index={0} />));
- await act(async () => start({payload:{mode:'timer',active:0,seconds:7}}));
+ await act(async () => start({payload:{mode:'timer',active:0,seconds:7,sessionId:'81'}}));
  expect(host.querySelector('[data-testid="timer-count"]')?.textContent).toBe('7');
  await act(async () => vi.advanceTimersByTimeAsync(6900));
  expect(native.invoke.mock.calls.filter(([c]) => c==='timer_fire')).toHaveLength(0);

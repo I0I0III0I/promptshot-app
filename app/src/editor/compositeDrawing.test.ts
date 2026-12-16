@@ -4,6 +4,8 @@ import { IDENTITY, TEXT_STYLES, type Annotation, type EditorDocument, type Matri
 import { redactPreview } from './privacyPreview';
 import { arrowGeometry } from './arrowGeometry';
 import { smoothStroke } from './strokeGeometry';
+import { layoutText } from './textDrawing';
+import { counterInk } from './counterDrawing';
 
 const colors = { light: '#fefefe', dark: '#010101' };
 const base = { id: 'a', transform: IDENTITY, color: '#123456' as const, thickness: 2, opacity: 1 };
@@ -35,6 +37,7 @@ function recordingCanvas() {
   ctx.save = () => { trace('save', []); stack.push({ matrix, state: state() }); };
   ctx.restore = () => { trace('restore', []); const saved = stack.pop()!; matrix = saved.matrix; Object.assign(ctx, saved.state); };
   ctx.setTransform = (...m: number[]) => { matrix = m as unknown as Matrix; trace('setTransform', m); };
+  ctx.getTransform = () => ({ transformPoint: ({x,y}: {x:number;y:number}) => ({x:matrix[0]*x+matrix[2]*y+matrix[4],y:matrix[1]*x+matrix[3]*y+matrix[5]}) });
   for (const name of ['clearRect', 'beginPath', 'rect', 'clip', 'moveTo', 'lineTo', 'closePath', 'stroke', 'fill',
     'fillRect', 'strokeRect', 'ellipse', 'arc', 'strokeText', 'setLineDash']) {
     ctx[name] = (...args: unknown[]) => trace(name, args);
@@ -42,7 +45,8 @@ function recordingCanvas() {
   ctx.drawImage = (...args: unknown[]) => { trace('drawImage', args); bytes = (args[0] as { data: Uint8ClampedArray }).data.slice(); };
   ctx.fillText = (value: string, x: number, y: number) => {
     trace('fillText', [value, x, y]);
-    bytes.set([value.charCodeAt(0), 19, 27, 255], (y * 8 + x) * 4);
+    const offset = (Math.floor(y) * 8 + Math.floor(x)) * 4;
+    if(offset>=0 && offset+4<=bytes.length)bytes.set([value.charCodeAt(0), 19, 27, 255], offset);
   };
   ctx.measureText = (value: string) => ({ width: value.length });
   ctx.getImageData = (...args: unknown[]) => {
@@ -80,8 +84,8 @@ describe('renderComposite vector tools', () => {
       expect(r.ctx.textAlign).toBe('center');
       expect(r.ctx.textBaseline).toBe('middle');
       expect(r.ctx.font).toBe('2px "Geist Variable"');
-      expect(r.ctx.fillStyle).toBe(colors.light);
-      expect(r.ctx.globalAlpha).toBe(0.5);
+      expect(r.ctx.fillStyle).toBe(counterInk(base.color,0.5,[...source().data]));
+      expect(r.ctx.globalAlpha).toBe(1);
       expect(r.matrix()).toEqual(matrix);
     });
     renderComposite(r.ctx, documentWith([annotation]), source() as unknown as CanvasImageSource, colors);
@@ -111,10 +115,10 @@ describe('renderComposite vector tools', () => {
     const geometry = arrowGeometry(annotation);
     renderComposite(r.ctx, documentWith([annotation]), source() as unknown as CanvasImageSource, colors);
     expect(r.events.filter(e => e.name === 'lineTo').map(e => e.args)).toEqual([
-      ...geometry.points.slice(1).map(p => [p.x, p.y]),
+      ...geometry.shaftPoints.slice(1).map(p => [p.x, p.y]),
       ...geometry.heads.flatMap(head => head.points.slice(1).map(p => [p.x, p.y])),
     ]);
-    expect(r.events.filter(e => e.name === 'stroke')).toHaveLength(1);
+    expect(r.events.filter(e => e.name === 'stroke')).toHaveLength(geometry.shaftPoints.length > 1 ? 1 : 0);
     expect(r.events.filter(e => e.name === 'fill')).toHaveLength(geometry.heads.length);
     for (const e of r.events.filter(e => ['stroke', 'fill'].includes(e.name))) {
       expect(e).toMatchObject({ matrix: annotation.transform, alpha: 0.6, width: geometry.strokeWidth, ink: base.color });
@@ -205,7 +209,8 @@ describe('renderComposite context contract', () => {
     const event = r.events.find(e => e.name === 'fillText')!;
     expect(event.matrix).toEqual(matrix);
     expect(event.alpha).toBe(0.4);
-    expect(event.args).toEqual(['Hi', 2, 0]);
+    const line = layoutText(annotation, value=>value.length).lines[0];
+    expect(event.args).toEqual([line.text, line.x, line.y]);
     expect(r.events.filter(e => e.name === 'setTransform' && e.args.join() === matrix.join())).toHaveLength(1);
     expect(r.depth()).toBe(0);
   });
@@ -245,8 +250,8 @@ describe('renderComposite ordered privacy', () => {
     ];
     renderComposite(r.ctx, documentWith(annotations), source() as unknown as CanvasImageSource, colors);
     expect(r.events.filter(e => ['drawImage', 'stroke', 'fill', 'fillText', 'getImageData', 'putImageData'].includes(e.name)).map(e => e.name)).toEqual([
-      'drawImage', 'stroke', 'fill', 'stroke', 'stroke', 'stroke', 'fill', 'fill', 'stroke',
-      'getImageData', 'putImageData', 'stroke', 'fill', 'fillText', 'fill', 'getImageData', 'putImageData', 'fillText',
+      'drawImage', 'stroke', 'fill', 'stroke', 'stroke', 'fill', 'fill', 'stroke',
+      'getImageData', 'putImageData', 'stroke', 'getImageData', 'fill', 'fillText', 'fill', 'getImageData', 'putImageData', 'fillText',
     ]);
   });
 

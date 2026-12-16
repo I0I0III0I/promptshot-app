@@ -140,7 +140,8 @@ it('compose le readout dans l’en-tête Couleur et les favoris sous les teintes
   expect(heading.textContent).toBe('Couleur');
   expect(heading.parentElement).toBe(readout.parentElement);
   expect(readout.textContent).toBe('#123456');
-  expect(section.querySelector('input')).toBeNull();
+  expect(section.querySelector('input')?.closest('.ps-input')).not.toBeNull();
+  expect(section.querySelector('label')?.textContent).toBe('Couleur personnalisée');
   const spectrumRow = section.querySelector('[aria-label="Rose"]')!.parentElement!;
   const favoritesRow = section.querySelector('[aria-label="Favori #ABCDEF"]')!.parentElement!;
   expect(spectrumRow.parentElement).toBe(section);

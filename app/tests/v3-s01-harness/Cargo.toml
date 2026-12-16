@@ -1,0 +1,11 @@
+[package]
+name = "v3-s01-harness"
+version = "0.0.0"
+edition = "2021"
+publish = false
+[workspace]
+[dependencies]
+png = "0.17"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }
+[lib]
+path = "lib.rs"

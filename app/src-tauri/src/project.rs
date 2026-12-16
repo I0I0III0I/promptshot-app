@@ -1,6 +1,7 @@
 //! Editable projects: bounded IO, atomic replacement and launch routing.
 use std::path::{Path, PathBuf};
 const MAX_BYTES: u64 = 96 * 1024 * 1024;
+include!("project_background.rs");
 fn validate_json(json: &str) -> Result<(), String> {
     use base64::Engine;
     if json.len() as u64 > MAX_BYTES {
@@ -24,6 +25,20 @@ fn validate_json(json: &str) -> Result<(), String> {
         f["document"]["w"].as_u64().unwrap_or(0),
         f["document"]["h"].as_u64().unwrap_or(0),
     )?;
+    if let Some(ws)=f["document"].get("workspace") {
+        let object=ws.as_object().ok_or("Invalid workspace")?;
+        if object.len()!=2 || ws["version"]!=1 || !object.contains_key("imageOrder") {return Err("Invalid workspace fields/version".into());}
+        let order=ws["imageOrder"].as_array().ok_or("Invalid workspace imageOrder")?;
+        let count=1+f["document"]["sources"].as_array().map_or(0,Vec::len);
+        let mut seen=std::collections::HashSet::new();
+        if order.len()!=count || order.iter().any(|v|v.as_u64().map_or(true,|i|i>=count as u64||!seen.insert(i))) {return Err("Invalid workspace imageOrder".into());}
+        let c=&f["document"]["crop"];
+        if !c.is_null() {
+            let r=c.as_object().ok_or("Invalid world crop")?;
+            if r.len()!=4 || ["x","y","w","h"].iter().any(|k|c[*k].as_f64().map_or(true,|v|!v.is_finite())) || c["w"].as_f64().unwrap()<=0.0 || c["h"].as_f64().unwrap()<=0.0 {return Err("Invalid world crop".into());}
+        }
+    }
+    validate_background_document(&f["document"])?;
     let mut pixels = 0u64;
     let mut raster =
         |encoded: &str, w: u64, h: u64, format: image::ImageFormat| -> Result<(), String> {
@@ -118,6 +133,10 @@ fn validate_json(json: &str) -> Result<(), String> {
             )?;
         }
     }
+    if f["document"]["background"]["fill"]["type"] == "image" {
+        let bg = &f["document"]["background"]["fill"];
+        raster(bg["ref"].as_str().unwrap().strip_prefix("data:image/png;base64,").unwrap(), bg["w"].as_u64().unwrap(), bg["h"].as_u64().unwrap(), image::ImageFormat::Png)?;
+    }
     Ok(())
 }
 fn read_project(path: &Path) -> Result<String, String> {
@@ -210,23 +229,15 @@ fn open_path(app: &AppHandle, path: &Path) -> Result<(), String> {
         json,
         path: path.to_string_lossy().into_owned(),
     };
-    let label = crate::editor::create(app)?;
-    // pending() must never expose a document before editor_ready can show it.
-    crate::editor::prepare_project(app, &label);
-    app.state::<ProjectState>().windows.lock().unwrap().insert(
-        label.clone(),
-        Project {
-            assignment: assignment.clone(),
-            accepted: false,
-        },
-    );
-    if let Err(e) = app.emit_to(&label, "editor-load", assignment) {
-        if let Some(w) = app.get_webview_window(&label) {
-            let _ = w.destroy();
-        }
-        forget(app, &label);
-        return Err(e.to_string());
-    }
+    crate::editor::create(app, |label| {
+        // In-memory only, serialized with generation invalidation in forget.
+        // pending() must never expose a document before ready can show it.
+        crate::editor::prepare_project(app, label);
+        app.state::<ProjectState>().windows.lock().unwrap().insert(
+            label.into(),
+            Project { assignment: assignment.clone(), accepted: false },
+        );
+    }, |label| app.emit_to(label, "editor-load", assignment.clone()).map_err(|e|e.to_string()))?;
     Ok(())
 }
 /// Both Windows launch paths consume project arguments, including refused files.
@@ -316,13 +327,17 @@ pub async fn project_save(
         } else {
             None
         };
-        let path = path.or_else(|| {
+        let path = match path {
+            Some(path) => Some(path),
+            None => {
+            let default_name = crate::editor::output_names::file_name(std::time::SystemTime::now(), "pshot")?;
             rfd::FileDialog::new()
                 .set_title("Enregistrer le projet éditable (sources incluses)")
                 .add_filter("Projet PromptShot", &["pshot"])
-                .set_file_name("Capture.pshot")
+                .set_file_name(&default_name)
                 .save_file()
-        });
+            }
+        };
         let Some(path) = path else { return Ok(None) };
         if !path
             .extension()

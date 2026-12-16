@@ -18,6 +18,25 @@ function textFont(annotation: TextAnnotation): string {
  * All overflowing lines remain available: clipping never edits the source text.
  */
 export function layoutText(annotation: TextAnnotation, measureText: (text: string) => number): TextLayout {
+  if (annotation.style === 'banner' || annotation.style === 'speech') {
+    // Reserve the silhouette's diagonal corners/tail, not just its outer bounds.
+    const pad = Math.min(annotation.fontSize * 0.2, annotation.w / 8, annotation.h / 8);
+    const notch = Math.min(annotation.fontSize * 0.4, annotation.w / 4, annotation.h / 4);
+    const tail = annotation.style === 'speech' ? Math.min(annotation.fontSize * 0.6, annotation.w / 4, annotation.h / 4) : 0;
+    const side = annotation.style === 'banner' ? notch + pad : pad;
+    const inner = { x: annotation.x + side, y: annotation.y + pad, w: Math.max(0, annotation.w - side * 2), h: Math.max(0, annotation.h - pad * 2 - tail) };
+    // Uniform font fitting, never Canvas maxWidth glyph distortion. The stored
+    // size remains the user's maximum; source text and local family are intact.
+    let size = annotation.fontSize;
+    let result: TextLayout;
+    for (let attempt = 0; ; attempt++) {
+      result = layoutText({ ...annotation, ...inner, style: 'plain', fontSize: size }, text => measureText(text) * size / annotation.fontSize);
+      const height = result.lines.length * result.lineHeight;
+      if (height <= inner.h || size <= 1 || attempt >= 30) break;
+      size = Math.max(1, size * Math.min(0.95, inner.h / height));
+    }
+    return result;
+  }
   const lineHeight = annotation.fontSize * 1.2;
   const clip = { x: annotation.x, y: annotation.y, w: Math.max(0, annotation.w), h: Math.max(0, annotation.h) };
   const x = clip.x + (annotation.align === 'center' ? clip.w / 2 : annotation.align === 'right' ? clip.w : 0);
@@ -86,7 +105,8 @@ export function drawText(
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
     const layout = layoutText(annotation, text => ctx.measureText(text).width);
-    const { x, y, w, h } = layout.clip;
+    ctx.font = layout.font;
+    const { x, y, w, h } = annotation;
     ctx.beginPath();
     ctx.rect(x, y, w, h);
     ctx.clip();

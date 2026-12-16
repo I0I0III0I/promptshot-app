@@ -15,20 +15,24 @@ const MAX_CLOSED: usize = 5;
 
 pub struct Item {
     pub id: u64,
-    pub png: Vec<u8>,
-    pub thumb: Vec<u8>,
+    pub png: Arc<Vec<u8>>,
+    pub thumb: Arc<Vec<u8>>,
     pub w: u32,
     pub h: u32,
     pub at: SystemTime,
     pub mode: Mode,
     pub saved: Option<PathBuf>,
     pub copied: bool,
+    pub presentation_shadow: Option<bool>,
     /// Écran du curseur au moment de la capture : la pile s'y affiche.
     pub monitor: Monitor,
 }
 
 #[derive(Clone, Serialize)]
-pub struct ItemInfo { id: u64, w: u32, h: u32, bytes: usize, at: u64, mode: Mode, saved: Option<String>, copied: bool }
+pub struct ItemInfo { id: u64, w: u32, h: u32, bytes: usize, at: u64, mode: Mode, saved: Option<String>, copied: bool,
+    #[serde(rename = "presentationShadow", skip_serializing_if = "Option::is_none")]
+    presentation_shadow: Option<bool>,
+}
 
 impl Item {
     fn info(&self) -> ItemInfo {
@@ -36,6 +40,7 @@ impl Item {
             id: self.id, w: self.w, h: self.h, bytes: self.png.len(),
             at: self.at.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
             mode: self.mode, saved: self.saved.as_ref().map(|p| p.to_string_lossy().into_owned()), copied: self.copied,
+            presentation_shadow: self.presentation_shadow,
         }
     }
 }
@@ -50,14 +55,20 @@ pub struct QuickState {
 }
 
 pub(crate) struct EditorSnapshot {
-    png: Vec<u8>,
-    thumb: Vec<u8>,
+    pub(crate) png: Arc<Vec<u8>>,
+    thumb: Arc<Vec<u8>>,
     info: ItemInfo,
 }
 
 impl QuickState {
+    /// Épingler n'admet que les cartes Quick actuelles, jamais un ID d'une autre fenêtre.
+    pub(crate) fn active_snapshot(&self, id: u64) -> Option<Arc<EditorSnapshot>> {
+        let items = self.items.lock().unwrap();
+        let it = items.iter().find(|i| i.id == id)?;
+        Some(Arc::new(EditorSnapshot { png: it.png.clone(), thumb: it.thumb.clone(), info: it.info() }))
+    }
     pub(crate) fn editor_original(&self,label:&str)->Option<Vec<u8>>{
-        self.editors.lock().unwrap().get(label).map(|s|s.png.clone())
+        self.editors.lock().unwrap().get(label).map(|s|s.png.as_ref().clone())
     }
     pub(crate) fn editor_snapshot(&self, id: u64) -> Option<Arc<EditorSnapshot>> {
         // Même ordre que push : items -> closed. Aucun appel de fenêtre sous ces verrous.
@@ -80,12 +91,12 @@ impl QuickState {
     }
 
     fn image(&self, id: u64, full: bool) -> Option<Vec<u8>> {
-        let pick = |i: &Item| if full { i.png.clone() } else { i.thumb.clone() };
+        let pick = |i: &Item| if full { i.png.as_ref().clone() } else { i.thumb.as_ref().clone() };
         let items = self.items.lock().unwrap();
         let closed = self.closed.lock().unwrap();
         items.iter().chain(closed.iter()).find(|i| i.id == id).map(pick).or_else(|| {
             self.editors.lock().unwrap().values().find(|s| s.info.id == id)
-                .map(|s| if full { s.png.clone() } else { s.thumb.clone() })
+                .map(|s| if full { s.png.as_ref().clone() } else { s.thumb.as_ref().clone() })
         })
     }
 
@@ -120,6 +131,10 @@ pub fn prepare(app: &AppHandle) -> tauri::Result<()> {
 
 /// Nouvelle capture : vignette calculée depuis les pixels BGRA (pas de décodage du PNG).
 pub fn push(app: &AppHandle, mode: Mode, rect: Rect, bgra: &[u8], png: Vec<u8>) {
+    push_with_presentation(app, mode, rect, bgra, png, None);
+}
+
+pub(crate) fn push_with_presentation(app: &AppHandle, mode: Mode, rect: Rect, bgra: &[u8], png: Vec<u8>, presentation_shadow: Option<bool>) {
     let (w, h) = (rect.w as u32, rect.h as u32);
     let mut rgba = bgra.to_vec();
     for p in rgba.chunks_exact_mut(4) { p.swap(0, 2); p[3] = 255; }
@@ -134,22 +149,57 @@ pub fn push(app: &AppHandle, mode: Mode, rect: Rect, bgra: &[u8], png: Vec<u8>) 
         }
         None => png.clone(),
     };
+    push_encoded_with_presentation(app, mode, rect, png, thumb, presentation_shadow);
+}
+
+/// Encoded originals are immutable. Transparent WGC uses the straight-RGBA
+/// encoder/thumbnail seam, never the V1 BGRA conversion that forces alpha=255.
+pub(crate) fn push_encoded(app: &AppHandle, mode: Mode, rect: Rect, png: Vec<u8>, thumb: Vec<u8>) {
+    push_encoded_with_presentation(app, mode, rect, png, thumb, None);
+}
+
+pub(crate) fn push_encoded_with_presentation(app: &AppHandle, mode: Mode, rect: Rect, png: Vec<u8>, thumb: Vec<u8>, presentation_shadow: Option<bool>) {
+    let at = SystemTime::now();
+    let (w, h) = (rect.w as u32, rect.h as u32);
     let mons = screen::monitors();
     let (cx, cy) = screen::cursor();
     let monitor = mons.iter().find(|m| m.contains(cx, cy)).or_else(|| mons.iter().find(|m| m.primary)).cloned()
         .unwrap_or_else(|| mons[0].clone());
     let st = app.state::<QuickState>();
     let id = st.next.fetch_add(1, Ordering::SeqCst) + 1;
+    // Arc<Vec> moves each existing buffer without reallocating/copying payload
+    // (unlike converting Vec into Arc<[u8]>). Quick/pins and the bounded actor
+    // retain the same immutable bytes. Restore adapters never call push.
+    let (png, thumb) = (Arc::new(png), Arc::new(thumb));
+    crate::history_adapter::capture(app, id, at, mode, &png, &thumb);
     {
         let mut items = st.items.lock().unwrap();
-        items.push(Item { id, png, thumb, w, h, at: SystemTime::now(), mode, saved: None, copied: false, monitor });
+        items.push(Item { id, png, thumb, w, h, at, mode, saved: None, copied: false, monitor, presentation_shadow });
         while items.len() > MAX_CARDS {
             let old = items.remove(0);
             remember_closed(&st, old);
         }
     }
     changed(app);
-    crate::editor::prewarm(app);
+    crate::editor::prewarm(app,id);
+}
+
+// Memory-only restore: validated store snapshot, original date, no saved/project path.
+pub(crate) fn restore_history_snapshot(st: &QuickState, entry: crate::history_store::Entry, mons: &[Monitor], (cx,cy): (i32,i32)) -> Result<u64, String> {
+    let mode = Mode::parse(&entry.record.mode).ok_or("mode historique invalide")?;
+    let millis = u64::try_from(entry.record.captured_at).map_err(|_| "date historique invalide")?;
+    let at = UNIX_EPOCH.checked_add(std::time::Duration::from_millis(millis)).ok_or("date historique invalide")?;
+    let monitor = mons.iter().find(|m| m.contains(cx,cy)).or_else(|| mons.iter().find(|m|m.primary)).or_else(||mons.first()).cloned().ok_or("aucun écran disponible pour restaurer la capture")?;
+    let id = st.next.fetch_add(1, Ordering::SeqCst) + 1;
+    let mut items = st.items.lock().unwrap();
+    items.push(Item { id, png: Arc::new(entry.original), thumb: Arc::new(entry.thumbnail), w: entry.record.width, h: entry.record.height, at, mode, saved: None, copied: false, monitor, presentation_shadow: None });
+    while items.len() > MAX_CARDS { remember_closed(st, items.remove(0)); }
+    Ok(id)
+}
+pub(crate) fn restore_history(app: &AppHandle, entry: crate::history_store::Entry) -> Result<u64, String> {
+    let id = restore_history_snapshot(&app.state::<QuickState>(), entry, &screen::monitors(), screen::cursor())?;
+    changed(app);
+    Ok(id)
 }
 
 fn remember_closed(st: &QuickState, it: Item) {
@@ -215,23 +265,7 @@ pub fn quick_copy(app: AppHandle, id: u64, st: State<'_, QuickState>) -> Result<
     Ok(())
 }
 
-/// Nom de fichier horodaté, en heure locale : « PromptShot 2026-10-29 à 12.03.45.png ».
-fn file_name(at: SystemTime, ext: &str) -> String {
-    use windows_sys::Win32::{Foundation::{FILETIME, SYSTEMTIME}, System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime}};
-    let t = at.duration_since(UNIX_EPOCH).unwrap_or_default();
-    let ft100 = (t.as_nanos() / 100) as u64 + 116_444_736_000_000_000;
-    let ft = FILETIME { dwLowDateTime: ft100 as u32, dwHighDateTime: (ft100 >> 32) as u32 };
-    let (mut utc, mut loc): (SYSTEMTIME, SYSTEMTIME) = unsafe { (std::mem::zeroed(), std::mem::zeroed()) };
-    unsafe { FileTimeToSystemTime(&ft, &mut utc); SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut loc); }
-    format!("PromptShot {:04}-{:02}-{:02} à {:02}.{:02}.{:02}.{ext}", loc.wYear, loc.wMonth, loc.wDay, loc.wHour, loc.wMinute, loc.wSecond)
-}
-
-fn unique(dir: &std::path::Path, name: &str) -> PathBuf {
-    let p = dir.join(name);
-    if !p.exists() { return p; }
-    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
-    (2..).map(|n| dir.join(format!("{stem} ({n}).{ext}"))).find(|p| !p.exists()).unwrap()
-}
+use crate::editor::output_names::{file_name, write_unique};
 
 /// Encode au format demandé (PNG sans perte, ou JPG qualité 90).
 fn encode(png: &[u8], jpg: bool) -> Result<Vec<u8>, String> {
@@ -247,9 +281,7 @@ fn save_capture(s: &crate::settings::Settings, png: &[u8], at: SystemTime) -> Re
     let jpg = s.image_format == "jpg";
     let dir = PathBuf::from(&s.save_directory);
     std::fs::create_dir_all(&dir).map_err(|e| format!("dossier {} : {e}", dir.display()))?;
-    let path = unique(&dir, &file_name(at, if jpg { "jpg" } else { "png" }));
-    std::fs::write(&path, encode(png, jpg)?).map_err(|e| format!("écriture : {e}"))?;
-    Ok(path)
+    write_unique(&dir, &file_name(at, if jpg { "jpg" } else { "png" })?, &encode(png, jpg)?)
 }
 
 /// Enregistre dans le dossier et au format des réglages ; renvoie le chemin.
@@ -315,14 +347,12 @@ pub fn quick_restore(app: AppHandle) -> Result<(), String> { try_restore(&app) }
 
 pub fn annotate_last(app: &AppHandle) {
     let id = app.state::<QuickState>().items.lock().unwrap().last().map(|i| i.id);
-    if let Some(id) = id { let _ = quick_annotate(app.clone(), id); }
+    if let Some(id) = id { let app=app.clone();tauri::async_runtime::spawn(async move {if let Err(e)=quick_annotate(app,id).await{eprintln!("annoter : {e}");}}); }
 }
 
 fn write_drag_png(dir: &std::path::Path, png: &[u8], at: SystemTime) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let path = unique(dir, &file_name(at, "png"));
-    std::fs::write(&path, png).map_err(|e| e.to_string())?;
-    Ok(path)
+    write_unique(dir, &file_name(at, "png")?, png)
 }
 
 /// Drag always gets a fresh PNG, independent of a saved JPG or externally modified file.
@@ -337,7 +367,7 @@ pub fn quick_drag(app: AppHandle, id: u64, st: State<'_, QuickState>) -> Result<
         let _drag_guard=drag_guard;
         let Some(w) = a.get_webview_window(LABEL) else { return };
         let b = a.clone();
-        let r = drag::start_drag(&w, drag::DragItem::Files(vec![path]), drag::Image::Raw(thumb), move |res, _| {
+        let r = drag::start_drag(&w, drag::DragItem::Files(vec![path]), drag::Image::Raw(thumb.as_ref().clone()), move |res, _| {
             crate::capture::test_hook_pub("drag.json", &json!({ "id": id, "dropped": matches!(res, drag::DragResult::Dropped) }));
             let _ = b.emit_to(LABEL, "quick-drag-end", id);
         }, drag::Options::default());
@@ -347,13 +377,25 @@ pub fn quick_drag(app: AppHandle, id: u64, st: State<'_, QuickState>) -> Result<
 
 /// Annoter : ouvre l'éditeur sur cette capture ; la carte quitte la pile (elle reste restaurable).
 #[tauri::command]
-pub fn quick_annotate(app: AppHandle, id: u64) -> Result<(), String> {
+pub async fn quick_annotate(app: AppHandle, id: u64) -> Result<(), String> {
+    let trace=crate::editor::phase::Trace::new(Some(id));
+    trace.phase("annotate.ipc_entered",None);
     crate::flow(&app, json!({ "type": "OPEN", "scene": "editor" }));
-    crate::editor::open(&app, id)?;
-    let st = app.state::<QuickState>();
-    let it = { let mut items = st.items.lock().unwrap(); items.iter().position(|i| i.id == id).map(|k| items.remove(k)) };
-    if let Some(it) = it { remember_closed(&st, it); changed(&app); }
+    // Await real attribution; a queued request is not yet a successful opening.
+    trace.phase("annotate.open_entered",None);
+    let opened=crate::editor::open_traced(&app, id,&trace).await;
+    trace.phase("annotate.open_returned",Some(opened.is_ok()));
+    if let Err(error)=&opened { trace.error("annotate.error",error); }
+    opened?;
+    annotated(&app,id);
+    trace.phase("annotate.completed",Some(true));
     Ok(())
+}
+
+fn annotated(app:&AppHandle,id:u64){
+    let st=app.state::<QuickState>();
+    let it={let mut items=st.items.lock().unwrap();items.iter().position(|i|i.id==id).map(|k|items.remove(k))};
+    if let Some(it)=it{remember_closed(&st,it);changed(app);}
 }
 
 /// La page mesure sa pile (px CSS) ; la fenêtre est placée dans le coin choisi de la zone de travail de
@@ -398,8 +440,67 @@ fn abs_rects(v: &serde_json::Value, x: i32, y: i32, k: f64) -> serde_json::Value
 }
 
 #[cfg(test)]
+#[path = "quick_history_tests.rs"]
+mod history_tests;
+
+#[cfg(test)]
 mod editor_lifetime_tests {
     use super::*;
+
+    #[test]
+    fn pinned_original_is_window_owned_and_outlives_quick_eviction() {
+        let st = QuickState::default();
+        st.items.lock().unwrap().push(item(1));
+        let pins = crate::pinned::PinnedState::default();
+        let snapshot = st.active_snapshot(1).unwrap();
+        let weak = Arc::downgrade(&snapshot);
+        let a = pins.retain(snapshot);
+        let b = pins.retain(st.active_snapshot(1).unwrap());
+        let payload = Arc::downgrade(&pins.original(&a).unwrap());
+        let it = st.items.lock().unwrap().remove(0); remember_closed(&st, it);
+        for id in 2..=12 { remember_closed(&st, item(id)); }
+        assert!(st.active_snapshot(1).is_none());
+        assert!(st.image(1, true).is_none(), "pins must not leak into global ID lookup");
+        assert_eq!(&*pins.original(&a).unwrap(), &vec![1; 12]);
+        assert!(pins.original("quick").is_none());
+        assert!(pins.original("pinned-unknown").is_none());
+        pins.forget(&a); pins.forget(&a);
+        assert!(weak.upgrade().is_none());
+        assert!(payload.upgrade().is_some(), "second window still owns the same original bytes");
+        assert_eq!(&*pins.original(&b).unwrap(), &vec![1; 12]);
+        pins.forget(&b);
+        assert!(payload.upgrade().is_none(), "last owner must release the original buffer");
+        assert!(pins.original(&b).is_none());
+        assert_eq!(st.closed.lock().unwrap().len(), MAX_CLOSED);
+    }
+
+    #[test]
+    fn failed_pinned_creation_releases_reservation_without_consuming_source() {
+        let st = QuickState::default(); st.items.lock().unwrap().push(item(1));
+        let pins = crate::pinned::PinnedState::default();
+        let snapshot = st.active_snapshot(1).unwrap();
+        let weak = Arc::downgrade(&snapshot);
+        let label = pins.retain(snapshot);
+        pins.forget(&label); // same rollback used by build failure
+        assert!(weak.upgrade().is_none());
+        assert!(pins.original(&label).is_none());
+        assert_eq!(st.items.lock().unwrap().len(), 1);
+        assert_eq!(st.image(1, true), Some(vec![1; 12]));
+        assert!(st.active_snapshot(999).is_none());
+    }
+
+    #[test]
+    fn pin_admission_rejects_other_callers_and_editor_only_ids() {
+        let st = QuickState::default(); st.items.lock().unwrap().push(item(1));
+        assert!(crate::pinned::admit("quick", &st, 1).is_ok());
+        for caller in ["hub", "editor-1", "pinned-1", "quick-extra"] {
+            assert!(crate::pinned::admit(caller, &st, 1).is_err());
+        }
+        st.pin_editor("editor-1", st.editor_snapshot(1).unwrap());
+        let it = st.items.lock().unwrap().remove(0); remember_closed(&st, it);
+        assert!(crate::pinned::admit("quick", &st, 1).is_err());
+        assert!(st.editor_original("editor-1").is_some());
+    }
 
     #[test]
     fn restore_keeps_origin_when_cursor_is_on_another_monitor() {
@@ -550,6 +651,24 @@ mod editor_lifetime_tests {
     }
 
     #[test]
+    fn window_alpha_original_survives_quick_pin_close_png_save_and_editor_original() {
+        let raster=crate::window_pixels::from_wgc_bgra(4,1,16,&[99,88,77,0,20,60,100,128,50,25,10,64,24,80,200,255]).unwrap();
+        let png=crate::window_pixels::transparent_png(&raster).unwrap();
+        let thumb=crate::window_pixels::thumbnail_png(&raster).unwrap();
+        let mut i=item(1);i.w=4;i.h=1;i.png=Arc::new(png.clone());i.thumb=Arc::new(thumb.clone());i.mode=Mode::Window;
+        let st=QuickState::default();st.items.lock().unwrap().push(i);
+        st.pin_editor("SYNTH-alpha-editor",st.editor_snapshot(1).unwrap());
+        let i=st.items.lock().unwrap().remove(0);remember_closed(&st,i);
+        assert_eq!(st.image(1,true).unwrap(),png);assert_eq!(st.image(1,false).unwrap(),thumb);
+        let bytes=encode(&st.image(1,true).unwrap(),false).unwrap();
+        assert_eq!(image::load_from_memory(&bytes).unwrap().to_rgba8().as_raw(),&raster.rgba);
+        let dir=tempfile::tempdir().unwrap();
+        let mut settings=crate::settings::Settings::default();settings.image_format="png".into();settings.save_directory=dir.path().to_string_lossy().into_owned();
+        let saved=save_capture(&settings,&bytes,UNIX_EPOCH).unwrap();assert_eq!(std::fs::read(saved).unwrap(),png);
+        st.closed.lock().unwrap().clear();assert_eq!(st.editor_original("SYNTH-alpha-editor").unwrap(),png);
+    }
+
+    #[test]
     fn destroyed_window_releases_only_its_own_assets() {
         let st = QuickState::default();
         st.items.lock().unwrap().extend([item(1), item(2)]);
@@ -628,9 +747,9 @@ mod editor_lifetime_tests {
 
     fn item(id: u64) -> Item {
         Item {
-            id, png: vec![id as u8; 12], thumb: vec![id as u8; 3],
+            id, png: Arc::new(vec![id as u8; 12]), thumb: Arc::new(vec![id as u8; 3]),
             w: 4, h: 3, at: UNIX_EPOCH + std::time::Duration::from_secs(id),
-            mode: Mode::Area, saved: Some(PathBuf::from("capture.png")), copied: true,
+            mode: Mode::Area, saved: Some(PathBuf::from("capture.png")), copied: true, presentation_shadow: None,
             monitor: Monitor { index: 0, name: "test".into(), primary: true,
                 x: 0, y: 0, w: 4, h: 3, scale: 1.0 },
         }

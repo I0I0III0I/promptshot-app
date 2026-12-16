@@ -19,20 +19,23 @@ export const TEXT_STYLES = ['plain', 'filled', 'outlined', 'shadow', 'banner', '
 export type TextStyle = typeof TEXT_STYLES[number];
 export interface AnnotationBase {
   readonly id: string;
+  /** Optional user-facing name, bounded to 128 UTF-16 units; identity is unchanged. */
+  readonly name?: string;
   readonly transform: Matrix;
   readonly color: HexColor;
   readonly thickness: number;
   readonly opacity: number;
 }
-/** Rectangle outline only: optional local-pixel radius, absent = legacy square corners.
+/** Rectangles: optional local-pixel radius, absent = legacy square corners.
  * Affine transforms scale the complete shape; renderers clamp to half its short side. */
 export const RECT_RADIUS_MAX = 20;
 export type BoxAnnotation = AnnotationBase & Rect & (
-  | { readonly type: 'rect'; readonly radius?: number }
-  | { readonly type: 'rectFill' | 'ellipse' }
+  | { readonly type: 'rect' | 'rectFill'; readonly radius?: number }
+  | { readonly type: 'ellipse' }
 );
-export type LineAnnotation = AnnotationBase & { readonly type: 'line'; readonly start: Point; readonly end: Point };
-export type ArrowAnnotation = AnnotationBase & { readonly type: 'arrow'; readonly start: Point; readonly end: Point; readonly style: ArrowStyle; readonly control: Point };
+/** Optional quadratic control; absent = unchanged legacy straight line. */
+export type LineAnnotation = AnnotationBase & { readonly type: 'line'; readonly start: Point; readonly end: Point; readonly control?: Point };
+export type ArrowAnnotation = AnnotationBase & { readonly type: 'arrow'; readonly start: Point; readonly end: Point; readonly style: ArrowStyle; readonly control: Point; /** Absent preserves legacy straight double/thin arrows. */ readonly curved?: boolean };
 export type PencilAnnotation = AnnotationBase & { readonly type: 'pencil'; readonly points: readonly Point[]; readonly smoothing: number };
 export type HighlighterAnnotation = AnnotationBase & { readonly type: 'highlighter'; readonly points: readonly Point[]; readonly autoSize: boolean };
 export type TextAnnotation = AnnotationBase & Rect & { readonly type: 'text'; readonly text: string; readonly style: TextStyle; readonly fontSize: number; readonly fontFamily: string; readonly align: 'left' | 'center' | 'right' };
@@ -42,8 +45,25 @@ export type BlurAnnotation = AnnotationBase & Rect & { readonly type: 'blur'; re
 /** A stored seed makes random pixelation reproducible after reopening. */
 export type PixelateAnnotation = AnnotationBase & Rect & { readonly type: 'pixelate'; readonly blockSize: number; readonly seed: number };
 export type Annotation = BoxAnnotation | LineAnnotation | ArrowAnnotation | PencilAnnotation | HighlighterAnnotation | TextAnnotation | CounterAnnotation | SpotlightAnnotation | BlurAnnotation | PixelateAnnotation;
-export interface ImageReference { readonly w: number; readonly h: number; readonly ref: string }
+export interface ImageReference { readonly w: number; readonly h: number; readonly ref: string; readonly name?: string }
+export interface Background {
+  /** Absent/false preserves legacy manual placement. */
+  readonly autoBalance?: boolean;
+  readonly version: 1;
+  /** Minimum padding on every side, in integer output pixels. */
+  readonly padding: number;
+  readonly ratio: 'auto' | '1:1' | '4:3' | '16:9' | '9:16';
+  readonly alignment: 'top-left' | 'top' | 'top-right' | 'left' | 'center' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right';
+  readonly fill: { readonly type: 'solid'; readonly color: HexColor } | {readonly type:'preset';readonly id:import('./backgroundPresets').BackgroundPresetId} | {readonly type:'image';readonly w:number;readonly h:number;readonly ref:string;readonly fit:'cover'|'contain'};
+}
 export interface EditorDocument {
+  /** Explicit optional .pshot v1 extension. Older strict readers reject it.
+   * Crop is in unbounded world coordinates when present; source ordinals stay stable. */
+  readonly workspace?: {readonly version:1;readonly imageOrder:readonly number[]};
+  /** Synthetic presentation effect, independent of background and originals. */
+  readonly presentationShadow?: boolean;
+  /** Absent = exact legacy raster; dressing is applied after privacy and crop. */
+  readonly background?: Background;
   /** Original image dimensions/reference never change; transform places its pixels. */
   readonly image: ImageReference & { readonly transform: Matrix };
   /** Additional originals, below annotations. Dropped ref = original raster data URL.

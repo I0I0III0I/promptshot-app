@@ -46,10 +46,11 @@ describe('drawText', () => {
     expect(calls[0].method).toBe('save');
     expect(calls.at(-1)?.method).toBe('restore');
     const glyphs = calls.filter(c => c.method === 'fillText');
-    expect(glyphs.map(c => c.args)).toEqual([['hello', 10, 20], ['world', 10, 32]]);
+    const expectedLayout = layoutText(input, measure);
+    expect(glyphs.map(c => c.args)).toEqual(expectedLayout.lines.map(l => [l.text,l.x,l.y]));
     expect(glyphs.every(c => c.state.globalAlpha === 0.3 && c.state.textBaseline === 'top')).toBe(true);
     expect(glyphs.every(c => c.state.textAlign === 'left' && c.state.direction === 'ltr')).toBe(true);
-    expect(calls.filter(c => c.method === 'strokeText')).toHaveLength(style === 'outlined' ? 2 : 0);
+    expect(calls.filter(c => c.method === 'strokeText')).toHaveLength(style === 'outlined' ? expectedLayout.lines.length : 0);
     expect(calls.filter(c => c.method === 'fillRect')).toHaveLength(style === 'filled' ? 1 : 0);
     expect(calls.filter(c => c.method === 'fill')).toHaveLength(['banner', 'speech'].includes(style) ? 1 : 0);
     expect(glyphs[0].state.font).toBe(style === 'mono' ? '10px "Geist Mono Variable"' : '10px "Geist Variable"');

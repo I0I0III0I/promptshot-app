@@ -1,19 +1,50 @@
 # Plan V2 — Présenter et retrouver
 
+**Statut final : V2 clôturée avec réserves acceptées par I0I0III0I (« Oui j'accepte »), après remise de `RAPPORT_V2.md` et question explicite de validation finale incluant la persistance des préréglages non testée après relance.** Les statuts d'attente et jalons ci-dessous sont historiques. Les couvertures manquantes restent des réserves, pas des PASS. Aucun lancement V3 automatique.
+
 Source : GOAL_V2.md et docs/cahier_des_charges_V3.md. Branche v2 ; réserves V1 non rouvertes.
+
+## Synthèse actuelle — soumise à validation, prioritaire sur les jalons historiques ci-dessous
+
+Le rapport `RAPPORT_V2.md` consolide les preuves et remplace les statuts anciens des sous-tranches. Pas de V3. Candidat corrigé réellement exercé : SHA `1ba5f9ad289a66762cd3b1339b584f8043fa35056645beaa14b12566949148de`.
+
+| Étapes | État actuel |
+|---|---|
+| 1 — inventaire | Réalisé ; références, contrats et arbitrages documentés. |
+| 2/3 — arrière-plans | Implémentés, revus et natifs BG PASS ; Auto Balance, ombre et CRUD des presets vérifiés. Persistance des presets après redémarrage même UDF NON EXÉCUTÉE : garde du banc, réserve supplémentaire soumise. |
+| 4 — fenêtre | Transparence SYNTH qualifiée sur candidat historique ; raccord ombre et rendu qualifiés. Quick original sans effet accepté, fond/ombre via Annoter ; pas garantie universelle toutes fenêtres/DPI. |
+| 5 — AIO | Mode Texte natif bilingue, modes de base et Échap/retrigger exercés. Minuteur OFF/ON réel avec changement de mire et pixels post-délai exacts sur candidat corrigé. |
+| 6/7 — historique | Politique/confinement testés ; seed/purge startup/relance même Store/restauration sans ajout/suppression partiellement qualifiés dans les chaînes historiques. Après correctif diagnostic : restauration/suppression/liste vide natives PASS, fermeture normale finale PASS. Chaîne complète A/B non rejouée sur nouvel EXE, preuves non transférées silencieusement. |
+| 8 — OCR/QR | OCR bilingue AIO natif prouvé ; QR exact inerte sur candidat corrigé, sans copie/ouverture automatique. |
+| 9 — intégration | Suites source 1014 frontend, 19 Rust diagnostic, 7 Python et contrôles DS/type/build PASS. PNG réel et save/open `.pshot` fonctionnellement revus ; réserve de sceau acceptée. Pas de campagne exhaustive sur tous les projets V1 ou ressources finales. |
+| 10 — usage/livraison | Contrôle borné clair/sombre, Tab 15 outils, focus/clipping/minimum 720×480 CSS DPI96, visuel renderer/référence et fermeture exit0 naturelle PASS. Avertissement teardown 1412 sans abort conservé. Rapport et chemin candidat livrés ; **validation finale I0I0III0I en attente**, dont réserve presets non testés après relance. |
+
+Aucun contrôle manquant n'est converti en PASS. Quick/historique original-only et réserve de sceau sont acceptés ; cette acceptation ne vaut pas validation automatique de la version. Les sections suivantes conservent la progression historique et ses limites, non des ordres de relancer des bancs.
 
 | Étape | Livrable | Test de sortie | Statut |
 |---|---|---|---|
 | 1 | Inventaire des écrans DS, points d'entrée, format .pshot et capacités natives OCR ; état initial préservé | Carte sources/références, suites de référence, limites explicites | En cours |
-| 2 | Modèle d'arrière-plan versionné, géométrie et compositeur export/projet compatibles | Ancien projet sans fond inchangé ; marges/ratio/alignement/transparence et confidentialité sur raster synthétique | À faire |
-| 3 | Background tool complet : 20 fonds, personnel, préréglages et Auto Balance | Parcours UI DS, undo/redo, persistance, exports aux dimensions attendues, assets locaux | À faire |
-| 4 | Fenêtre avec fond / transparente, ombre activable | Fenêtre synthétique possédée, capture et export alpha/ombre vérifiés sans prétendre isoler toute app tierce | À faire |
-| 5 | All-In-One et routage du raccourci | Sélection modes, taille physique, ratio, mémoire sélection, multi-écrans et annulation/clavier | À faire |
+| 2 | Modèle d'arrière-plan versionné, géométrie et compositeur export/projet compatibles | Ancien projet sans fond inchangé ; marges/ratio/alignement/transparence et confidentialité sur raster synthétique | Implémenté et vérifié CPU : capture 1:1, padding physique, canvas au ratio exact, 9 alignements, crop/confidentialité et codec save/reopen. Rapport tests/out/v2-approved-decisions/summary.md ; export/encodeur et réouverture natifs non qualifiés ici, étape non clôturée |
+| 3 | Background tool complet : 20 fonds, personnel, préréglages et Auto Balance | Parcours UI DS, undo/redo, persistance, exports aux dimensions attendues, assets locaux | Implémenté/testé CPU : panneau DS, 20 fonds, PNG personnel, aperçu final, undo/redo/préréglages locaux et Auto Balance centrant la capture entière. Modèle/rendu/codec revus indépendamment PASS scoped (tests/out/v2-balance-shadow-review/review.json). Ombre raccordée à l'historique Editor et au préflight réel, y compris sans fond ; recette native/visuelle et persistance réelle au redémarrage restantes. Voir tests/out/v2-shadow-integration/summary.md ; étape non clôturée |
+| 4 | Fenêtre avec fond / transparente, ombre activable | Fenêtre synthétique possédée, capture et export alpha/ombre vérifiés sans prétendre isoler toute app tierce | Raccord CPU/offline : Toggle DS Ombre indépendant Opaque/Transparent, ON seulement sur nouvelle sélection UI ; dispatch ciblé → métadonnée Quick optionnelle → document Annoter → aperçu/export et .pshot non destructifs. Quick prévisualise/copie/enregistre/glisse toujours l'original, explicitement indiqué ; ombre uniquement dans Annoter, fond via Arrière-plan. Invariants admission/annulation/événements tardifs retestés, gates IPC/OS/visuel natifs restants ; pas de clôture sur les seules preuves d'intégration (tests/out/v2-shadow-integration/summary.md) |
+| 5 | All-In-One et routage du raccourci | Sélection modes, taille physique, ratio, mémoire sélection, multi-écrans et annulation/clavier | Implémenté/testé CPU : modes V1 préservés et Texte → zone physique figée → panneau OCR bilingue existant, copie seulement explicite, génération native liée aux frames, résultats obsolètes/étrangers refusés, Échap résultat → même sélection puis annulation native ciblée. Rapport tests/out/v2-aio-text/summary.md. IPC/OS/visuel/multi-écrans réels restent non qualifiés ; option minuteur indépendante OFF/durée implémentée/testée CPU, consommée seulement par Plein écran. Timer natif : admission unique caller/génération, callback revalidé après délai, annulation ciblée y compris sans frames ; tests exacts avec OS/horloge doublés, pas preuve Windows. Voir tests/out/v2-aio-timer-fix/summary.md. Nouveau gel/revue/rebuild EXE et recette native nécessaires ; étape non clôturée |
 | 6 | Stockage privé historique 30 jours et purge sûre | Tests borne exacte, dates futures/invalides, suppression limitée, symlinks/traversée ; .pshot et fichiers externes intacts | En cours : politique8tests, stockage/ACL21tests ; revue puis purge restantes |
-| 7 | UI historique : restaurer/supprimer/filtrer | Recette clavier, erreurs, vide, restauration native et persistance après relance privée | À faire |
-| 8 | OCR bilingue et QR locaux intégrés | Anglais + français accentué, QR valides/invalides, erreurs/langues indisponibles, copie texte et aucune dépendance réseau d'exécution | En cours : moteur et commandes OCR revus ; UI/arbitrage et QR restants |
+| 7 | UI historique : restaurer/supprimer/filtrer | Recette clavier, erreurs, vide, restauration native et persistance après relance privée | En cours : UI testée et parcours natif native07 7/7 ; visuel/clavier/thèmes/relance à compléter |
+| 8 | OCR bilingue et QR locaux intégrés | Anglais + français accentué, QR valides/invalides, erreurs/langues indisponibles, copie texte et aucune dépendance réseau d'exécution | Implémenté : arbitrage accepté, sélecteur DS en-US/fr-FR, états pending/erreur/indisponible, raster final confidentiel, copie explicite, QR inerte et résultats obsolètes ignorés ; DOM/adaptateurs vérifiés CPU. OCR Windows déjà lancé non annulable par fermeture ; IPC/WebView, copie et recette bilingue native finale non qualifiés ici. Rapport tests/out/v2-approved-decisions/summary.md ; étape non clôturée |
 | 9 | Intégration réglages/projets/sorties et revue | Tests complets frontend/Rust et build ; revue des sources ; compatibilité .pshot V1 et export confidentiel | À faire |
 | 10 | Recette finale native/visuelle et livraison | Parcours V2 clair/sombre, accessibilité, non-régression, SHA candidat, rapport final et validation I0I0III0I | À faire |
+
+## Handoff historique diagnostique — raccord source, pas qualification native
+
+Le raccord `lib.rs` → admission privée → adaptateur existant → witness du HANDLE Store est maintenant présent dans les vraies sources. Il exige le profil neuf réservé par le guard existant, le witness de session PID/trace courant et un canal pipe possédé ; il ne prend jamais une racine du frontend/JSON/env. Sans canal, le chemin ordinaire `trace/history-data/history-v1` et le resolver production restent inchangés. Store/ACL/purge/politique inchangés.
+
+Preuves offline : `tests/out/v2-history-handoff-integration/summary.md` ; sources exactes/extraites, vrais Store/seeder/owners synthétiques, purge de démarrage du Runtime réel par barrière Stats. **Étapes 6/7 non clôturées.** Pas de produit EXE, campagne/app/WebView ni relance native qualifiée. Le préparateur de protocole A/B est livré ; son raccord au contrôleur original-HANDLE/Job, le allowlist de handles hérités et la lecture indépendante du seed natif restent un gate explicite, pas une attestation fictive. Revue du nouveau canal puis gel neuf candidat/sources/seed/profils A/B avant toute autorisation native.
+
+## Statut final03 et correctif diagnostic borné
+
+Final03 a prouvé un abort test-only : erreur de publication Windows 32 → `.expect` du hook diagnostic → callback COM non déroulable, exit `0xC0000409`. Aucun défaut de l'algorithme History production n'est prouvé par cette panne ; final02 reste de cause/code inconnus. Les deux hooks void sont corrigés au niveau source : FAILED atomique irréversible, stderr brut et témoin borné sous guard existant, pas de panic IO ni retry sans borne. Le consommateur refuse les échecs et reçus requis absents. Rapport : `tests/out/v2-diagnostic-noabort-fix/summary.md` (racine dépôt).
+
+**Pas de V2 complète, pas de nouveau banc ni campagne.** Store/ACL/purge inchangés. Le SHA candidat historique `34619fedd0c5ccf799e30ef4f975a27d015f36eb21c1e79bc857a911524a2f76` reste ancien, non qualifiant pour ces nouvelles sources. Restent réponse delete B, list/Stats post-delete et Quit coopératif, ainsi que les autres gates natifs/visuels déjà ouverts ; aucun EXE construit ni relance ici.
 
 ## Cadence
 Ne pas déclarer une étape achevée sur des tests d'un sous-module seul. Des sous-tranches peuvent être commitées et documentées. Une absence de spécification visuelle ou d'autorisation système ne bloque pas les étapes indépendantes. Les détails techniques d'Auto Balance et ombre seront tirés des modèles avant implémentation ; pas d'algorithme métier inventé silencieusement.

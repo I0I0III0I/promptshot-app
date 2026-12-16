@@ -1,15 +1,30 @@
 //! PromptShot : socle de l'application (zone de notification, raccourci global, navigation).
+mod history_policy;
+mod history_store;
+mod history_witness;
+mod history_runtime;
+mod history_window;
+mod history_adapter;
+mod ocr;
+mod ocr_adapter;
 mod project;
 mod export;
 mod palette;
+mod aio_ocr;
 mod capture;
+mod window_pixels;
+mod window_wgc;
 mod editor;
 mod quick;
+mod pinned;
 mod frozen;
 mod screen;
 mod settings;
 mod tray;
 mod test_fixture;
+mod test_diagnostic;
+mod test_webview_profile;
+mod test_history_handoff;
 
 use tauri::{AppHandle, Emitter};
 
@@ -25,10 +40,38 @@ pub fn flow(app: &AppHandle, event: serde_json::Value) {
 }
 
 
+fn select_private_history_root(
+    handoff: Result<Option<std::path::PathBuf>, String>,
+    ordinary: impl FnOnce() -> Result<Option<std::path::PathBuf>, String>,
+) -> Result<Option<std::path::PathBuf>, String> {
+    match handoff? {
+        Some(root) => Ok(Some(root)),
+        None => ordinary(),
+    }
+}
+
 pub fn run() {
-    tauri::Builder::default()
+    let mut context = tauri::generate_context!();
+    test_webview_profile::prepare(&mut context, std::env::var_os("PROMPTSHOT_TEST_OUT"))
+        .expect("profil WebView de test invalide : lancement refusé");
+    // Handoff authority arrives only on the explicitly inherited owner pipe.
+    // The unchanged prepare above still exclusively reserves this NEW profile.
+    let guarded_udf = match &context.config().app.app_directories_override {
+        Some(tauri::utils::config::AppDirectoriesOverride::Root(root))
+            if std::env::var_os("PROMPTSHOT_TEST_OUT").is_some() => Some(root.as_path()),
+        _ => None,
+    };
+    let handoff = test_history_handoff::prepare(
+        guarded_udf.and_then(std::path::Path::parent), guarded_udf,
+        std::env::var_os("PROMPTSHOT_TEST_HISTORY_HANDOFF_HANDLE"),
+    ).map_err(|e|e.to_string());
+    let private_history_root = select_private_history_root(handoff, ||
+        test_webview_profile::reserve_history(&context, std::env::var_os("PROMPTSHOT_TEST_OUT"))
+    ).expect("racine/handoff historique privé invalide : lancement refusé");
+    let builder = tauri::Builder::default()
         .manage(capture::CaptureState::default())
         .manage(quick::QuickState::default())
+        .manage(pinned::PinnedState::default())
         .manage(editor::EditorState::default())
         .manage(project::ProjectState::default())
         .manage(export::ExportState::default())
@@ -68,12 +111,23 @@ pub fn run() {
         // A single shortcut-specific callback in settings owns dispatch (including the default).
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .on_window_event(|w, ev| {
+            if matches!(ev, tauri::WindowEvent::Destroyed) {
+                pinned::destroyed(tauri::Manager::app_handle(w), w.label());
+            }
             if matches!(ev, tauri::WindowEvent::Destroyed) && w.label().starts_with("editor-") {
                 palette::cancel_owner(w.label());
                 editor::forget(tauri::Manager::app_handle(w), w.label());
             }
         })
         .invoke_handler(tauri::generate_handler![
+            history_adapter::history_list_page,
+            history_adapter::history_read,
+            history_adapter::history_restore,
+            history_adapter::history_delete,
+            history_adapter::history_stats,
+            history_adapter::history_status,
+            ocr_adapter::editor_ocr,
+            ocr_adapter::editor_ocr_capabilities,
             export::editor_export,
             project::project_open,
             project::project_save,
@@ -91,7 +145,19 @@ pub fn run() {
             capture::overlay_monitor,
             capture::overlay_painted,
             capture::finish_area,
+            capture::selection_relay,
+            capture::all_in_one_choose,
+            capture::all_in_one_ocr,
+            capture::all_in_one_ocr_capabilities,
+            capture::scroll_start,
+            capture::scroll_begin,
+            capture::scroll_step,
+            capture::scroll_stop,
+            capture::scroll_cancel,
             capture::finish_window,
+            capture::reserve_window_transparent,
+            capture::finish_window_transparent,
+            capture::cancel_window_transparent,
             capture::timer_fire,
             capture::magnifier,
             capture::cancel_capture,
@@ -102,14 +168,21 @@ pub fn run() {
             quick::quick_restore,
             quick::quick_drag,
             quick::quick_annotate,
+            pinned::quick_pin,
+            pinned::pinned_read,
+            pinned::pinned_close,
+            pinned::pinned_resize,
+            pinned::pinned_move,
+
             quick::quick_layout,
             quick::quick_info,
             editor::editor_ready,
             editor::editor_pending,
             editor::editor_report,
         ])
-        .setup(|app| {
+        .setup(move |app| {
             capture::trace("setup: début");
+            history_adapter::initialize(app.handle(), private_history_root);
             tray::install(app.handle())?;
             if let Err(e) = settings::initialize(app.handle()) {
                 settings::report_error(&e);
@@ -121,7 +194,8 @@ pub fn run() {
             capture::trace("setup: fin");
             project::handle_launch(app.handle(), &std::env::args().collect::<Vec<_>>(), &std::env::current_dir()?);
             Ok(())
-        })
-        .run(tauri::generate_context!())
+        });
+    test_webview_profile::install_witness(builder, &context)
+        .run(context)
         .expect("erreur au lancement de PromptShot");
 }

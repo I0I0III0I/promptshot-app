@@ -1,0 +1,8 @@
+# F03-R — revue indépendante courte du clic traversant
+Racine C:/Users/<utilisateur>/Documents/PromptShot ; Sol 6.1 medium. Lire GOAL_V3.md, V3_F03_RESULTAT.md et skills requesting-code-review/desktop-app-development. Auteur F03 terminé ; S01 reviewer en lecture seule. Aucune source en modification actuellement. Écritures seulement V3_F03_REVUE.md et preuves tests/out/v3-f03-review/.
+
+Budget 10 minutes/25 itérations. Vérifier les risques précis du delta F03 : Win32 styles/readback/rollback réels vs API Wry asynchrone, effet des bits layered sur transparence/opacité, propriétaire HWND/caller, sérialisation GUI et absence de mutex pendant callback, état révisé tray/IPC, fermeture idempotente, voie de récupération hors fenêtre. Vérifier avant tout si modification native contourne un état interne Wry qui pourra écraser les styles ; citer source/déclencheur réel si risque, pas spéculation bloquante. Comprendre original bytes/pinned lifecycle sans réaudit V2.
+
+Rejouer tests ciblés nécessaires ; ils prouvent logique pas clic traversant natif. Ne pas réclamer certification exhaustive, ni transformer absence de recette en bug. Si défaut avéré, test/reproduction et correction précise proposée ; ne pas corriger code toi-même. Si aucun bloquant concret, avis favorable pour candidat et recette physique incluant tray/clic réel cible. Pas d'UI, build candidat, patch product, dépendance, installation, commit/reset/push ou modèle supérieur.
+
+Rapport bref : blocants réels / risques à recetter / tests réels commande et exit / suite. Ne pas demander rapport supplémentaire avant décision. Les tests S01 non enregistrés et leur revue parallèle ne bloquent pas cette revue F03. Pas d'ETAT/DECISIONS modifiés, pas de délégation.

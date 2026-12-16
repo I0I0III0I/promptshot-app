@@ -1,0 +1,44 @@
+// @vitest-environment jsdom
+import {act} from 'react';
+import {createRoot} from 'react-dom/client';
+import {expect,it,vi} from 'vitest';
+import {defaults} from '../settings/model';
+import {numberInput,setNumber} from './numberField.testSupport';
+const boundary=vi.hoisted(()=>({invoke:vi.fn(),stage:{} as any,point:{x:100,y:100},rects:[] as any[]}));
+vi.mock('@tauri-apps/api/core',()=>({invoke:boundary.invoke}));
+vi.mock('@tauri-apps/api/event',()=>({listen:vi.fn(async()=>()=>{})}));
+vi.mock('@tauri-apps/api/window',()=>({getCurrentWindow:()=>({close:vi.fn(),minimize:vi.fn(),toggleMaximize:vi.fn()})}));
+vi.mock('react-konva',async()=>{const {forwardRef,useImperativeHandle}=await import('react');const Node=forwardRef<any,any>((p,r)=>{useImperativeHandle(r,()=>({nodes:()=>{},getLayer:()=>null,findOne:()=>null}));return <>{p.children}</>;});return {Stage:(p:any)=>{boundary.stage=p;return <div className="ed-stage">{p.children}</div>;},Layer:Node,Group:Node,Line:Node,Circle:Node,Text:Node,Image:Node,Rect:(p:any)=>{boundary.rects.push(p);return null;},Shape:Node,Transformer:Node};});
+import {Editor} from './Editor';
+it('edits counter size with one undo, anchors Ctrl wheel, preserves normal wheel, fits validated crop and resize',async()=>{
+ (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ vi.stubGlobal('ResizeObserver',class{constructor(private cb:()=>void){}observe(){this.cb();}disconnect(){}});
+ vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(800);vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(600);
+ Object.defineProperty(HTMLImageElement.prototype,'decode',{configurable:true,value:vi.fn(async()=>{})});
+ vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({drawImage:()=>{}} as any);
+ vi.spyOn(window,'getComputedStyle').mockReturnValue({getPropertyValue:()=> '#ff0000'} as any);
+ boundary.invoke.mockImplementation(async c=>c==='quick_info'?{id:1,w:400,h:300,at:0,bytes:0}:c==='get_settings'?defaults():null);
+ const report=()=>boundary.invoke.mock.calls.filter(([c])=>c==='editor_report').at(-1)![1].data;
+ const click=async(label:string)=>{const b=host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);expect(b,label).not.toBeNull();await act(async()=>b!.click());};
+ const event={target:{getAttr:()=>undefined,getParent:()=>null,getStage:()=>({getPointerPosition:()=>boundary.point})}};
+ try{await act(async()=>root.render(<Editor id={1}/>));
+ await click('Compteur (N)');
+ expect(numberInput(host,'Taille du compteur')).not.toBeNull();
+ await act(async()=>boundary.stage.onMouseDown(event));await act(async()=>boundary.stage.onMouseUp(event));
+ await setNumber(numberInput(host,'Taille du compteur')!,'72');
+ expect(report().annotations[0].radius).toBe(36);await click('Annuler (Ctrl+Z)');expect(report().annotations[0].radius).toBe(24);
+ const stage=host.querySelector('.ed-stage')!;
+ const outside=new WheelEvent('wheel',{bubbles:true,cancelable:true,ctrlKey:true,deltaY:-100,clientX:0,clientY:0});await act(async()=>{stage.dispatchEvent(outside);});expect(outside.defaultPrevented).toBe(true);
+ let before=report();const normal=new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:-100,clientX:300,clientY:250});await act(async()=>{stage.dispatchEvent(normal);});expect(normal.defaultPrevented).toBe(true);expect(report().zoom).toBe(before.zoom);expect(report().origin[1]).toBe(before.origin[1]+100);before=report();
+ const wheel=new WheelEvent('wheel',{bubbles:true,cancelable:true,ctrlKey:true,deltaY:-100,clientX:300,clientY:250});await act(async()=>{stage.dispatchEvent(wheel);});expect(wheel.defaultPrevented).toBe(true);let after=report();expect(after.zoom).toBeGreaterThan(before.zoom);expect((300-after.origin[0])/after.zoom).toBeCloseTo((300-before.origin[0])/before.zoom,8);
+ await click('Recadrer (C)');await act(async()=>{boundary.point={x:350,y:280};boundary.stage.onMouseDown(event);});await act(async()=>{boundary.point={x:450,y:360};boundary.stage.onMouseUp(event);});await click('Valider le recadrage');after=report();expect(after.zoom).toBe(1);expect(after.origin[0]+(after.crop.x+after.crop.w/2)*after.zoom).toBeCloseTo(400);expect(after.annotations).toHaveLength(1);
+ await click('Zoomer (Ctrl++)');const resizeZoom=report().zoom;await act(async()=>Array.from(host.querySelectorAll<HTMLButtonElement>('[aria-label="Ratio des dimensions"] button')).find(b=>b.textContent==='Libre')!.click());await setNumber(numberInput(host,'Largeur image')!,'1000');await setNumber(numberInput(host,'Hauteur image')!,'900');await click('Redimensionner');expect(report().w).toBe(1000);expect(report().h).toBe(900);expect(report().zoom).toBe(resizeZoom);expect(report().annotations).toHaveLength(1);await click('Annuler (Ctrl+Z)');expect(report().w).toBe(400);expect(report().annotations).toHaveLength(1);
+ const rename=async(selector:string,name:string,key='Enter')=>{await act(async()=>host.querySelector<HTMLElement>(selector)!.click());const input=host.querySelector<HTMLInputElement>('[aria-label="Nom du calque"]')!;expect(input).not.toBeNull();await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,name);input.dispatchEvent(new Event('input',{bubbles:true}));});await act(async()=>input.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true})));};
+ const originalId=report().annotations[0].id;
+ await rename('[data-layer-id] .t-sm','Étape principale');expect(report().annotations[0]).toMatchObject({id:originalId,name:'Étape principale'});await click('Annuler (Ctrl+Z)');expect(report().annotations[0].name).toBeUndefined();await click('Rétablir (Ctrl+Y)');expect(report().annotations[0].name).toBe('Étape principale');
+ await rename('[data-layer-id] .t-sm','Abandon','Escape');expect(report().annotations[0].name).toBe('Étape principale');
+ await rename('[data-image-index="0"] .t-sm','Fond SYNTH');expect(host.querySelector('[data-image-index="0"] .t-sm')!.textContent).toBe('Fond SYNTH');await click('Annuler (Ctrl+Z)');expect(host.querySelector('[data-image-index="0"] .t-sm')!.textContent).toBe('Image 1');
+ await click('Rectangle plein (F)');await act(async()=>{boundary.point={x:200,y:180};boundary.stage.onMouseDown(event);});await act(async()=>{boundary.point={x:300,y:260};boundary.stage.onMouseUp(event);});await setNumber(numberInput(host,'Rayon')!,'20');expect(report().annotations.at(-1)).toMatchObject({type:'rectFill',radius:20});expect(boundary.rects.some(r=>r?.fillEnabled&&r.cornerRadius===20)).toBe(true);await click('Annuler (Ctrl+Z)');expect(report().annotations.at(-1).radius).toBeUndefined();
+ }finally{await act(async()=>root.unmount());host.remove();vi.restoreAllMocks();vi.unstubAllGlobals();}
+});

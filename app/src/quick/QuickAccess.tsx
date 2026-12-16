@@ -7,7 +7,7 @@ import { defaults, type Settings } from '../settings/model';
 import { CARD_WIDTH, formatAgo, formatBytes, formatMeta, thumbHeight, type CardSize } from './format';
 import './quick.css';
 
-interface Item { id: number; w: number; h: number; bytes: number; at: number; mode: string; saved: string | null; copied: boolean }
+interface Item { id: number; w: number; h: number; bytes: number; at: number; mode: string; saved: string | null; copied: boolean; presentationShadow?: boolean }
 
 const api = {
   list: () => invoke<Item[]>('quick_list'),
@@ -16,6 +16,7 @@ const api = {
   close: (id: number) => invoke<void>('quick_close', { id }),
   drag: (id: number) => invoke<void>('quick_drag', { id }),
   annotate: (id: number) => invoke<void>('quick_annotate', { id }),
+  pin: (id: number) => invoke<void>('quick_pin', { id }),
   layout: (w: number, h: number, rects: unknown) => invoke<void>('quick_layout', { w, h, rects }),
 };
 
@@ -88,7 +89,7 @@ function Card({ item, size, newest, autoClose }: { item: Item; size: CardSize; n
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const thumb = useRef<HTMLDivElement>(null);
-  type Action = 'copy' | 'save' | 'annotate' | 'close' | 'drag';
+  type Action = 'copy' | 'save' | 'annotate' | 'close' | 'drag' | 'pin';
   const run = useCallback(async (action: Action) => {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -105,6 +106,7 @@ function Card({ item, size, newest, autoClose }: { item: Item; size: CardSize; n
       const labels: Record<Action, string> = {
         copy: 'Échec de la copie', save: 'Échec de l’enregistrement', annotate: 'Ouverture de l’éditeur impossible',
         close: 'Fermeture impossible', drag: 'Glisser-déposer impossible',
+        pin: 'Ouverture de la flottante impossible',
       };
       toastId.current = toast.show(`${labels[action]} : ${String(error instanceof Error ? error.message : error)}`, {
         tone: 'danger', duration: 0,
@@ -154,6 +156,7 @@ function Card({ item, size, newest, autoClose }: { item: Item; size: CardSize; n
           <div className="qa-scrim" />
           <span className="qa-tl" data-qa={`${k}.close`}><IconButton icon="close" label="Fermer" size="sm" disabled={busy} onClick={() => void run('close')} /></span>
           <span className="qa-tr">
+            <span data-qa={`${k}.pin`}><IconButton icon="pin" label="Épingler" size="sm" disabled={busy} onClick={() => void run('pin')} /></span>
             <span data-qa={`${k}.annotate`}><IconButton icon="annotate" label="Annoter" size="sm" disabled={busy} onClick={() => void run('annotate')} /></span>
             <span data-qa={`${k}.info`}><IconButton icon="info" label="Infos" size="sm" active={info} onClick={() => setInfo((v) => !v)} /></span>
           </span>
@@ -169,6 +172,7 @@ function Card({ item, size, newest, autoClose }: { item: Item; size: CardSize; n
           ? <span className="t-sm t-2" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-s-1)' }}><Icon name="grip" size={14} />Glisser</span>
           : <span className="spec">{formatAgo(item.at, now)}</span>)}
       </div>
+      {item.presentationShadow&&<div className="qa-info t-sm t-2"><span>Original sans effet — aperçu, copie, enregistrement et glisser.</span><span>Ombre dans Annoter, réglable dans Arrière-plan.</span></div>}
       {info && (
         <div className="qa-info t-sm t-2" data-testid="qa-info">
           <span>{MODE_LABEL[item.mode] ?? item.mode} · {new Date(item.at).toLocaleString('fr-FR')}</span>

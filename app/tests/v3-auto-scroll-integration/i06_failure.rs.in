@@ -1,0 +1,101 @@
+// Actual Auto/Stitcher and process_sample; no native desktop or captured user data.
+#![allow(dead_code)]
+__PATHS__
+use auto::Auto;
+use scroll_stitch::Axis;
+__PROCESS__
+const MESSAGE: &str = "Contenu instable ou raccord perdu : session abandonnée, aucun résultat publié.";
+fn oracle(w: usize, h: usize, ox: usize, oy: usize) -> Vec<u8> {
+    let mut out=Vec::with_capacity(w*h*3);
+    for y in oy..oy+h { for x in ox..ox+w {
+        let mut z=(x as u64).wrapping_mul(0x9e3779b185ebca87) ^ (y as u64).wrapping_mul(0xc2b2ae3d27d4eb4f);
+        z^=z>>30; z=z.wrapping_mul(0xbf58476d1ce4e5b9); z^=z>>27;
+        out.extend_from_slice(&[(z>>8)as u8,(z>>24)as u8,(z>>40)as u8]);
+    }} out
+}
+fn view(axis: Axis,w:usize,h:usize,p:usize)->Vec<u8>{match axis{Axis::Vertical=>oracle(w,h,0,p),Axis::Horizontal=>oracle(w,h,p,0)}}
+fn exact(a:Auto,axis:Axis,w:usize,h:usize,p:usize){
+    assert!(a.ready()); let r=a.finish().unwrap();
+    let (ew,eh)=match axis{Axis::Vertical=>(w,h+p),Axis::Horizontal=>(w+p,h)};
+    assert_eq!((r.width,r.height),(ew,eh)); assert_eq!(r.rgb,oracle(ew,eh,0,0));
+}
+#[test]
+fn partial_provisional_tail_then_exact_bridge_must_not_abort(){
+    let (w,h)=(64,160); let mut a=Auto::new(Axis::Vertical,w,h,0);
+    process_sample(&mut a,0,view(Axis::Vertical,w,h,0),None).unwrap();
+    process_sample(&mut a,100,view(Axis::Vertical,w,h,0),None).unwrap();
+    let mut partial=view(Axis::Vertical,w,h,20); partial[150*w*3..].fill(255);
+    let clean=view(Axis::Vertical,w,h,40);
+    let pending_pair=scroll_stitch::Stitcher::new(Axis::Vertical,w,h,&partial).unwrap().push(w,h,&clean);
+    let committed_pair=scroll_stitch::Stitcher::new(Axis::Vertical,w,h,&view(Axis::Vertical,w,h,0)).unwrap().push(w,h,&clean);
+    println!("real stitcher: pending->current={pending_pair:?}; committed->current={committed_pair:?}");
+    assert_eq!(pending_pair,Err(scroll_stitch::Error::NoOverlap));
+    assert_eq!(committed_pair,Ok(scroll_stitch::Progress::Moved(40)));
+    process_sample(&mut a,200,partial,None).unwrap(); assert_eq!(a.moves,0);
+    let result=process_sample(&mut a,300,clean,None);
+    println!("pending-tail -> clean bridge result={result:?}; moves={}; quarantined={}",a.moves,a.quarantined_now());
+    assert!(result.is_ok(),"valid exact bridge discarded uncommitted tail, but native seam returned {result:?}");
+    assert!(!a.ready()); assert_eq!(a.moves,0,"partial must never commit");
+    process_sample(&mut a,400,view(Axis::Vertical,w,h,40),Some(350)).unwrap();
+    exact(a,Axis::Vertical,w,h,40);
+}
+#[test]
+fn variable_progression_pauses_resumes_and_two_partial_provisionals(){
+    let(w,h)=(320,480); let mut a=Auto::new(Axis::Vertical,w,h,0);
+    let positions=[0,0,17,61,98,98,145,217,241,241,280,280];
+    for (i,p) in positions.into_iter().enumerate(){
+        let mut rgb=view(Axis::Vertical,w,h,p);
+        if i==3 || i==7 {rgb[(h-8)*w*3..].fill(255);}
+        let stop=if i==11 {Some(1050)}else{None};
+        let result=process_sample(&mut a,i as u64*100,rgb,stop);
+        println!("sample={i} position={p} partial={} result={result:?} committed_moves={} quarantine={}",i==3||i==7,a.moves,a.quarantined_now());
+        assert!(result.is_ok(),"sequence aborted at sample={i}: {result:?}");
+    }
+    exact(a,Axis::Vertical,w,h,280);
+}
+#[test]
+fn clean_variable_progression_control(){
+    let mut a=Auto::new(Axis::Vertical,64,160,0);
+    for(i,p)in [0,0,7,19,19,43,76,76].into_iter().enumerate(){process_sample(&mut a,i as u64*100,view(Axis::Vertical,64,160,p),if i==7{Some(650)}else{None}).unwrap();}
+    exact(a,Axis::Vertical,64,160,76);
+}
+#[test]
+fn same_position_repair_discards_only_uncommitted_frame(){
+    let mut a=Auto::new(Axis::Vertical,64,160,0);
+    for(t,p)in[(0,0),(100,0)]{process_sample(&mut a,t,view(Axis::Vertical,64,160,p),None).unwrap();}
+    let mut partial=view(Axis::Vertical,64,160,20);partial[150*64*3..].fill(255);
+    process_sample(&mut a,200,partial,None).unwrap();
+    process_sample(&mut a,300,view(Axis::Vertical,64,160,20),None).unwrap();
+    process_sample(&mut a,400,view(Axis::Vertical,64,160,20),Some(350)).unwrap();
+    exact(a,Axis::Vertical,64,160,20);
+}
+#[test]
+fn unbridgeable_current_frame_still_poisoned_immediately(){
+    for corrupted in [false,true]{
+        let mut a=Auto::new(Axis::Vertical,64,160,0);
+        for(t,p)in[(0,0),(100,0),(200,20)]{process_sample(&mut a,t,view(Axis::Vertical,64,160,p),None).unwrap();}
+        let mut rgb=view(Axis::Vertical,64,160,if corrupted{40}else{300});
+        if corrupted {for b in rgb.iter_mut().step_by(13){*b^=255;}}
+        assert_eq!(process_sample(&mut a,300,rgb,None).unwrap_err(),MESSAGE);
+        assert_eq!(a.retained_bytes(),0);assert!(!a.ready());assert!(a.finish().is_err());
+    }
+}
+#[test]
+fn horizontal_partial_provisional_also_requires_exact_bridge(){
+    let mut a=Auto::new(Axis::Horizontal,160,64,0);
+    for(t,p)in[(0,0),(100,0)]{process_sample(&mut a,t,view(Axis::Horizontal,160,64,p),None).unwrap();}
+    let mut partial=view(Axis::Horizontal,160,64,20);
+    for y in 0..64 {partial[(y*160+150)*3..(y+1)*160*3].fill(255);}
+    process_sample(&mut a,200,partial,None).unwrap();
+    process_sample(&mut a,300,view(Axis::Horizontal,160,64,40),None).unwrap();
+    process_sample(&mut a,400,view(Axis::Horizontal,160,64,40),Some(350)).unwrap();
+    exact(a,Axis::Horizontal,160,64,40);
+}
+#[test]
+fn identical_partial_tail_known_limit_not_claimed_fixed(){
+    let mut a=Auto::new(Axis::Vertical,64,160,0);
+    for(t,p)in[(0,0),(100,0)]{process_sample(&mut a,t,view(Axis::Vertical,64,160,p),None).unwrap();}
+    let mut partial=view(Axis::Vertical,64,160,20);partial[150*64*3..].fill(255);
+    for t in [200,300,400]{process_sample(&mut a,t,partial.clone(),if t==400{Some(350)}else{None}).unwrap();}
+    let r=a.finish().unwrap();assert_ne!(r.rgb,oracle(64,180,0,0),"known limitation changed: review witness");
+}

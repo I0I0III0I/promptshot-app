@@ -28,6 +28,8 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
                 None::<&str>,
             )?,
             &PredefinedMenuItem::separator(app)?,
+
+            &MenuItem::with_id(app, "history", "Historique…", true, None::<&str>)?,
             &MenuItem::with_id(app, "settings", "Réglages…", true, None::<&str>)?,
             &MenuItem::with_id(app, "quit", "Quitter PromptShot", true, None::<&str>)?,
         ],
@@ -44,6 +46,17 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             "screen" => crate::capture::trigger(app, crate::capture::Mode::Screen, 200),
             "timer" => crate::capture::trigger(app, crate::capture::Mode::Timer, 200),
             "restore" => crate::quick::restore(app),
+
+            "history" => {
+                if let Err(e) = crate::history_window::show(app) {
+                    eprintln!("historique : {e}");
+                    rfd::MessageDialog::new()
+                        .set_title("PromptShot — Historique")
+                        .set_description(&e)
+                        .set_level(rfd::MessageLevel::Error)
+                        .show();
+                }
+            }
             "settings" => {
                 if let Err(e) = crate::settings::show(app) {
                     crate::settings::report_error(&e);
@@ -53,5 +66,6 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             _ => {}
         })
         .build(app)?;
+
     Ok(())
 }

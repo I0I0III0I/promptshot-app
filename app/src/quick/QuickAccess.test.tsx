@@ -37,6 +37,16 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('Quick Access — composants réels, frontière Tauri simulée', () => {
+  it('labels shadow metadata as Annoter-only while preview/copy/save remain the immutable original', async () => {
+    const original=native.invoke.getMockImplementation()!;
+    native.invoke.mockImplementation((cmd,args)=>cmd==='quick_list'?Promise.resolve([{...item,presentationShadow:true}]):original(cmd,args));
+    await mount();
+    expect(host.textContent).toContain('Original sans effet');
+    expect(host.textContent).toContain('Ombre dans Annoter');
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('http://quick.localhost/1');
+    await click('Copier');await click('Enregistrer');await click('Annoter');
+    expect(calls('quick_copy')[0][1]).toEqual({id:1});expect(calls('quick_save')[0][1]).toEqual({id:1});expect(calls('quick_annotate')[0][1]).toEqual({id:1});
+  });
   it('arrondit la taille mesurée vers le haut pour ne pas couper un toast fractionnaire', async () => {
     const measure = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(() => new DOMRect(0, 0, 272, 442.125));
@@ -115,7 +125,7 @@ describe('Quick Access — composants réels, frontière Tauri simulée', () => 
 
   it.each([
     ['Copier', 'quick_copy'], ['Enregistrer', 'quick_save'], ['Annoter', 'quick_annotate'],
-    ['Fermer', 'quick_close'], ['Glisser', 'quick_drag'],
+    ['Épingler', 'quick_pin'], ['Fermer', 'quick_close'], ['Glisser', 'quick_drag'],
   ])('annonce l’occupation %s et bloque doubles actions et minuteur tant que la promesse est en cours', async (label, command) => {
     let resolve!: () => void;
     const pending = new Promise<void>(r => { resolve = r; });
@@ -135,10 +145,18 @@ describe('Quick Access — composants réels, frontière Tauri simulée', () => 
     expect(host.querySelector('[data-testid="qa-card"]')?.getAttribute('aria-busy')).toBe('true');
     expect(host.textContent).toContain('En cours…');
     await tick(10000);
-    expect(native.invoke.mock.calls.filter(([c]) => ['quick_copy', 'quick_save', 'quick_annotate', 'quick_close', 'quick_drag'].includes(c))).toEqual([[command, { id: 1 }]]);
+    expect(native.invoke.mock.calls.filter(([c]) => ['quick_copy', 'quick_save', 'quick_annotate', 'quick_close', 'quick_drag', 'quick_pin'].includes(c))).toEqual([[command, { id: 1 }]]);
     await act(async () => resolve());
     expect(host.querySelector('[aria-busy="true"]')).toBeNull();
     expect(host.querySelector('.ps-badge')).toBeNull();
+  });
+
+  it('épingler garde la carte et son original sans copie/enregistrement/annotation implicite', async () => {
+    seconds = 0; await mount(); await click('Épingler');
+    expect(calls('quick_pin')).toEqual([['quick_pin', { id: 1 }]]);
+    expect(host.querySelectorAll('[data-testid="qa-card"]')).toHaveLength(1);
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('http://quick.localhost/1');
+    for (const command of ['quick_close', 'quick_copy', 'quick_save', 'quick_annotate']) expect(calls(command)).toHaveLength(0);
   });
 
   it('ne montre le succès qu’après l’événement natif, pas après la résolution de commande', async () => {
@@ -154,7 +172,7 @@ describe('Quick Access — composants réels, frontière Tauri simulée', () => 
 
   it.each([
     ['Copier', 'quick_copy'], ['Enregistrer', 'quick_save'], ['Annoter', 'quick_annotate'],
-    ['Fermer', 'quick_close'], ['Glisser', 'quick_drag'], ['Minuteur', 'quick_close'],
+    ['Épingler', 'quick_pin'], ['Fermer', 'quick_close'], ['Glisser', 'quick_drag'], ['Minuteur', 'quick_close'],
   ])('rend l’échec %s persistant et permet une reprise sans faux succès', async (label, command) => {
     const original = native.invoke.getMockImplementation()!;
     native.invoke.mockImplementation((name, args) => name === command ? Promise.reject('SYNTH accès refusé') : original(name, args));

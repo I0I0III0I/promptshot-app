@@ -2,20 +2,94 @@
 use crate::{flow, frozen, screen::{self, Frame, Monitor}};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::{collections::BTreeMap, sync::Mutex, time::Instant};
+use std::{collections::BTreeMap, sync::{Mutex, atomic::{AtomicU64, Ordering}}, time::Instant};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+
+#[path = "scroll_stitch.rs"] mod scroll_stitch;
+#[path = "scroll_session.rs"] mod scroll_session;
+#[path = "scroll_codec.rs"] mod scroll_codec;
+#[path = "scroll_gdi.rs"] mod scroll_gdi;
+#[path = "scroll_capture.rs"] mod scroll_capture;
+#[path = "scroll_auto.rs"] mod scroll_auto;
+#[path = "scroll_clock.rs"] mod scroll_clock;
 
 #[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq)]
 pub struct Rect { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
 
+/// Chosen once before live acquisition; missing legacy input means vertical.
+#[derive(Clone, Copy, Default, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum ScrollAxis { #[default] Vertical, Horizontal }
+impl ScrollAxis {
+    fn stitch_axis(self) -> scroll_stitch::Axis {
+        match self {
+            Self::Vertical => scroll_stitch::Axis::Vertical,
+            Self::Horizontal => scroll_stitch::Axis::Horizontal,
+        }
+    }
+}
+
+#[cfg(test)]
+mod scroll_axis_tests {
+    use super::*;
+    #[test]
+    fn typed_wire_axis_defaults_vertical_and_rejects_unknown_values() {
+        assert_eq!(ScrollAxis::default(), ScrollAxis::Vertical);
+        for (wire, axis, core) in [
+            ("vertical", ScrollAxis::Vertical, scroll_stitch::Axis::Vertical),
+            ("horizontal", ScrollAxis::Horizontal, scroll_stitch::Axis::Horizontal),
+        ] {
+            assert_eq!(serde_json::from_value::<ScrollAxis>(json!(wire)).unwrap(), axis);
+            assert_eq!(serde_json::to_value(axis).unwrap(), json!(wire));
+            assert_eq!(axis.stitch_axis(), core);
+        }
+        for wire in [json!("diagonal"), json!("Horizontal"), json!(1), json!(null)] {
+            assert!(serde_json::from_value::<ScrollAxis>(wire).is_err());
+        }
+        #[derive(Deserialize)]
+        struct Input { axis: Option<ScrollAxis> }
+        for wire in [json!({}), json!({"axis":null})] {
+            assert_eq!(serde_json::from_value::<Input>(wire).unwrap().axis.unwrap_or_default(), ScrollAxis::Vertical);
+        }
+    }
+    #[test]
+    fn both_axes_keep_exact_final_png_dimensions_and_pixels() {
+        for axis in [ScrollAxis::Vertical, ScrollAxis::Horizontal] {
+            let frame = |offset: usize, w: usize, h: usize| -> Vec<u8> {
+                (0..h).flat_map(|y| (0..w).flat_map(move |x| {
+                    let (x,y) = if axis == ScrollAxis::Horizontal {(x+offset,y)} else {(x,y+offset)};
+                    [x as u8,y as u8,(x*17+y*31) as u8]
+                })).collect()
+            };
+            let mut session = scroll_session::Manual::with_axis(axis.stitch_axis(),8,8,&frame(0,8,8)).unwrap();
+            session.push(&frame(3,8,8)).unwrap();
+            let raster = session.finish().unwrap();
+            let (w,h) = if axis == ScrollAxis::Horizontal {(11,8)} else {(8,11)};
+            assert_eq!((raster.width,raster.height),(w,h));
+            let expected = frame(0,w,h);
+            let (png,thumb) = scroll_codec::encode_delivery(raster).unwrap();
+            let mut decoder = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap();
+            let mut decoded = vec![0;decoder.output_buffer_size()];
+            let info = decoder.next_frame(&mut decoded).unwrap();
+            assert_eq!((info.width as usize, info.height as usize),(w,h));
+            assert_eq!(decoded,expected);
+            let mut decoder = png::Decoder::new(std::io::Cursor::new(thumb)).read_info().unwrap();
+            let mut decoded = vec![0;decoder.output_buffer_size()];
+            let info = decoder.next_frame(&mut decoded).unwrap();
+            assert_eq!((info.width as usize,info.height as usize),(w,h));
+            assert_eq!(decoded,expected);
+        }
+    }
+}
+
 /// Modes de capture de la V1 (cahier des charges §3).
 #[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
-pub enum Mode { Area, Window, Screen, Timer }
+pub enum Mode { Area, Window, Screen, Timer, Scroll }
 
 impl Mode {
     pub fn parse(s: &str) -> Option<Mode> {
-        match s { "area" => Some(Mode::Area), "window" => Some(Mode::Window), "screen" => Some(Mode::Screen), "timer" => Some(Mode::Timer), _ => None }
+        match s { "area" => Some(Mode::Area), "window" => Some(Mode::Window), "screen" => Some(Mode::Screen), "timer" => Some(Mode::Timer), "scroll" => Some(Mode::Scroll), _ => None }
     }
 }
 
@@ -35,15 +109,29 @@ struct Session {
     /// Écran du curseur : son overlay reçoit le clavier.
     active: usize,
     mode: Mode,
+    all_in_one: bool,
+    /// Bound to these exact frames, zero until capture-start is published.
+    ocr_generation: u64,
+    timer_seconds: u32,
+    timer_pending: bool,
+    timer_monitor: Option<Monitor>,
     /// Nombre d'overlays dont on attend le premier rendu.
     expect_paint: usize,
     /// Fenêtres capturables (mode fenêtre), dans l'ordre d'empilement, au moment du gel.
     windows: Vec<screen::WinInfo>,
+    window_targets: Vec<crate::window_wgc::Target>,
 }
 
 #[derive(Default)]
 pub struct CaptureState {
+    gui_thread: Mutex<Option<std::thread::ThreadId>>,
+    scroll: Mutex<Option<scroll_capture::Live>>,
     session: Mutex<Option<Session>>,
+    selection_id: AtomicU64,
+    selection_ui: Mutex<Option<serde_json::Value>>,
+    selection_revision: AtomicU64,
+    window_hud: Mutex<Option<(u64, u64, String)>>,
+    transparent: Mutex<crate::window_wgc::Requests>,
     /// Écrans pour lesquels les overlays ont été préparés.
     overlays: Mutex<Vec<Monitor>>,
 }
@@ -75,6 +163,15 @@ pub(crate) fn webview_memory(w: &tauri::WebviewWindow, low: bool) {
 
 fn ms(t0: Instant) -> f64 { (t0.elapsed().as_secs_f64() * 10_000.0).round() / 10.0 }
 fn label(i: usize) -> String { format!("overlay-{i}") }
+
+fn emit_start(app: &AppHandle, mut payload: serde_json::Value) {
+    // String identity stays exact across the native/JavaScript boundary.
+    let id = app.state::<CaptureState>().selection_id.fetch_add(1, Ordering::SeqCst) + 1;
+    *app.state::<CaptureState>().selection_ui.lock().unwrap() = None;
+    if let Some(s) = app.state::<CaptureState>().session.lock().unwrap().as_mut() { s.ocr_generation = id; }
+    payload["sessionId"] = json!(id.to_string());
+    let _ = app.emit("capture-start", payload);
+}
 
 /// Crée (ou recrée si la configuration des écrans a changé) un overlay transparent caché par écran.
 pub fn prepare_overlays(app: &AppHandle, mons: &[Monitor]) -> tauri::Result<()> {
@@ -113,13 +210,23 @@ pub fn prepare_overlays(app: &AppHandle, mons: &[Monitor]) -> tauri::Result<()> 
 
 /// Déclenche une capture. `delay_ms` laisse par exemple le menu de notification disparaître.
 pub fn trigger(app: &AppHandle, mode: Mode, delay_ms: u64) {
+    // Direct Zone uses the same bounded shared selection domain as the shortcut.
+    trigger_entry(app, mode, delay_ms, mode == Mode::Area);
+}
+
+/// Reuses the existing configurable shortcut; V1 direct entry points remain unchanged.
+pub fn trigger_all_in_one(app: &AppHandle, delay_ms: u64) {
+    trigger_entry(app, Mode::Area, delay_ms, true);
+}
+
+fn trigger_entry(app: &AppHandle, mode: Mode, delay_ms: u64, all_in_one: bool) {
     trace("trigger");
     let t0 = Instant::now();
     let a = app.clone();
     std::thread::spawn(move || {
         if delay_ms > 0 { std::thread::sleep(std::time::Duration::from_millis(delay_ms)); }
         let b = a.clone();
-        let _ = a.run_on_main_thread(move || begin(&b, mode, t0));
+        let _ = a.run_on_main_thread(move || begin(&b, mode, t0, all_in_one));
     });
 }
 
@@ -128,19 +235,27 @@ fn active_monitor(mons: &[Monitor]) -> usize {
     mons.iter().position(|m| m.contains(cx, cy)).unwrap_or_else(|| mons.iter().position(|m| m.primary).unwrap_or(0))
 }
 
-pub fn active(app: &AppHandle) -> bool { app.state::<CaptureState>().session.lock().unwrap().is_some() }
+pub fn active(app: &AppHandle) -> bool {
+    let st=app.state::<CaptureState>();
+    let selecting=st.session.lock().unwrap().is_some();
+    selecting || st.scroll.lock().unwrap().is_some() || scroll_capture::worker_busy()
+}
 
-fn begin(app: &AppHandle, mode: Mode, t0: Instant) {
+fn begin(app: &AppHandle, mode: Mode, t0: Instant, all_in_one: bool) {
     if crate::palette::active() { return; }
     trace("begin");
     let st = app.state::<CaptureState>();
     if st.session.lock().unwrap().is_some() { return; } // raccourci ignoré pendant une capture
+    *st.gui_thread.lock().unwrap() = Some(std::thread::current().id());
+    if st.scroll.lock().unwrap().is_some() || scroll_capture::worker_busy() { return; }
+    if st.transparent.lock().unwrap().busy() { return; }
     let settings = crate::settings::snapshot(app);
     let mut timings = BTreeMap::new();
     timings.insert("file_attente_ms".into(), ms(t0));
     let mons = screen::monitors();
     let active = active_monitor(&mons);
     match mode {
+        Mode::Scroll => begin(app, Mode::Area, t0, true),
         Mode::Screen => {
             // Plein écran immédiat : l'écran du curseur, sans interface.
             let f = Frame::grab(&mons[active]);
@@ -154,16 +269,22 @@ fn begin(app: &AppHandle, mode: Mode, t0: Instant) {
         Mode::Timer => {
             // Compte à rebours sur l'écran du curseur ; l'écran n'est PAS figé (on capture ce qui se passe à la fin).
             *st.session.lock().unwrap() = Some(Session {
-                frames: vec![], t0, timings, painted: vec![], active, mode, expect_paint: 1, windows: vec![],
+                frames: vec![], t0, timings, painted: vec![], active, mode, all_in_one: false, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: Some(mons[active].clone()), expect_paint: 1, windows: vec![], window_targets: vec![],
             });
             if let Err(e) = prepare_overlays(app, &mons) { eprintln!("overlays : {e}"); }
             show_overlay(app, &mons[active]);
-            let _ = app.emit("capture-start", start_payload(mode, active, json!([]), &settings));
+            emit_start(app, start_payload(mode, active, json!([]), &settings));
             flow(app, json!({ "type": "START", "mode": "screen", "withTimer": true }));
         }
         Mode::Area | Mode::Window => {
             // Fenêtres listées AVANT d'afficher les nôtres (ordre d'empilement réel au moment du gel).
-            let windows = if mode == Mode::Window { screen::windows() } else { vec![] };
+            let windows = if mode == Mode::Window || all_in_one { screen::windows() } else { vec![] };
+            // Bind V2 selections to the generation and physical DWM bounds at
+            // selection time. Failure does not remove the V1 opaque choice.
+            let window_targets = windows.iter().filter_map(|w| {
+                crate::window_wgc::snapshot(w.hwnd).ok().filter(|t|
+                    (t.x,t.y,t.w as i32,t.h as i32)==(w.x,w.y,w.w,w.h))
+            }).collect();
             // 1. Gel : copie de chaque écran, avant tout changement visible.
             let frames: Vec<Frame> = mons.iter().map(Frame::grab).collect();
             timings.insert("gel_ms".into(), ms(t0));
@@ -172,12 +293,14 @@ fn begin(app: &AppHandle, mode: Mode, t0: Instant) {
             timings.insert("ecran_fige_ms".into(), ms(t0));
             let n = frames.len();
             *st.session.lock().unwrap() = Some(Session {
-                frames, t0, timings, painted: vec![], active, mode, expect_paint: n, windows: windows.clone(),
+                frames, t0, timings, painted: vec![], active, mode, all_in_one, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: None, expect_paint: n, windows: windows.clone(), window_targets,
             });
             // 3. Interface de sélection au-dessus.
             if let Err(e) = prepare_overlays(app, &mons) { eprintln!("overlays : {e}"); }
             for m in &mons { show_overlay(app, m); }
-            let _ = app.emit("capture-start", start_payload(mode, active, json!(windows), &settings));
+            let mut payload = start_payload(mode, active, json!(windows), &settings);
+            payload["allInOne"] = json!(all_in_one);
+            emit_start(app, payload);
             if let Some(s) = st.session.lock().unwrap().as_mut() { s.timings.insert("overlays_affiches_ms".into(), ms(t0)); }
             flow(app, json!({ "type": "START", "mode": if mode == Mode::Window { "window" } else { "area" } }));
         }
@@ -194,6 +317,18 @@ fn show_overlay(app: &AppHandle, m: &Monitor) {
     }
 }
 
+fn window_hud_matches(hud: Option<&(u64, u64, String)>, request_id: u64, selection_id: u64, initiator: &str) -> bool {
+    hud.is_some_and(|(id, generation, label)| *id == request_id && *generation == selection_id && label == initiator)
+}
+
+fn hide_window_overlays(overlays: &[tauri::WebviewWindow], keep: Option<&str>) {
+    for w in overlays {
+        if Some(w.label()) == keep { continue; }
+        if let Ok(h) = w.hwnd() { screen::hide(h.0 as _); }
+        webview_memory(w, true);
+    }
+}
+
 fn hide_overlays(app: &AppHandle) {
     for (l, w) in app.webview_windows() {
         if l.starts_with("overlay-") {
@@ -205,6 +340,7 @@ fn hide_overlays(app: &AppHandle) {
 
 fn end_session(app: &AppHandle) -> Option<Session> {
     let st = app.state::<CaptureState>();
+    st.transparent.lock().unwrap().discard_prepared();
     hide_overlays(app);
     frozen::close_all();
     let s = st.session.lock().unwrap().take();
@@ -214,6 +350,60 @@ fn end_session(app: &AppHandle) -> Option<Session> {
 #[tauri::command]
 pub fn overlay_monitor(index: usize, st: State<'_, CaptureState>) -> Option<Monitor> {
     st.overlays.lock().unwrap().get(index).cloned()
+}
+
+/// UI-only relay; pixel/OCR/scroll commands retain their initiating-overlay guards.
+#[tauri::command]
+pub fn selection_relay(app: AppHandle, window: tauri::WebviewWindow, session_id: String,
+    index: usize, op: String, data: Option<serde_json::Value>, target: Option<usize>, st: State<'_, CaptureState>) -> Result<serde_json::Value, String> {
+    let mut guard = st.session.lock().unwrap();
+    let s = guard.as_mut().ok_or("Sélection périmée")?;
+    let primary = s.frames.iter().position(|f| f.mon.primary).unwrap_or(s.active);
+    let allowed = selection_relay_allowed(window.label(), &session_id, s.ocr_generation, index, s.active, primary, s.all_in_one, &op)
+        || window_selection_relay_allowed(window.label(), &session_id, s.ocr_generation, index, s.active, primary, s.mode == Mode::Window && !s.all_in_one, &op);
+    if !allowed || s.frames.get(index).is_none() { return Err("Relais de sélection refusé".into()); }
+    if !matches!(op.as_str(), "read" | "claim" | "snapshot") && target != Some(s.active) {
+        return Err("Le choix d’écran a changé".into());
+    }
+    if op == "claim" && st.selection_ui.lock().unwrap().as_ref().is_some_and(|v|
+        v["busy"].as_bool() == Some(true) || v["consumed"].as_bool() == Some(true) || v["recognition"].as_bool() == Some(true)) {
+        return Err("Capture déjà transmise ou reconnaissance ouverte".into());
+    }
+    if op == "claim" {
+        s.active = index;
+        *st.selection_ui.lock().unwrap() = None;
+    } else if op == "snapshot" { *st.selection_ui.lock().unwrap() = data.clone(); }
+    let revision = st.selection_revision.fetch_add(1, Ordering::SeqCst) + 1;
+    let message = json!({"sessionId":session_id,"active":s.active,"revision":revision,
+        "snapshot":st.selection_ui.lock().unwrap().clone(),"op":op,"data":data});
+    let owner = label(s.active);
+    match op.as_str() {
+        "read" => {},
+        "snapshot" | "claim" => { app.emit("selection-state", &message).map_err(|e|e.to_string())?; },
+        _ => { app.emit_to(&owner,"selection-action", &message).map_err(|e|e.to_string())?; }
+    }
+    Ok(message)
+}
+
+fn selection_relay_allowed(caller: &str, id: &str, generation: u64, index: usize, active: usize, primary: usize, aio: bool, op: &str) -> bool {
+    if !aio || id != generation.to_string() || caller != label(index) { return false; }
+    match op {
+        "read" | "claim" => true,
+        "snapshot" => index == active,
+        "edit" | "dimension" | "timer" | "axis" | "confirm" | "cancel" | "previous" => index == active || index == primary,
+        _ => false,
+    }
+}
+
+// Window gets only its own bounded UI intentions, not AIO pixel/OCR/scroll access.
+fn window_selection_relay_allowed(caller: &str, id: &str, generation: u64, index: usize, active: usize, primary: usize, window_mode: bool, op: &str) -> bool {
+    if !window_mode || id != generation.to_string() || caller != label(index) { return false; }
+    match op {
+        "read" | "claim" => true,
+        "snapshot" => index == active,
+        "window-source" | "window-shadow" | "confirm" | "cancel" => index == active || index == primary,
+        _ => false,
+    }
 }
 
 /// Premier rendu de l'overlay après « capture-start » (mesure + vérification de la couverture).
@@ -297,6 +487,10 @@ fn compose(frames: &[Frame], r: Rect) -> Vec<u8> {
 
 /// Fin commune : encodage PNG hors du fil principal, mémorisation, sorties de test.
 fn deliver(app: &AppHandle, mode: Mode, rect: Rect, pixels: Vec<u8>, timings: BTreeMap<String, f64>) {
+    deliver_with_presentation(app, mode, rect, pixels, timings, None);
+}
+
+fn deliver_with_presentation(app: &AppHandle, mode: Mode, rect: Rect, pixels: Vec<u8>, timings: BTreeMap<String, f64>, presentation_shadow: Option<bool>) {
     flow(app, json!({ "type": "CONFIRM" }));
     let app2 = app.clone();
     std::thread::spawn(move || {
@@ -307,8 +501,39 @@ fn deliver(app: &AppHandle, mode: Mode, rect: Rect, pixels: Vec<u8>, timings: BT
         }));
         let _ = app2.emit("capture-done", json!({ "mode": mode, "rect": rect }));
         let a = app2.clone();
-        let _ = app2.run_on_main_thread(move || crate::quick::push(&a, mode, rect, &pixels, png));
+        let task_trace = crate::editor::phase::Trace::new(None);
+        task_trace.phase("prewarm_task.queued", None);
+        let gui_trace = task_trace.clone();
+        let dispatched = app2.run_on_main_thread(move || {
+            gui_trace.phase("prewarm_task.gui_entered", None);
+            crate::editor::phase::task_scope(&gui_trace, ||
+                crate::quick::push_with_presentation(&a, mode, rect, &pixels, png, presentation_shadow));
+            gui_trace.phase("prewarm_task.gui_exit", Some(true));
+        });
+        task_trace.phase("prewarm_task.dispatch_returned", Some(dispatched.is_ok()));
+        if let Err(error) = dispatched { task_trace.error("prewarm_task.dispatch_error", &error.to_string()); }
     });
+}
+
+#[tauri::command]
+pub fn scroll_start(app: AppHandle, window: tauri::WebviewWindow, session_id: String, index: usize, rect: Rect, axis: Option<ScrollAxis>) -> Result<(), String> {
+    scroll_capture::start(&app, &window, session_id, index, rect, axis.unwrap_or_default())
+}
+#[tauri::command]
+pub fn scroll_begin(app: AppHandle, window: tauri::WebviewWindow, session_id: String) -> Result<(), String> {
+    scroll_capture::begin(&app, &window, session_id)
+}
+#[tauri::command]
+pub fn scroll_step(app: AppHandle, window: tauri::WebviewWindow, session_id: String) -> Result<(), String> {
+    scroll_capture::step(&app, &window, session_id)
+}
+#[tauri::command]
+pub fn scroll_stop(app: AppHandle, window: tauri::WebviewWindow, session_id: String) -> Result<(), String> {
+    scroll_capture::stop(&app, &window, session_id)
+}
+#[tauri::command]
+pub fn scroll_cancel(app: AppHandle, window: tauri::WebviewWindow, session_id: String) -> Result<(), String> {
+    scroll_capture::cancel(&app, &window, session_id)
 }
 
 #[tauri::command]
@@ -329,10 +554,99 @@ pub fn finish_area(app: AppHandle, index: usize, rect: Rect, st: State<'_, Captu
     Ok(())
 }
 
+#[tauri::command]
+pub async fn all_in_one_ocr_capabilities(window: tauri::WebviewWindow) -> Result<crate::ocr_adapter::Capabilities, serde_json::Value> {
+    if !window.label().strip_prefix("overlay-").is_some_and(|s| s.parse::<usize>().is_ok()) {
+        return Err(json!({"code":"forbidden"}));
+    }
+    crate::ocr_adapter::local_capabilities().await.map_err(|e| serde_json::to_value(e).unwrap_or(json!({"code":"ocr_failed"})))
+}
+
+/// OCR retains the frozen native selection. No Quick delivery, file, image IPC,
+/// clipboard or end_session: Escape can return to the same physical selection.
+#[tauri::command]
+pub async fn all_in_one_ocr(window: tauri::WebviewWindow, session_id: String, index: usize, rect: Rect,
+    language: String, st: State<'_, CaptureState>) -> Result<serde_json::Value, serde_json::Value> {
+    let pixels = {
+        let guard = st.session.lock().unwrap();
+        let s = guard.as_ref().ok_or_else(|| json!({"code":"stale_selection"}))?;
+        if !crate::aio_ocr::authorize(window.label(),index,&session_id,s.ocr_generation,s.all_in_one) {
+            return Err(json!({"code":"stale_selection"}));
+        }
+        let f=s.frames.get(index).ok_or_else(|| json!({"code":"invalid_pixels"}))?;
+        let m=&f.mon;
+        crate::aio_ocr::final_crop([m.x,m.y,m.w,m.h],[rect.x,rect.y,rect.w,rect.h],|x,y,w,h| f.read(x,y,w,h))
+            .map_err(|_| json!({"code":"invalid_pixels"}))?
+    };
+    let result=crate::ocr_adapter::recognize_frozen(rect.w as u32,rect.h as u32,pixels,language).await
+        .map_err(|e| serde_json::to_value(e).unwrap_or(json!({"code":"ocr_failed"})))?;
+    let mut result=serde_json::to_value(result).map_err(|_| json!({"code":"ocr_failed"}))?;
+    result["sessionId"]=json!(session_id);
+    Ok(result)
+}
+
+fn all_in_one_choice(mode: &str, all_in_one: bool, has_frame: bool) -> Result<Mode, String> {
+    if !all_in_one || !has_frame { return Err("aucun All-In-One actif pour cet écran".into()); }
+    match Mode::parse(mode) {
+        Some(mode @ (Mode::Window | Mode::Screen | Mode::Timer)) => Ok(mode),
+        _ => Err("mode All-In-One indisponible".into()),
+    }
+}
+
+/// Choose from the existing frozen session. Screen/window never recapture the HUD.
+#[tauri::command]
+pub fn all_in_one_choose(app: AppHandle, mode: String, index: usize, st: State<'_, CaptureState>) -> Result<(), String> {
+    let mut settings = crate::settings::snapshot(&app);
+    let mut guard = st.session.lock().unwrap();
+    let session = guard.as_mut().ok_or("aucune capture en cours")?;
+    settings.timer_seconds = session.timer_seconds;
+    let mode = all_in_one_choice(&mode, session.all_in_one, session.frames.get(index).is_some())?;
+    let monitor = session.frames[index].mon.clone();
+    match mode {
+        Mode::Screen => {
+            let pixels = session.frames[index].read(0, 0, monitor.w, monitor.h);
+            let timings = session.timings.clone();
+            session.all_in_one = false;
+            drop(guard);
+            end_session(&app);
+            flow(&app, json!({ "type": "START", "mode": "screen" }));
+            deliver(&app, Mode::Screen, Rect { x: monitor.x, y: monitor.y, w: monitor.w, h: monitor.h }, pixels, timings);
+        }
+        Mode::Window => {
+            session.all_in_one = false;
+            session.mode = Mode::Window;
+            session.active = index;
+            session.painted.clear();
+            session.expect_paint = session.frames.len();
+            let windows = json!(session.windows);
+            drop(guard);
+            emit_start(&app, start_payload(Mode::Window, index, windows, &settings));
+            flow(&app, json!({ "type": "START", "mode": "window" }));
+        }
+        Mode::Timer => {
+            // Remove the frozen desktop before countdown; timer_fire owns the later fresh frame.
+            let t0 = session.t0;
+            let timings = session.timings.clone();
+            drop(guard);
+            end_session(&app);
+            *st.session.lock().unwrap() = Some(Session {
+                frames: vec![], t0, timings, painted: vec![], active: index, mode: Mode::Timer,
+                all_in_one: false, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: Some(monitor.clone()), expect_paint: 1, windows: vec![], window_targets: vec![],
+            });
+            show_overlay(&app, &monitor);
+            emit_start(&app, start_payload(Mode::Timer, index, json!([]), &settings));
+            flow(&app, json!({ "type": "START", "mode": "screen", "withTimer": true }));
+        }
+        Mode::Area | Mode::Scroll => unreachable!(),
+    }
+    Ok(())
+}
+
 /// Mode fenêtre : capture du rectangle de la fenêtre (cadre visible DWM, sans la bordure invisible),
 /// tel qu'il apparaît sur l'écran figé.
 #[tauri::command]
-pub fn finish_window(app: AppHandle, hwnd: isize, st: State<'_, CaptureState>) -> Result<(), String> {
+pub fn finish_window(app: AppHandle, hwnd: isize, session_id: Option<String>, presentation_shadow: Option<bool>, st: State<'_, CaptureState>) -> Result<(), String> {
+    check_window_selection(&st, session_id.as_deref())?;
     let (pixels, rect, timings) = {
         let g = st.session.lock().unwrap();
         let s = g.as_ref().ok_or("aucune capture en cours")?;
@@ -342,60 +656,253 @@ pub fn finish_window(app: AppHandle, hwnd: isize, st: State<'_, CaptureState>) -
         (compose(&s.frames, rect), rect, s.timings.clone())
     };
     end_session(&app);
-    deliver(&app, Mode::Window, rect, pixels, timings);
+    deliver_with_presentation(&app, Mode::Window, rect, pixels, timings, presentation_shadow);
     Ok(())
 }
 
-/// Fin du minuteur (0 s ou « Maintenant ») : la carte est masquée, puis l'écran est capturé.
+/// V2 opt-in: reserve the exact HWND already present in the frozen selection.
+/// UI must retain this native-issued ID for dispatch and scoped cancellation.
+fn check_window_selection(st: &CaptureState, session_id: Option<&str>) -> Result<(), String> {
+    if session_id.is_some_and(|id| id != st.selection_id.load(Ordering::SeqCst).to_string()) {
+        return Err("sélection fenêtre remplacée".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
-pub fn timer_fire(app: AppHandle, st: State<'_, CaptureState>) -> Result<(), String> {
-    let active = {
-        let g = st.session.lock().unwrap();
-        let s = g.as_ref().ok_or("aucune capture en cours")?;
-        if s.mode != Mode::Timer { return Err("pas de minuteur en cours".into()); }
-        s.active
+pub fn reserve_window_transparent(hwnd: isize, session_id: Option<String>, st: State<'_, CaptureState>) -> Result<u64, String> {
+    check_window_selection(&st, session_id.as_deref())?;
+    let session = st.session.lock().unwrap();
+    let s = session.as_ref().ok_or("aucune sélection fenêtre en cours")?;
+    if s.mode != Mode::Window { return Err("sélection fenêtre requise".into()); }
+    let target = s.window_targets.iter().find(|t| t.hwnd == hwnd).copied()
+        .ok_or("WGC : identité/cadre physique de cette fenêtre indisponible")?;
+    st.transparent.lock().unwrap().reserve(target).map_err(|e| format!("WGC : {e:?}"))
+}
+
+#[tauri::command]
+pub fn cancel_window_transparent(window: tauri::WebviewWindow, request_id: u64, dismiss: Option<bool>, st: State<'_, CaptureState>) -> Result<(), String> {
+    let mut requests = st.transparent.lock().unwrap();
+    requests.cancel(request_id);
+    // A retired error HUD may be dismissed, but never a newer selection or
+    // another monitor's HUD. In-flight cancellation still waits for retirement.
+    let mut hud = st.window_hud.lock().unwrap();
+    if dismiss == Some(true) && requests.busy() && window_hud_matches(hud.as_ref(), request_id, st.selection_id.load(Ordering::SeqCst), window.label()) {
+        return Err("annulation WGC en cours ; attendez sa fin avant de fermer".into());
+    }
+    if dismiss == Some(true) && !requests.busy() && window_hud_matches(hud.as_ref(), request_id, st.selection_id.load(Ordering::SeqCst), window.label()) {
+        if let Ok(h) = window.hwnd() { screen::hide(h.0 as _); }
+        webview_memory(&window, true);
+        hud.take();
+    }
+    Ok(())
+}
+
+/// Returns dispatch acceptance, not capture success. Completion/error is emitted
+/// with requestId. No fallback to the frozen desktop is permitted.
+#[tauri::command]
+pub fn finish_window_transparent(app: AppHandle, window: tauri::WebviewWindow, request_id: u64, session_id: Option<String>, presentation_shadow: Option<bool>, st: State<'_, CaptureState>) -> Result<(), String> {
+    check_window_selection(&st, session_id.as_deref())?;
+    {
+        let session = st.session.lock().unwrap();
+        if !session.as_ref().is_some_and(|s| s.mode == Mode::Window) {
+            return Err("sélection fenêtre requise".into());
+        }
+    }
+    // Bind the caller and terminal visibility to the frozen session, never to
+    // an app-wide window enumeration after retirement or a renderer reply.
+    let initiator = window.label().to_string();
+    let overlays: Vec<_> = {
+        let session = st.session.lock().unwrap();
+        let s = session.as_ref().ok_or("sélection fenêtre requise")?;
+        let labels: Vec<_> = s.frames.iter().map(|f| label(f.mon.index)).collect();
+        if !labels.contains(&initiator) { return Err("overlay initiateur requis".into()); }
+        labels.iter().filter_map(|l| app.get_webview_window(l)).collect()
     };
-    hide_overlays(&app);
-    // Laisse le compositeur retirer la carte de l'écran avant la copie.
+    let (target, cancel) = st.transparent.lock().unwrap().dispatch(request_id).map_err(|e| format!("WGC : {e:?}"))?;
+    let selection_id = st.selection_id.load(Ordering::SeqCst);
+    let session_id = selection_id.to_string();
+    *st.window_hud.lock().unwrap() = Some((request_id, selection_id, initiator.clone()));
+    // Do not hide/show the initiating HWND across two async IPCs: retain its
+    // focused progress HUD continuously. Every sibling is consumed now.
+    hide_window_overlays(&overlays, Some(&initiator));
+    frozen::close_all();
+    st.session.lock().unwrap().take();
+    let _ = app.emit("window-transparent-started", json!({ "sessionId": session_id, "requestId": request_id, "initiator": initiator }));
     let a = app.clone();
-    std::thread::spawn(move || {
+    let worker = std::thread::Builder::new().name("window-alpha-delivery".into()).spawn(move || {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let rgba = crate::window_wgc::capture(target, &cancel).map_err(|e| format!("WGC : {e:?}"))?;
+            let png = crate::window_pixels::transparent_png(&rgba).map_err(|e| format!("WGC PNG : {e:?}"))?;
+            let thumb = crate::window_pixels::thumbnail_png(&rgba).map_err(|e| format!("WGC vignette : {e:?}"))?;
+            Ok::<_, String>((png, thumb))
+        })).unwrap_or_else(|_| Err("WGC : worker panic".into()));
+        let b = a.clone();
+        let queued = a.run_on_main_thread(move || {
+            // Retire and publish on the same GUI callback; a late cancellation
+            // cannot target a later ID. New captures are blocked until retirement.
+            let admitted = b.state::<CaptureState>().transparent.lock().unwrap().retire(request_id);
+            // Native main-thread terminal visibility precedes publication. The
+            // retained window set belongs only to the consumed frozen session;
+            // no late frontend acknowledgement can show it again.
+            if !admitted || result.is_ok() {
+                hide_window_overlays(&overlays, None);
+            }
+            if !admitted {
+                flow(&b, json!({ "type": "CANCEL" }));
+                let _ = b.emit("window-transparent-cancelled", json!({ "requestId": request_id }));
+                return;
+            }
+            match result {
+                Ok((png, thumb)) => {
+                    let rect = Rect { x: target.x, y: target.y, w: target.w as i32, h: target.h as i32 };
+                    flow(&b, json!({ "type": "CONFIRM" }));
+                    // Metadata is captured by this accepted request's closure.
+                    // Source PNG/thumbnail stay untouched; no baked duplicate effect.
+                    crate::quick::push_encoded_with_presentation(&b, Mode::Window, rect, png, thumb, presentation_shadow);
+                    let _ = b.emit("capture-done", json!({ "mode": "window", "rect": rect, "transparent": true, "requestId": request_id }));
+                }
+                Err(error) => {
+                    flow(&b, json!({ "type": "CANCEL" }));
+                    let _ = b.emit("window-transparent-error", json!({ "requestId": request_id, "error": error }));
+                }
+            }
+        });
+        if queued.is_err() { a.state::<CaptureState>().transparent.lock().unwrap().retire(request_id); }
+    });
+    if let Err(error) = worker {
+        st.transparent.lock().unwrap().retire(request_id);
+        flow(&app, json!({ "type": "CANCEL" }));
+        // Selection/HUD were already consumed: this is an accepted terminal
+        // failure, never a pre-dispatch refusal eligible for selection retry.
+        let _ = app.emit("window-transparent-error", json!({ "requestId": request_id, "error": format!("WGC worker : {error}") }));
+    }
+    Ok(())
+}
+
+/// Exact owned windows, including the frame-free Timer overlay.
+fn session_overlays(app: &AppHandle, session: &Session) -> Vec<tauri::WebviewWindow> {
+    if session.mode == Mode::Timer {
+        app.get_webview_window(&label(session.active)).into_iter().collect()
+    } else {
+        session.frames.iter().filter_map(|f| app.get_webview_window(&label(f.mon.index))).collect()
+    }
+}
+
+/// Called only on the GUI queue: validate ownership before OS acquisition or visibility.
+fn timer_complete(app: &AppHandle, generation: u64) {
+    let st = app.state::<CaptureState>();
+    let mut guard = st.session.lock().unwrap();
+    let Some(s) = guard.as_ref() else { return; };
+    if s.mode != Mode::Timer || s.ocr_generation != generation || !s.timer_pending { return; }
+    let target = s.timer_monitor.clone();
+    let mons = screen::monitors();
+    if target.as_ref().is_none_or(|m| mons.get(s.active) != Some(m)) {
+        drop(guard);
+        let _ = cancel_capture(app.clone(), Some(generation.to_string()));
+        return;
+    }
+    let m = target.unwrap();
+    // Lock spans acquisition and consumption; stale callbacks never call end_session.
+    let f = Frame::grab(&m);
+    let px = f.read(0, 0, m.w, m.h);
+    let session = guard.take().unwrap();
+    hide_window_overlays(&session_overlays(app, &session), None);
+    drop(guard);
+    deliver(app, Mode::Timer, Rect { x: m.x, y: m.y, w: m.w, h: m.h }, px, session.timings);
+}
+
+/// Claim once before the compositor wait; old renderer IDs cannot claim a new Timer.
+#[tauri::command]
+pub fn timer_fire(app: AppHandle, window: tauri::WebviewWindow, session_id: Option<String>, st: State<'_, CaptureState>) -> Result<(), String> {
+    let (generation, target) = {
+        let mut guard = st.session.lock().unwrap();
+        let s = guard.as_mut().ok_or("aucune capture en cours")?;
+        if s.mode != Mode::Timer || s.ocr_generation == 0 || s.timer_pending { return Err("minuteur absent ou déjà transmis".into()); }
+        if window.label() != label(s.active) || session_id.as_ref().is_some_and(|id| *id != s.ocr_generation.to_string()) {
+            return Err("minuteur remplacé ou overlay étranger".into());
+        }
+        let target = s.timer_monitor.clone().ok_or("écran du minuteur absent")?;
+        s.timer_pending = true;
+        hide_window_overlays(&session_overlays(&app, s), None);
+        (s.ocr_generation, target)
+    };
+    let a = app.clone();
+    let worker = std::thread::Builder::new().name("capture-timer".into()).spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(150));
         let b = a.clone();
-        let _ = a.run_on_main_thread(move || {
-            let mons = screen::monitors();
-            let Some(m) = mons.get(active).cloned() else { cancel_capture(b); return };
-            let f = Frame::grab(&m);
-            let px = f.read(0, 0, m.w, m.h);
-            let timings = end_session(&b).map(|s| s.timings).unwrap_or_default();
-            deliver(&b, Mode::Timer, Rect { x: m.x, y: m.y, w: m.w, h: m.h }, px, timings);
-        });
+        let _ = a.run_on_main_thread(move || timer_complete(&b, generation));
     });
+    if let Err(error) = worker {
+        let mut guard = st.session.lock().unwrap();
+        if let Some(s) = guard.as_mut().filter(|s| s.mode == Mode::Timer && s.ocr_generation == generation) {
+            s.timer_pending = false;
+            show_overlay(&app, &target);
+        }
+        return Err(format!("minuteur worker : {error}"));
+    }
     Ok(())
 }
 
 #[tauri::command]
-pub fn cancel_capture(app: AppHandle) {
+pub fn cancel_capture(app: AppHandle, session_id: Option<String>) -> Result<(), String> {
+    if let Some(id) = session_id {
+        let st = app.state::<CaptureState>();
+        // Commands execute on the GUI thread. An old renderer cannot end a
+        // replacement generation, or a request already admitted by another HUD.
+        if id != st.selection_id.load(Ordering::SeqCst).to_string() { return Ok(()); }
+        let mut requests = st.transparent.lock().unwrap();
+        if requests.busy() { return Err("demande WGC encore active".into()); }
+        let mut guard = st.session.lock().unwrap();
+        if !guard.as_ref().is_some_and(|s| s.ocr_generation != 0 && id == s.ocr_generation.to_string()) { return Ok(()); }
+        let session = guard.take().unwrap();
+        drop(guard);
+        let overlays = session_overlays(&app, &session);
+        requests.discard_prepared();
+        hide_window_overlays(&overlays, None);
+        frozen::close_all();
+        flow(&app, json!({ "type": "CANCEL" }));
+        let _ = app.emit("capture-selection-cancelled", json!({ "sessionId": id }));
+        return Ok(());
+    }
     if end_session(&app).is_some() { flow(&app, json!({ "type": "CANCEL" })); }
+    Ok(())
 }
 
 pub fn test_hook_pub(name: &str, data: &serde_json::Value) {
-    if let Ok(dir) = std::env::var("PROMPTSHOT_TEST_OUT") {
-        let p = std::path::Path::new(&dir);
-        let _ = std::fs::create_dir_all(p);
-        let tmp = p.join(format!("{name}.tmp"));
-        if std::fs::write(&tmp, serde_json::to_vec_pretty(data).unwrap()).is_ok() { let _ = std::fs::rename(&tmp, p.join(name)); }
-    }
+    crate::test_diagnostic::callback(name, || data.bytes());
 }
 
 /// Sorties de test, actives seulement si la variable PROMPTSHOT_TEST_OUT désigne un dossier.
 fn test_hook<T: TestOut + ?Sized>(_app: &AppHandle, name: &str, data: &T) {
-    if let Ok(dir) = std::env::var("PROMPTSHOT_TEST_OUT") {
-        let p = std::path::Path::new(&dir);
-        let _ = std::fs::create_dir_all(p);
-        let tmp = p.join(format!("{name}.tmp"));
-        if std::fs::write(&tmp, data.bytes()).is_ok() { let _ = std::fs::rename(&tmp, p.join(name)); }
+    crate::test_diagnostic::callback(name, || data.bytes());
+}
+trait TestOut { fn bytes(&self) -> std::io::Result<Vec<u8>>; }
+impl TestOut for serde_json::Value {
+    fn bytes(&self) -> std::io::Result<Vec<u8>> {
+        serde_json::to_vec_pretty(self).map_err(std::io::Error::other)
     }
 }
-trait TestOut { fn bytes(&self) -> Vec<u8>; }
-impl TestOut for serde_json::Value { fn bytes(&self) -> Vec<u8> { serde_json::to_vec_pretty(self).unwrap() } }
-impl TestOut for Vec<u8> { fn bytes(&self) -> Vec<u8> { self.clone() } }
+impl TestOut for Vec<u8> { fn bytes(&self) -> std::io::Result<Vec<u8>> { Ok(self.clone()) } }
+
+#[cfg(test)]
+mod all_in_one_tests {
+    #[test]
+    fn configurable_shortcut_dispatches_all_in_one_without_a_second_registration() {
+        let source = include_str!("settings.rs");
+        assert!(source.contains("crate::capture::trigger_all_in_one(app, 0)"));
+        assert_eq!(source.matches(".on_shortcut(").count(), 1);
+    }
+    #[test]
+    fn choices_are_gated_to_an_active_all_in_one_session_and_a_frozen_monitor() {
+        use super::*;
+        for mode in ["window", "screen", "timer"] {
+            assert!(all_in_one_choice(mode, true, true).is_ok());
+            assert!(all_in_one_choice(mode, false, true).is_err());
+            assert!(all_in_one_choice(mode, true, false).is_err());
+        }
+        for mode in ["area", "scroll", "pinned", "ocr", "unknown"] {
+            assert!(all_in_one_choice(mode, true, true).is_err());
+        }
+    }
+}

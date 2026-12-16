@@ -1,0 +1,43 @@
+/* Geometry copied from PinnedToolbar.dc.html (v2); theme/glass/icons from the official DS.
+   The native client contains the bar: image starts 50px below its top, leaving the 10px reference gap. */
+.ps-root.ps-pinned-root { background: transparent; }
+.ps-pinned { position: relative; height: 100vh; background: transparent; outline: none; }
+.ps-pinned .pt-pin { position: absolute; inset: 50px 0 0; border-radius: 8px; overflow: visible; box-shadow: none; }
+/* Image-only DS selection stroke, inside the client so all four edges survive clipping.
+   Independent from image opacity and focus; never frame the toolbar or transparent gap. */
+.ps-pinned .pt-pin::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1.5px var(--sel); pointer-events: none; }
+.ps-pinned .pt-img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 8px; overflow: hidden; background: #121216; }
+.ps-pinned .pt-bar { height: 40px; border-radius: 12px; display: flex; align-items: center; gap: 2px; padding: 0 6px; white-space: nowrap; width: max-content; }
+/* I06 feedback supersedes the reference glass: opaque DS deep black, no outer frame. */
+.ps-pinned .pt-bar.ps-glass { background: var(--ps-black); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; }
+.ps-pinned .pt-bar > .ps-grain { display: none; }
+.ps-pinned__toolbar-scroll { position: absolute; top: 0; left: 50%; transform: translateX(-50%); max-width: 100%; width: max-content; height: 40px; z-index: 2; }
+.ps-pinned .pt-grip { cursor: grab; }
+.ps-pinned .pt-grip .i { pointer-events: none; }
+.ps-pinned .pt-sep-start { margin: 0 4px; }
+.ps-pinned .pt-sep { margin: 0 6px; }
+.ps-pinned .pt-size-icon { margin: 0 2px 0 4px; }
+.ps-pinned .pt-opacity-icon { margin-right: 6px; }
+.ps-pinned .pt-size .ps-num-pm { height: 28px; border: 0; background: transparent; padding: 0; }
+.ps-pinned .pt-size .ps-num-pm .ps-iconbtn { width: 24px; height: 24px; }
+.ps-pinned .pt-size .ps-num-pm input { width: 44px; font-size: 12px; }
+.ps-pinned .pt-mini { position: relative; width: 88px; height: 16px; display: flex; align-items: center; flex: none; }
+.ps-pinned .pt-mini__track { position: absolute; left: 0; right: 0; height: 4px; border-radius: 2px; background: var(--s4); }
+.ps-pinned .pt-mini__fill { position: absolute; left: 0; height: 4px; border-radius: 2px; background: var(--tx); }
+.ps-pinned .pt-mini__thumb { position: absolute; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--ps-white); box-shadow: 0 0 0 1px rgba(0,0,0,.25),0 2px 6px rgba(0,0,0,.4); }
+.ps-pinned .pt-mini input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.ps-pinned .pt-mini:focus-within .pt-mini__thumb { box-shadow: 0 0 0 3px var(--sel-soft),0 0 0 1px rgba(0,0,0,.25); }
+.ps-pinned .pt-val { font-family: var(--ps-mono); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--tx); min-width: 40px; text-align: right; }
+.ps-pinned .pt-resize { position: absolute; right: 4px; bottom: 4px; width: 14px; height: 14px; border-right: 2px solid var(--sel); border-bottom: 2px solid var(--sel); border-radius: 0 0 4px 0; pointer-events: none; visibility: hidden; }
+.ps-pinned .pt-pin:focus-within .pt-resize { visibility: visible; }
+.ps-pinned .pt-img:focus-visible, .ps-pinned:focus-visible .pt-img { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ps-pinned__error { position: absolute; bottom: 0; left: 0; right: 0; max-height: 25vh; color: var(--danger); background: var(--s1); padding: var(--ps-s-2); z-index: 3; }
+/* Compact spacing only; official hit targets, icons and image geometry stay intact. */
+@media (max-width: 439px) {
+  .ps-pinned .pt-bar { gap: 0; padding: 0 4px; }
+  .ps-pinned .pt-sep-start, .ps-pinned .pt-sep { margin: 0 2px; }
+  .ps-pinned .pt-size-icon { margin: 0; }
+  .ps-pinned .pt-opacity-icon { margin-right: 2px; }
+  .ps-pinned .pt-mini { width: 36px; }
+  .ps-pinned .pt-val { min-width: 36px; margin-left: 6px; }
+}
