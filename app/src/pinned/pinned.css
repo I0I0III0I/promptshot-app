@@ -1,43 +1,44 @@
-/* Geometry copied from PinnedToolbar.dc.html (v2); theme/glass/icons from the official DS.
-   The native client contains the bar: image starts 50px below its top, leaving the 10px reference gap. */
+/* Flottante (C3, C4, C8, C13). La fenêtre native = image × zoom + 12 px de marge transparente,
+   où tient l'ombre CSS (pas de cadre natif, aucune bordure grise). La barre couvre le haut de l'image
+   au survol seulement ; le liseré de sélection n'apparaît qu'au survol ou au focus. */
 .ps-root.ps-pinned-root { background: transparent; }
-.ps-pinned { position: relative; height: 100vh; background: transparent; outline: none; }
-.ps-pinned .pt-pin { position: absolute; inset: 50px 0 0; border-radius: 8px; overflow: visible; box-shadow: none; }
-/* Image-only DS selection stroke, inside the client so all four edges survive clipping.
-   Independent from image opacity and focus; never frame the toolbar or transparent gap. */
-.ps-pinned .pt-pin::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1.5px var(--sel); pointer-events: none; }
-.ps-pinned .pt-img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 8px; overflow: hidden; background: #121216; }
-.ps-pinned .pt-bar { height: 40px; border-radius: 12px; display: flex; align-items: center; gap: 2px; padding: 0 6px; white-space: nowrap; width: max-content; }
-/* I06 feedback supersedes the reference glass: opaque DS deep black, no outer frame. */
-.ps-pinned .pt-bar.ps-glass { background: var(--ps-black); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; }
-.ps-pinned .pt-bar > .ps-grain { display: none; }
-.ps-pinned__toolbar-scroll { position: absolute; top: 0; left: 50%; transform: translateX(-50%); max-width: 100%; width: max-content; height: 40px; z-index: 2; }
-.ps-pinned .pt-grip { cursor: grab; }
-.ps-pinned .pt-grip .i { pointer-events: none; }
-.ps-pinned .pt-sep-start { margin: 0 4px; }
-.ps-pinned .pt-sep { margin: 0 6px; }
-.ps-pinned .pt-size-icon { margin: 0 2px 0 4px; }
-.ps-pinned .pt-opacity-icon { margin-right: 6px; }
-.ps-pinned .pt-size .ps-num-pm { height: 28px; border: 0; background: transparent; padding: 0; }
-.ps-pinned .pt-size .ps-num-pm .ps-iconbtn { width: 24px; height: 24px; }
-.ps-pinned .pt-size .ps-num-pm input { width: 44px; font-size: 12px; }
-.ps-pinned .pt-mini { position: relative; width: 88px; height: 16px; display: flex; align-items: center; flex: none; }
-.ps-pinned .pt-mini__track { position: absolute; left: 0; right: 0; height: 4px; border-radius: 2px; background: var(--s4); }
-.ps-pinned .pt-mini__fill { position: absolute; left: 0; height: 4px; border-radius: 2px; background: var(--tx); }
-.ps-pinned .pt-mini__thumb { position: absolute; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--ps-white); box-shadow: 0 0 0 1px rgba(0,0,0,.25),0 2px 6px rgba(0,0,0,.4); }
-.ps-pinned .pt-mini input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.ps-pinned .pt-mini:focus-within .pt-mini__thumb { box-shadow: 0 0 0 3px var(--sel-soft),0 0 0 1px rgba(0,0,0,.25); }
-.ps-pinned .pt-val { font-family: var(--ps-mono); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--tx); min-width: 40px; text-align: right; }
-.ps-pinned .pt-resize { position: absolute; right: 4px; bottom: 4px; width: 14px; height: 14px; border-right: 2px solid var(--sel); border-bottom: 2px solid var(--sel); border-radius: 0 0 4px 0; pointer-events: none; visibility: hidden; }
-.ps-pinned .pt-pin:focus-within .pt-resize { visibility: visible; }
-.ps-pinned .pt-img:focus-visible, .ps-pinned:focus-visible .pt-img { outline: 2px solid var(--focus); outline-offset: -2px; }
-.ps-pinned__error { position: absolute; bottom: 0; left: 0; right: 0; max-height: 25vh; color: var(--danger); background: var(--s1); padding: var(--ps-s-2); z-index: 3; }
-/* Compact spacing only; official hit targets, icons and image geometry stay intact. */
-@media (max-width: 439px) {
-  .ps-pinned .pt-bar { gap: 0; padding: 0 4px; }
-  .ps-pinned .pt-sep-start, .ps-pinned .pt-sep { margin: 0 2px; }
-  .ps-pinned .pt-size-icon { margin: 0; }
-  .ps-pinned .pt-opacity-icon { margin-right: 2px; }
-  .ps-pinned .pt-mini { width: 36px; }
-  .ps-pinned .pt-val { min-width: 36px; margin-left: 6px; }
+.ps-pinned { position: fixed; inset: 0; background: transparent; outline: none; user-select: none; }
+.ps-pinned .pt-frame { position: absolute; inset: 12px; border-radius: 6px; cursor: grab;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.28), 0 10px 28px -6px rgba(0,0,0,.5), 0 2px 8px rgba(0,0,0,.28); }
+.ps-pinned .pt-frame:active { cursor: grabbing; }
+.ps-pinned .pt-frame::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: inset 0 0 0 1.5px var(--sel); opacity: 0; transition: opacity var(--ps-d-2) var(--ps-ease-out); }
+.ps-pinned .pt-frame:hover::after, .ps-pinned:focus-visible .pt-frame::after { opacity: 1; }
+.ps-pinned .pt-img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: fill; display: block; }
+.ps-pinned .pt-loading { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--tx-3); background: var(--s1); border-radius: inherit; }
+
+/* Barre au survol, dans l'image (maquette « Floating Screenshots »). */
+.ps-pinned .pt-bar { position: absolute; top: 6px; left: 6px; right: 6px; height: 36px; box-sizing: border-box; padding: 0 4px;
+  display: flex; align-items: center; gap: 2px; white-space: nowrap; cursor: default;
+  opacity: 0; translate: 0 -4px; pointer-events: none;
+  transition: opacity var(--ps-d-2) var(--ps-ease-out), translate var(--ps-d-2) var(--ps-ease-out); }
+.ps-pinned .pt-frame:hover .pt-bar, .ps-pinned:focus-within .pt-bar { opacity: 1; translate: 0 0; pointer-events: auto; }
+.ps-pinned .pt-bar .ps-divider { margin: 0 4px; }
+.ps-pinned .pt-spacer { flex: 1; }
+.ps-pinned .pt-opacity { width: 84px; margin: 0 6px; accent-color: var(--tx); cursor: pointer; }
+.ps-pinned .pt-val { font-family: var(--ps-mono); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--tx-2); min-width: 38px; }
+
+/* Taille réelle et zoom, en bas à gauche au survol. */
+.ps-pinned .pt-info { position: absolute; left: 8px; bottom: 8px; height: 22px; padding: 0 8px; display: inline-flex; align-items: center;
+  border-radius: 6px; font-size: 11px; color: var(--tx-2); background: var(--float-bg); box-shadow: inset 0 0 0 1px var(--float-line);
+  opacity: 0; transition: opacity var(--ps-d-2) var(--ps-ease-out); pointer-events: none; }
+.ps-pinned .pt-frame:hover .pt-info { opacity: 1; }
+
+/* Poignée de redimensionnement : visible au survol, réellement active (C13). */
+.ps-pinned .pt-grip { position: absolute; right: 0; bottom: 0; width: 22px; height: 22px; cursor: nwse-resize; opacity: 0;
+  transition: opacity var(--ps-d-2) var(--ps-ease-out); touch-action: none; }
+.ps-pinned .pt-grip::before { content: ''; position: absolute; right: 5px; bottom: 5px; width: 10px; height: 10px;
+  border-right: 2px solid var(--sel); border-bottom: 2px solid var(--sel); border-radius: 0 0 4px 0; filter: drop-shadow(0 0 1px rgba(0,0,0,.6)); }
+.ps-pinned .pt-frame:hover .pt-grip { opacity: 1; }
+
+.ps-pinned .pt-notice { position: absolute; left: 50%; bottom: 12px; translate: -50% 0; padding: 6px 12px; pointer-events: none; }
+.ps-pinned .pt-menu { position: absolute; z-index: 4; width: 224px; }
+.ps-pinned .pt-error { position: absolute; left: 16px; right: 16px; bottom: 16px; margin: 0; padding: 8px 10px; color: var(--danger); z-index: 3; }
+@media (prefers-reduced-motion: reduce) {
+  .ps-pinned .pt-bar, .ps-pinned .pt-info, .ps-pinned .pt-grip, .ps-pinned .pt-frame::after { transition: none; }
 }

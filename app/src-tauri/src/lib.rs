@@ -174,6 +174,7 @@ pub fn run() {
             pinned::pinned_close,
             pinned::pinned_resize,
             pinned::pinned_move,
+            pinned::pinned_action,
 
             quick::quick_layout,
             quick::quick_info,

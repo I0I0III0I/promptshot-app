@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import { AllInOne } from './AllInOneHud';
+import { drawDefault, surface as aioSurface } from './aioTestKit';
 const native = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: native.invoke }));
 let host: HTMLDivElement, root: Root;
@@ -15,6 +16,7 @@ beforeEach(async () => {
   native.invoke.mockReset(); native.invoke.mockResolvedValue(undefined);
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   await act(async () => root.render(<AllInOne mon={mon} onEnd={() => {}} />));
+  await drawDefault(host, mon, 1.5); // C1 : écran vierge à l'ouverture, on trace la zone de départ.
   // jsdom has no pointer-capture implementation; DOM dispatch/handlers remain real.
   host.querySelectorAll('*').forEach(el => { Object.assign(el, { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() }); });
 });
@@ -32,11 +34,12 @@ it('renders official liquid dimensions and removes the instructional paragraph',
   expect(host.textContent).not.toContain('Pendant le tracé');
 });
 it('creates using final pointerup at fractional DPI and sends negative absolute origin once', async () => {
-  const surface = selection().parentElement!;
+  const surface = aioSurface(host);
   await act(async () => { pointer(surface, 'pointerdown', 10, 10); pointer(surface, 'pointermove', 20, 20); pointer(surface, 'pointerup', 76, 42); });
-  expect(field('Largeur').value).toBe('100'); expect(field('Hauteur').value).toBe('49');
+  // C14 : bords semi-ouverts (15 → 114 = 99 px ; avant, bornes incluses = 100 px).
+  expect(field('Largeur').value).toBe('99'); expect(field('Hauteur').value).toBe('48');
   await act(async () => button('Capturer').click());
-  expect(native.invoke).toHaveBeenCalledWith('finish_area', { index: mon.index, rect: { x: -2385, y: -1185, w: 100, h: 49 } });
+  expect(native.invoke).toHaveBeenCalledWith('finish_area', { index: mon.index, rect: { x: -2385, y: -1185, w: 99, h: 48 } });
 });
 it.each(['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'])('offers real %s resize with final up and bounded ratio', async h => {
   await act(async () => button('16:9').click());
@@ -84,7 +87,7 @@ it('does not jump geometry on handle pointerdown before the final coordinate arr
 });
 it('uses the existing frozen-frame magnifier at the physical pointer and crosshair', async () => {
   native.invoke.mockResolvedValue(Array(121).fill(0x123456));
-  await act(async () => pointer(selection().parentElement!, 'pointermove', 10.5, 20.5));
+  await act(async () => pointer(aioSurface(host), 'pointermove', 10.5, 20.5));
   expect(native.invoke).toHaveBeenCalledWith('magnifier', { index: mon.index, x: 15, y: 30 });
   expect(host.querySelector('[data-testid="loupe"]')).not.toBeNull();
   expect(host.querySelector<HTMLElement>('[data-testid="crosshair-v"]')?.style.left).toBe('10px');

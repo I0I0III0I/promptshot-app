@@ -7,6 +7,8 @@ import { defaults, type Settings } from '../settings/model';
 import { CARD_WIDTH, formatAgo, formatBytes, formatMeta, thumbHeight, type CardSize } from './format';
 import './quick.css';
 import { QA_REPORTS } from '../qa';
+import { friendly } from '../capture/messages';
+import { animateOut } from '../capture/motion';
 
 interface Item { id: number; w: number; h: number; bytes: number; at: number; mode: string; saved: string | null; copied: boolean; presentationShadow?: boolean }
 
@@ -21,7 +23,15 @@ const api = {
   layout: (w: number, h: number, rects: unknown) => invoke<void>('quick_layout', { w, h, rects }),
 };
 
-const MODE_LABEL: Record<string, string> = { area: 'Zone', window: 'Fenêtre', screen: 'Plein écran', timer: 'Minuteur' };
+const MODE_LABEL: Record<string, string> = { area: 'Zone', window: 'Fenêtre', screen: 'Plein écran', timer: 'Minuteur', scroll: 'Défilement' };
+type Action = 'copy' | 'save' | 'annotate' | 'close' | 'drag' | 'pin';
+/** X1 : phrases sans jargon ; seuls copie et enregistrement ont des causes connues à expliquer. */
+const FAILED: Record<Action, string> = {
+  copy: 'La copie a échoué. Réessayez.', save: 'L’enregistrement a échoué. Réessayez.', annotate: 'L’éditeur ne s’est pas ouvert. Réessayez.',
+  close: 'La carte ne s’est pas fermée. Réessayez.', drag: 'Le glisser-déposer a échoué.', pin: 'La capture n’a pas pu être épinglée. Réessayez.',
+};
+const failure = (action: Action, error: unknown) => action === 'copy' || action === 'save' ? friendly(error, FAILED[action])
+  : (console.debug('[PromptShot]', FAILED[action], error), FAILED[action]);
 
 /** Pile de cartes après capture (la plus récente en bas, design « Quick Access Overlay »). */
 export function QuickAccess() {
@@ -35,7 +45,8 @@ export function QuickAccess() {
     const a = listen<Item[]>('quick-changed', (e) => { if (live) { revision++; setItems(e.payload); } });
     a.then(async () => { const at = revision; const list = await api.list(); if (live && at === revision) setItems(list); }).catch(console.error);
     const stop = observeSettings(s => { setSettings(s); setSettingsError(''); }, error => {
-      setSettings(s => s ?? defaults()); setSettingsError(`Réglages indisponibles : ${String(error)}`);
+      console.debug('[PromptShot] réglages', error);
+      setSettings(s => s ?? defaults()); setSettingsError('Réglages indisponibles : valeurs par défaut utilisées.');
     });
     return () => { live = false; stop(); a.then((f) => f()).catch(() => {}); };
   }, []);
@@ -90,7 +101,7 @@ function Card({ item, size, newest, autoClose }: { item: Item; size: CardSize; n
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const thumb = useRef<HTMLDivElement>(null);
-  type Action = 'copy' | 'save' | 'annotate' | 'close' | 'drag' | 'pin';
+  const card = useRef<HTMLDivElement>(null);
   const run = useCallback(async (action: Action) => {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -98,18 +109,16 @@ function Card({ item, size, newest, autoClose }: { item: Item; size: CardSize; n
     setFailed(false);
     if (toastId.current !== undefined) toast.dismiss(toastId.current);
     try {
+      // C9 : la carte sort en glissant (immédiat en mouvement réduit) avant la fermeture native.
+      if (action === 'close') await animateOut(card.current, 'ps-anim-card-out', 160);
       await api[action](item.id);
       remaining.current = autoClose;
       setLeft(autoClose);
       // Les badges restent exclusivement pilotés par quick-changed (état natif observé).
     } catch (error) {
       setFailed(true);
-      const labels: Record<Action, string> = {
-        copy: 'Échec de la copie', save: 'Échec de l’enregistrement', annotate: 'Ouverture de l’éditeur impossible',
-        close: 'Fermeture impossible', drag: 'Glisser-déposer impossible',
-        pin: 'Ouverture de la flottante impossible',
-      };
-      toastId.current = toast.show(`${labels[action]} : ${String(error instanceof Error ? error.message : error)}`, {
+      card.current?.classList.remove('ps-anim-card-out');
+      toastId.current = toast.show(failure(action, error), {
         tone: 'danger', duration: 0,
         action: { label: 'Réessayer', onClick: () => {
           if (action === 'drag') {
@@ -148,11 +157,14 @@ function Card({ item, size, newest, autoClose }: { item: Item; size: CardSize; n
 
   const status = busy ? <Badge>En cours…</Badge> : item.copied ? <Badge tone="accent">Copié</Badge> : item.saved ? <Badge tone="accent">Enregistré</Badge> : null;
   return (
-    <div className="qa-card" data-testid="qa-card" aria-busy={busy || undefined} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+    <div ref={card} className="qa-card ps-anim-card-in" data-testid="qa-card" aria-busy={busy || undefined} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
       onFocus={() => setFocused(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false); }}>
       <div ref={thumb} tabIndex={-1} className="qa-thumb" data-qa={`${k}.thumb`} style={{ height: thumbHeight(size) }}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}>
+        {/* C15 : les bandes vides d'une capture étroite sont comblées par la capture elle-même, floutée. */}
+        <img className="qa-thumb__bg" src={`http://quick.localhost/${item.id}`} alt="" aria-hidden draggable={false} />
         <img src={`http://quick.localhost/${item.id}`} alt={`Capture ${item.w} × ${item.h}`} draggable={false} />
+        {newest && <span className="qa-flash" aria-hidden />}
         <div className="qa-hover" onPointerDown={(e) => e.target === e.currentTarget && onDown(e)}>
           <div className="qa-scrim" />
           <span className="qa-tl" data-qa={`${k}.close`}><IconButton icon="close" label="Fermer" size="sm" disabled={busy} onClick={() => void run('close')} /></span>
@@ -173,12 +185,13 @@ function Card({ item, size, newest, autoClose }: { item: Item; size: CardSize; n
           ? <span className="t-sm t-2" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-s-1)' }}><Icon name="grip" size={14} />Glisser</span>
           : <span className="spec">{formatAgo(item.at, now)}</span>)}
       </div>
-      {item.presentationShadow&&<div className="qa-info t-sm t-2"><span>Original sans effet — aperçu, copie, enregistrement et glisser.</span><span>Ombre dans Annoter, réglable dans Arrière-plan.</span></div>}
+      {/* C15 : infos en surimpression dans la vignette (hauteur de carte constante → la pile ne saute pas). */}
       {info && (
-        <div className="qa-info t-sm t-2" data-testid="qa-info">
-          <span>{MODE_LABEL[item.mode] ?? item.mode} · {new Date(item.at).toLocaleString('fr-FR')}</span>
+        <div className="qa-info ps-float t-sm t-2" data-testid="qa-info" style={{ top: thumbHeight(size) * 0.22 }}>
+          <span>{MODE_LABEL[item.mode] ?? 'Capture'} · {new Date(item.at).toLocaleString('fr-FR')}</span>
           <span>{item.w} × {item.h} px · {formatBytes(item.bytes)}</span>
-          <span className="t-trunc" title={item.saved ?? undefined}>{item.saved ?? 'Non enregistrée'}</span>
+          <span className="t-trunc" title={item.saved ?? undefined}>{item.saved ? item.saved.split(/[\\/]/).pop() : 'Non enregistrée'}</span>
+          {item.presentationShadow && <span>Ombre ajoutée dans Annoter</span>}
         </div>
       )}
       {newest && autoClose > 0 && !hover && !info && !focused && !busy && !failed && (

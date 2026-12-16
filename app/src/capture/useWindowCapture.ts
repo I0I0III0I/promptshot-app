@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { captureApi } from './api';
+import { friendly } from './messages';
 
 type Operation = {
   transparent: boolean; id?: number; dispatched: boolean; cancelled: boolean;
@@ -50,9 +51,10 @@ export function useWindowCapture(onEnd: () => void, sessionId?: string) {
         op.settled = true; release(op); setBusy(false);
         if (kind === 'error') {
           setConsumed(true);
-          setError(`Capture transparente impossible : ${result.error ?? 'erreur WGC'}. Relancez une sélection ; aucun repli opaque automatique.`);
+          console.debug('[PromptShot] capture transparente', result.error);
+          setError('Cette fenêtre ne peut pas être capturée avec sa transparence. Fermez, puis choisissez « Opaque ».');
 
-        } else void close(op).catch(e => { if (current(op)) setError(String(e)); });
+        } else void close(op).catch(e => { if (current(op)) setError(friendly(e, 'La fenêtre de capture ne s’est pas refermée. Appuyez sur Échap.')); });
       };
       for (const [name, kind] of [['capture-done', 'done'], ['window-transparent-error', 'error'], ['window-transparent-cancelled', 'cancelled']] as const) {
         const un = await listen<Result>(name, event => terminal(kind, event.payload));
@@ -90,7 +92,7 @@ export function useWindowCapture(onEnd: () => void, sessionId?: string) {
       if (op.id !== undefined && !op.settled) void captureApi.cancelWindowTransparent(op.id).catch(() => {});
       op.settled = true;
       if (current(op)) {
-        setBusy(false); setError(String(e));
+        setBusy(false); setError(friendly(e, 'La fenêtre n’a pas pu être capturée. Réessayez.'));
         if (op.dispatched) { setConsumed(true); }
         else { setConsumed(false); operation.current = null; }
       }
@@ -100,20 +102,20 @@ export function useWindowCapture(onEnd: () => void, sessionId?: string) {
     const op = operation.current;
     if (op) {
       if (!op.transparent) { setError('Demande opaque déjà transmise : attendez la réponse.'); return; }
-      if (op.settled) { try { await close(op, true); } catch (e) { if (current(op)) setError(String(e)); } return; }
+      if (op.settled) { try { await close(op, true); } catch (e) { if (current(op)) setError(friendly(e, 'Fermeture impossible. Réessayez.')); } return; }
       if (op.cancelled) return;
       op.cancelled = true;
       if (op.id === undefined) return; // reservation reply will cancel its own ID, never a newer session
       try {
         await captureApi.cancelWindowTransparent(op.id);
         // After dispatch wait for the native terminal event, not just cancel acknowledgement.
-      } catch (e) { if (current(op)) { op.cancelled = false; setError(`Annulation WGC : ${String(e)}`); } }
+      } catch (e) { if (current(op)) { op.cancelled = false; setError(friendly(e, 'Annulation impossible : la capture est déjà partie.')); } }
       return;
     }
     const idle: Operation = { transparent: false, dispatched: false, cancelled: false, settled: false, unlisten: [] };
     operation.current = idle; setBusy(true);
     try { await captureApi.cancelSelection(sessionId); if (current(idle)) onEnd(); }
-    catch (e) { if (current(idle)) { operation.current = null; setBusy(false); setError(String(e)); } }
+    catch (e) { if (current(idle)) { operation.current = null; setBusy(false); setError(friendly(e, 'La fenêtre n’a pas pu être capturée. Réessayez.')); } }
   };
   return { capture, cancel, busy, error, consumed };
 }

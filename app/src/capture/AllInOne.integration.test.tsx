@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Overlay } from './Overlay';
+import { drawDefault, surface } from './aioTestKit';
 const native = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: native.invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: native.listen }));
@@ -18,26 +19,28 @@ beforeEach(() => {
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
-async function open() {
+// C1 : l'écran s'ouvre vierge ; `open()` trace l'ancienne zone par défaut (1280 × 720 centrée) sauf `blank`.
+async function open(blank = false) {
   await act(async () => root.render(<Overlay index={1} />));
   await act(async () => start({ payload: { mode: 'area', active: 1, allInOne: true, showMagnifier: false, showCrosshair: false } }));
+  if (!blank) await drawDefault(host, mon, 1.5);
 }
 function button(text: string) { return [...host.querySelectorAll('button')].find(el => el.textContent?.includes(text))!; }
 it('passes native precision settings to the real All-In-One pointer UI', async () => {
   await open();
   await act(async () => {
-    const surface = host.querySelector('[data-testid="aio-selection"]')!.parentElement!;
+    const el = surface(host);
     const event = new Event('pointermove', { bubbles: true });
-    Object.assign(event, { clientX: 20, clientY: 20, pointerId: 1 }); surface.dispatchEvent(event);
+    Object.assign(event, { clientX: 20, clientY: 20, pointerId: 1 }); el.dispatchEvent(event);
   });
   expect(host.querySelector('[data-testid="crosshair-v"]')).toBeNull();
   expect(host.querySelector('[data-testid="loupe"]')).toBeNull();
   await act(async () => start({ payload: { mode: 'area', active: 1, allInOne: true, showMagnifier: true, showCrosshair: true } }));
   native.invoke.mockImplementation(async cmd => cmd === 'magnifier' ? Array(121).fill(0x123456) : mon);
   await act(async () => {
-    const surface = host.querySelector('[data-testid="aio-selection"]')!.parentElement!;
+    const el = surface(host);
     const event = new Event('pointermove', { bubbles: true });
-    Object.assign(event, { clientX: 20, clientY: 20, pointerId: 1 }); surface.dispatchEvent(event);
+    Object.assign(event, { clientX: 20, clientY: 20, pointerId: 1 }); el.dispatchEvent(event);
   });
   expect(host.querySelector('[data-testid="crosshair-v"]')).not.toBeNull();
   expect(native.invoke).toHaveBeenCalledWith('magnifier', { index: 1, x: 30, y: 30 });
@@ -46,9 +49,9 @@ it('exposes the irreversible dispatch boundary instead of cancelling an unscoped
   await open();
   native.invoke.mockImplementation(cmd => cmd === 'finish_area' ? new Promise(() => {}) : Promise.resolve(mon));
   await act(async () => button('Capturer').click());
-  expect(host.querySelector('[role="status"]')?.textContent).toContain('ne peut plus garantir');
+  expect(host.querySelector('[role="status"]')?.textContent).toContain('Capture en cours');
   await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('déjà transmise');
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('ne peut plus être annulée');
   expect(native.invoke.mock.calls.some(([cmd]) => cmd === 'cancel_capture')).toBe(false);
 });
 it.each(['resolve', 'reject'] as const)('ignores a late %s from an old dispatch after retrigger, including remembered geometry', async outcome => {
@@ -62,12 +65,14 @@ it.each(['resolve', 'reject'] as const)('ignores a late %s from an old dispatch 
   native.invoke.mockImplementation(cmd => cmd === 'finish_area' ? new Promise<void>((yes, no) => { resolve = yes; reject = no; }) : Promise.resolve(mon));
   await act(async () => button('Capturer').click());
   await act(async () => start({ payload: { mode: 'area', active: 1, allInOne: true } }));
-  const before = host.querySelector<HTMLInputElement>('.aio-dimension:first-child input')!.value;
+  // C1 : la zone mémorisée n'est plus pré-remplie ; elle est proposée en fantôme.
+  const ghost = () => host.querySelector('.aio-ghost__label')?.textContent ?? null;
+  const before = ghost();
   await act(async () => { if (outcome === 'resolve') resolve(); else reject(new Error('SYNTH stale')); });
   expect(host.querySelector('[aria-label="Mode de capture"]')).not.toBeNull();
   expect(host.querySelector('[role="alert"]')).toBeNull();
   await act(async () => start({ payload: { mode: 'area', active: 1, allInOne: true } }));
-  expect(host.querySelector<HTMLInputElement>('.aio-dimension:first-child input')!.value).toBe(before);
+  expect(ghost()).toBe(before);
 });
 it('keeps Escape before dispatch and ignores a late cancel response after retrigger', async () => {
   await open();
@@ -103,32 +108,41 @@ it('does not erase the replacement WindowSelect when native mode events precede 
     if (cmd === 'overlay_monitor') return mon;
     if (cmd === 'all_in_one_choose') start({ payload: { mode: args.mode, active: 1, windows: [] } });
   });
-  await act(async () => button('Minuteur : off').click());
+  // C7 : choisir « Fenêtre » bascule immédiatement, sans second clic sur Capturer.
   await act(async () => button('Fenêtre').click());
-  await act(async () => button('Capturer').click());
   expect(native.invoke).toHaveBeenCalledWith('all_in_one_choose', { mode: 'window', index: 1 });
   expect(host.querySelector('[aria-label="Capture de fenêtre"]')).not.toBeNull();
 });
 it.each(['screen', 'timer'] as const)('routes %s through the native command without using the area crop', async mode => {
   await open();
   await act(async () => button('Plein écran').click());
-  if (mode === 'timer') await act(async () => button('Minuteur : off').click());
+  if (mode === 'timer') await act(async () => button('Minuteur').click());
   await act(async () => button('Capturer').click());
   expect(native.invoke).toHaveBeenCalledWith('all_in_one_choose', { mode, index: 1 });
   expect(native.invoke.mock.calls.some(([cmd]) => cmd === 'finish_area')).toBe(false);
 });
-it('keeps the independent option across modes and uses the native duration snapshot', async () => {
+// C6 : le minuteur s'applique aussi à une zone (avant : ignoré en mode Zone, capture immédiate).
+it('keeps the independent option across modes and times the drawn zone with the native duration snapshot', async () => {
   await open();
   await act(async () => start({ payload: { mode: 'area', active: 1, allInOne: true, seconds: 7, sessionId: '41' } }));
+  await drawDefault(host, mon, 1.5);
   expect(host.querySelector('[role="radiogroup"]')?.textContent).not.toContain('Minuteur');
-  await act(async () => button('Minuteur : off').click());
-  expect(button('Minuteur : 7s').getAttribute('aria-pressed')).toBe('true');
+  await act(async () => button('Minuteur').click());
+  expect(button('Minuteur 7 s').getAttribute('aria-pressed')).toBe('true');
   await act(async () => button('Plein écran').click());
   await act(async () => button('Zone').click());
-  expect(button('Minuteur : 7s').getAttribute('aria-pressed')).toBe('true');
+  expect(button('Minuteur 7 s').getAttribute('aria-pressed')).toBe('true');
   await act(async () => button('Capturer').click());
-  expect(native.invoke.mock.calls.some(([cmd]) => cmd === 'finish_area')).toBe(true);
-  expect(native.invoke.mock.calls.some(([cmd]) => cmd === 'timer_fire' || cmd === 'all_in_one_choose')).toBe(false);
+  expect(native.invoke).toHaveBeenCalledWith('all_in_one_choose', { mode: 'timer', index: 1, rect: { x: -1920, y: -1080, w: 1280, h: 720 } });
+  expect(native.invoke.mock.calls.some(([cmd]) => cmd === 'finish_area' || cmd === 'timer_fire')).toBe(false);
+});
+it('disables the timer with a reason for Texte, Fenêtre-free modes and Défilement', async () => {
+  await open();
+  for (const mode of ['Texte', 'Défilement']) {
+    await act(async () => button(mode).click());
+    expect(button('Minuteur').disabled).toBe(true);
+    expect(button('Minuteur').parentElement?.getAttribute('title')).toBeTruthy();
+  }
 });
 it('keeps replacement TimerCard when start precedes the choose reply', async () => {
   await open();
@@ -137,7 +151,7 @@ it('keeps replacement TimerCard when start precedes the choose reply', async () 
     if (cmd === 'all_in_one_choose') start({ payload: { mode: 'timer', active: 1, seconds: 7, sessionId: '42' } });
   });
   await act(async () => button('Plein écran').click());
-  await act(async () => button('Minuteur : off').click());
+  await act(async () => button('Minuteur').click());
   await act(async () => button('Capturer').click());
   expect(host.querySelector('[data-testid="timer-count"]')?.textContent).toBe('7');
 });
@@ -148,7 +162,9 @@ it('shows native errors, blocks duplicate confirms, and keeps the HUD retryable'
   await act(async () => { button('Capturer').click(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); });
   expect(native.invoke.mock.calls.filter(([cmd]) => cmd === 'finish_area')).toHaveLength(1);
   await act(async () => reject(new Error('SYNTH capture denied')));
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('SYNTH capture denied');
+  // X1 : plus d'erreur brute à l'écran, une phrase actionnable.
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('La capture n’a pas pu être prise');
+  expect(host.textContent).not.toContain('SYNTH capture denied');
   expect(button('Capturer').disabled).toBe(false);
   expect(host.querySelector('[aria-label="Mode de capture"]')).not.toBeNull();
 });
@@ -157,6 +173,8 @@ it('keeps the ratio indicator derived from the remembered physical state', async
   await act(async () => button('16:9').click());
   await act(async () => button('Capturer').click());
   await act(async () => start({ payload: { mode: 'area', active: 1, allInOne: true } }));
+  // C1 : la dernière zone (et son ratio) se reprend par Entrée.
+  await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })));
   expect(button('16:9').getAttribute('aria-checked')).toBe('true');
 });
 it('allows an incomplete width draft without capturing stale dimensions, then commits a locked physical size', async () => {
@@ -183,5 +201,33 @@ it('confirms from a valid dimensions field with Enter without requiring a pointe
   await act(async () => field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
   expect(native.invoke.mock.calls.filter(([cmd]) => cmd === 'finish_area')).toHaveLength(1);
 });
-
-
+it('C1 opens blank: no selection, no dimensions, Capturer disabled until a zone is drawn; the last zone is a dashed ghost', async () => {
+  await open(true);
+  expect(host.querySelector('[data-testid="aio-selection"]')).toBeNull();
+  expect(host.querySelector('.aio-dimension')).toBeNull();
+  expect(host.querySelector('[data-testid="aio-scrim"]')).not.toBeNull();
+  expect(button('Capturer').disabled).toBe(true);
+  await drawDefault(host, mon, 1.5);
+  expect(host.querySelector('[data-testid="aio-badge"]')?.textContent).toContain('853 × 480');
+  expect(host.querySelector('[data-testid="aio-badge"]')?.textContent).toContain('1280 × 720 px · 150 %');
+  await act(async () => button('Capturer').click());
+  await act(async () => start({ payload: { mode: 'area', active: 1, allInOne: true } }));
+  expect(host.querySelector('[data-testid="aio-selection"]')).toBeNull();
+  expect(host.querySelector('.aio-ghost__label')?.textContent).toContain('1280 × 720');
+  await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })));
+  expect(host.querySelector('[data-testid="aio-selection"]')).not.toBeNull();
+  expect(native.invoke.mock.calls.filter(([cmd]) => cmd === 'finish_area')).toHaveLength(1);
+});
+it('C14 right-click erases the zone then cancels the capture and a drawn zone is exactly the dragged size', async () => {
+  await open(true);
+  const { drawZone } = await import('./aioTestKit');
+  await drawZone(host, [100, 100], [260, 180]);
+  expect(host.querySelector<HTMLInputElement>('.aio-dimension:first-child input')?.value).toBe('240');
+  expect(host.querySelector<HTMLInputElement>('.aio-dimension:nth-of-type(2) input')?.value).toBe('120');
+  const right = () => act(async () => { surface(host).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+  await right(); // 1er clic droit : efface la zone, reste en capture
+  expect(host.querySelector('[data-testid="aio-selection"]')).toBeNull();
+  expect(native.invoke.mock.calls.some(([cmd]) => cmd === 'cancel_capture')).toBe(false);
+  await right(); // 2e clic droit sur l'écran vierge : quitte
+  expect(native.invoke).toHaveBeenCalledWith('cancel_capture');
+});

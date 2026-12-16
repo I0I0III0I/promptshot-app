@@ -404,3 +404,46 @@
 .ps-toast-viewport > *{pointer-events:auto;animation:ps-in var(--ps-d-3) var(--ps-ease-out)}
 .ps-toast--warn .ps-dot{background:var(--warn)} .ps-toast--danger .ps-dot{background:var(--danger)}
 .ps-titlebar [data-no-drag]{-webkit-app-region:no-drag}
+
+/* ---------- 10. MATIÈRE DES SURFACES FLOTTANTES + MOUVEMENT (capture, accès rapide, flottante) ----------
+   Une seule matière pour toutes les barres et cartes flottantes, alignée sur les menus volants de
+   Windows 11 : fond presque opaque (les fenêtres transparentes ne voient pas le bureau réel, un flou
+   n'y donnerait rien), liseré 1 px, reflet haut, ombre portée douce en deux couches. */
+.ps{
+  --float-bg:rgba(30,30,35,.96); --float-line:rgba(255,255,255,.09); --float-hi:rgba(255,255,255,.07);
+  --float-sh:0 18px 44px -14px rgba(0,0,0,.62), 0 4px 14px -6px rgba(0,0,0,.42);
+  --float-r:12px; --float-blur:blur(28px) saturate(160%);
+  /* Mouvement des surfaces : entrée <= 240 ms, sortie plus courte (on ne fait jamais attendre). */
+  --ps-move-in:var(--ps-d-4) var(--ps-ease-out); --ps-move-out:var(--ps-d-2) var(--ps-ease-inout);
+}
+.ps.ps-light{
+  --float-bg:rgba(251,251,253,.97); --float-line:rgba(12,12,15,.10); --float-hi:rgba(255,255,255,.95);
+  --float-sh:0 18px 44px -14px rgba(12,12,15,.26), 0 4px 14px -6px rgba(12,12,15,.12);
+}
+.ps-float{background:var(--float-bg);-webkit-backdrop-filter:var(--float-blur);backdrop-filter:var(--float-blur);
+  border:1px solid var(--float-line);border-radius:var(--float-r);box-shadow:inset 0 1px 0 var(--float-hi),var(--float-sh)}
+.ps-float--flat{box-shadow:inset 0 1px 0 var(--float-hi)}
+
+@keyframes ps-float-in{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes ps-float-out{to{opacity:0;transform:translateY(6px) scale(.98)}}
+@keyframes ps-pop-in{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}
+@keyframes ps-pop-out{to{opacity:0;transform:scale(.97)}}
+@keyframes ps-card-in{from{opacity:0;transform:translateX(-28px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes ps-card-out{to{opacity:0;transform:translateX(-28px) scale(.96)}}
+@keyframes ps-card-in-r{from{opacity:0;transform:translateX(28px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes ps-card-out-r{to{opacity:0;transform:translateX(28px) scale(.96)}}
+@keyframes ps-fade-in{from{opacity:0}to{opacity:1}}
+@keyframes ps-shutter{0%{opacity:.85}100%{opacity:0}}
+.ps-anim-float-in{animation:ps-float-in var(--ps-move-in) both}
+.ps-anim-float-out{animation:ps-float-out var(--ps-move-out) both}
+.ps-anim-pop-in{animation:ps-pop-in var(--ps-move-in) both}
+.ps-anim-pop-out{animation:ps-pop-out var(--ps-move-out) both}
+.ps-anim-card-in{animation:ps-card-in var(--ps-d-4) var(--ps-ease-spring) both}
+.ps-anim-card-out{animation:ps-card-out var(--ps-move-out) both}
+.ps-anim-card-in-r{animation:ps-card-in-r var(--ps-d-4) var(--ps-ease-spring) both}
+.ps-anim-card-out-r{animation:ps-card-out-r var(--ps-move-out) both}
+.ps-anim-fade-in{animation:ps-fade-in var(--ps-move-in) both}
+@media (prefers-reduced-motion:reduce){
+  .ps-anim-float-in,.ps-anim-float-out,.ps-anim-pop-in,.ps-anim-pop-out,.ps-anim-card-in,.ps-anim-card-out,
+  .ps-anim-card-in-r,.ps-anim-card-out-r,.ps-anim-fade-in{animation:none !important}
+}

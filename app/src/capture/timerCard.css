@@ -1,0 +1,15 @@
+/* C12 : minuteur compact en matière flottante, anneau de progression continu. */
+.ps-timer { position: absolute; left: 50%; top: 50%; translate: -50% -50%; display: grid; grid-template-columns: auto 1fr;
+  grid-template-areas: "dial text" "actions actions" "error error"; align-items: center; column-gap: 16px; row-gap: 14px;
+  width: 340px; padding: 18px; }
+.ps-timer__dial { grid-area: dial; position: relative; width: 72px; height: 72px; }
+.ps-timer__dial svg { transform: rotate(-90deg); display: block; }
+.ps-timer__track { fill: none; stroke: var(--line-2); stroke-width: 4; }
+.ps-timer__ring { fill: none; stroke: var(--sel); stroke-width: 4; stroke-linecap: round; }
+.ps-timer__count { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 600; }
+.ps-timer__text { grid-area: text; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ps-timer__actions { grid-area: actions; display: flex; gap: 8px; justify-content: flex-end; }
+.ps-timer__error { grid-area: error; }
+/* Zone attendue : cadre pointillé, l'écran reste visible et vivant autour. */
+.ps-timer__zone { position: absolute; pointer-events: none; outline: 1.5px dashed var(--sel); outline-offset: 2px;
+  box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--ps-black) 18%, transparent); }

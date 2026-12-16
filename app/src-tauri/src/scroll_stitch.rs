@@ -114,6 +114,31 @@ impl Stitcher {
         self.last.copy_from_slice(rgb);
         Ok(Progress::Moved(d))
     }
+    /// C5 : taille cumulée actuelle (pixels physiques).
+    pub fn size(&self) -> (usize, usize) {
+        (self.result.width, self.result.height)
+    }
+    /// C5 : aperçu réduit (plus proche voisin) du résultat cumulé, tenant dans `max_w × max_h`.
+    /// Lecture seule : ne modifie ni ne copie le raster complet.
+    pub fn preview(&self, max_w: usize, max_h: usize) -> Option<Raster> {
+        let (width, height) = self.size();
+        if self.cancelled || width == 0 || height == 0 || max_w == 0 || max_h == 0 {
+            return None;
+        }
+        let k = (max_w as f64 / width as f64).min(max_h as f64 / height as f64).min(1.0);
+        let w = ((width as f64 * k).round() as usize).clamp(1, max_w);
+        let h = ((height as f64 * k).round() as usize).clamp(1, max_h);
+        let mut rgb = Vec::new();
+        rgb.try_reserve_exact(w * h * 3).ok()?;
+        for y in 0..h {
+            let sy = y * height / h;
+            for x in 0..w {
+                let p = (sy * width + x * width / w) * 3;
+                rgb.extend_from_slice(&self.result.rgb[p..p + 3]);
+            }
+        }
+        Some(Raster { width: w, height: h, rgb })
+    }
     /// Irreversibly discard all owned pixel buffers.
     pub fn cancel(&mut self) {
         self.cancelled = true;

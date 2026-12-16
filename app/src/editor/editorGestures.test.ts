@@ -88,10 +88,10 @@ describe('textes lisibles (E11, X1)', () => {
 describe('inspecteur extensible (E7, E9)', () => {
   it('ne propose que les réglages communs à toute la sélection', () => {
     expect(commonControls(['rect']).map(c => c.id)).toEqual(['thickness', 'radius', 'shadow']);
-    expect(commonControls(['rect', 'arrow']).map(c => c.id)).toEqual(['thickness']);
+    expect(commonControls(['rect', 'arrow']).map(c => c.id)).toEqual(['thickness', 'shadow']);
     expect(commonControls(['rect', 'blur'])).toEqual([]);
     expect(commonControls([])).toEqual([]);
-    expect(controlsFor('counter').map(c => c.id)).toEqual(['counterSize']);
+    expect(controlsFor('counter').map(c => c.id)).toEqual(['counterSize', 'shadow']);
   });
 
   it('accepte des descripteurs ajoutés par un autre lot sans modifier l’éditeur', () => {

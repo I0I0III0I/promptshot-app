@@ -74,13 +74,14 @@ it('routes the real All-In-One Window transition into transparent selection with
     if (cmd === 'all_in_one_choose') emit('capture-start', { mode: 'window', active: 0, windows: [selected] });
     if (cmd === 'reserve_window_transparent') return 303;
   });
+  // C7 : « Fenêtre » bascule immédiatement (plus de clic sur Capturer).
   await act(async () => button('Fenêtre').click());
-  await act(async () => button('Capturer').click());
   await act(async () => button('Transparente').click()); await pick();
   expect(native.invoke).toHaveBeenCalledWith('all_in_one_choose', { mode: 'window', index: 0 });
   expect(native.invoke).toHaveBeenCalledWith('finish_window_transparent', { requestId: 303, presentationShadow: true });
   expect(native.invoke.mock.calls.some(([cmd]) => cmd === 'finish_area')).toBe(false);
-  expect(host.textContent).toContain('Annoter → Arrière-plan');
+  // X1 : plus de paragraphe d'aide technique, l'explication passe en infobulle.
+  expect(host.querySelector('[title*="Annoter"]')).not.toBeNull();
   expect(host.querySelector('[aria-label="Ombre"]')?.getAttribute('aria-checked')).toBe('true');
 });
 
@@ -103,7 +104,8 @@ it('blocks duplicate pointer/Enter submission synchronously while reserving and 
 it.each(['OpaqueSource', 'Unsupported', 'Timeout', 'PermissionDenied'])('exposes %s without an opaque fallback or automatic background', async error => {
   await open(); await act(async () => button('Transparente').click()); await pick();
   await act(async () => emit('window-transparent-error', { requestId: 101, error: `WGC : ${error}` }));
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain(error);
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('transparence');
+  expect(host.textContent).not.toContain(error);
   expect(host.querySelector('[role="status"]')).toBeNull();
   await pick();
   expect(native.invoke.mock.calls.filter(([cmd]) => cmd === 'reserve_window_transparent')).toHaveLength(1);
@@ -116,7 +118,7 @@ it('shows native attestation failure and leaves an explicit V1 choice retryable'
   await open(); await act(async () => button('Transparente').click());
   native.invoke.mockRejectedValueOnce(new Error('WGC : identité/cadre indisponible'));
   await pick();
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('identité/cadre');
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('n’a pas pu être capturée');
   await act(async () => button('Opaque').click()); await pick();
   expect(native.invoke).toHaveBeenCalledWith('finish_window', { hwnd: 73, presentationShadow: true });
 });
@@ -167,7 +169,7 @@ it.each(['capture-done', 'window-transparent-error', 'window-transparent-cancell
     if (cmd === 'finish_window_transparent') emit(name, { requestId: 606, mode: 'window', transparent: true, error: 'SYNTH rejected' });
   });
   await pick();
-  if (name === 'window-transparent-error') expect(host.querySelector('[role="alert"]')?.textContent).toContain('SYNTH rejected');
+  if (name === 'window-transparent-error') expect(host.querySelector('[role="alert"]')?.textContent).toContain('transparence');
   else { expect(host.textContent).toBe(''); expect(native.show).not.toHaveBeenCalled(); }
 });
 
@@ -212,7 +214,7 @@ it('keeps cancellation retryable if its scoped IPC is rejected', async () => {
   await open(); await act(async () => button('Transparente').click()); await pick();
   native.invoke.mockRejectedValueOnce(new Error('SYNTH cancel denied'));
   await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('cancel denied');
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Annulation impossible');
   await act(async () => button('Annuler').click());
   expect(native.invoke.mock.calls.filter(([cmd]) => cmd === 'cancel_window_transparent')).toHaveLength(2);
   await act(async () => emit('window-transparent-cancelled', { requestId: 101 }));
@@ -224,7 +226,7 @@ it('does not reserve/dispatch if event subscription fails, and cleans earlier li
   native.listen.mockImplementationOnce(native.listen.getMockImplementation()!).mockRejectedValueOnce(new Error('SYNTH listener unavailable'));
   await pick();
   expect(events.get('capture-done')?.size).toBe(0);
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('listener unavailable');
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('n’a pas pu être capturée');
   expect(native.invoke.mock.calls.some(([cmd]) => cmd.includes('transparent'))).toBe(false);
 });
 
@@ -250,7 +252,7 @@ it('fails closed for a native reservation ID that cannot be represented exactly 
   native.invoke.mockResolvedValue(Number.MAX_SAFE_INTEGER + 1);
   await pick();
   expect(native.invoke.mock.calls.some(([cmd]) => cmd === 'finish_window_transparent')).toBe(false);
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('identifiant');
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('n’a pas pu être capturée');
 });
 
 it('keeps explicit opaque V1 default and sends only the native selected HWND', async () => {
@@ -274,7 +276,7 @@ it('reserves the native selected HWND, listens before dispatch, and waits for co
   await pick();
   expect(native.invoke).toHaveBeenCalledWith('reserve_window_transparent', { hwnd: 73 });
   expect(native.invoke).toHaveBeenCalledWith('finish_window_transparent', { requestId: 101, presentationShadow: true });
-  expect(host.querySelector('[role="status"]')?.textContent).toContain('WGC');
+  expect(host.querySelector('[role="status"]')?.textContent).toContain('Capture de la fenêtre');
   expect(native.show).not.toHaveBeenCalled(); // native retains the initiating HUD continuously
   await act(async () => {
     emit('capture-done', { requestId: 999, transparent: true, mode: 'window' });

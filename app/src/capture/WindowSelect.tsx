@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef, type PointerEvent as RPointerEvent } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { Badge, Button, FloatingBar, Icon, Segmented, Toggle } from '../ds/components';
+import { Badge, Button, Icon, Kbd, Segmented, Toggle } from '../ds/components';
+import { friendly } from './messages';
 import { useWindowCapture } from './useWindowCapture';
 import { captureApi, type Monitor, type SelectionMessage } from './api';
 import { toPhys } from './geometry';
+import './windowSelect.css';
 import { windowAt, type WinInfo } from './windowHit';
 
 /**
@@ -25,7 +27,7 @@ export function WindowSelect({ mon, windows, onEnd, sessionId, initialActive }: 
   const relay = (op: string, data?: unknown) => captureApi.selectionRelay(sessionId!, mon.index, op, data, ['read','claim','snapshot'].includes(op) ? undefined : activeRef.current);
   const remote = (op: string, data?: unknown) => {
     if (!linked || owner) return false;
-    void relay(op, data).catch(e => { if(live.current)setRelayError(String(e)); }); return true;
+    void relay(op, data).catch(e => { if(live.current)setRelayError(friendly(e, 'Action refusée : relancez la capture.')); }); return true;
   };
   const [hot, setHot] = useState<WinInfo | null>(null);
   const [source, setSource] = useState<'opaque' | 'transparent'>('opaque');
@@ -33,8 +35,8 @@ export function WindowSelect({ mon, windows, onEnd, sessionId, initialActive }: 
   // never to legacy IPC, restored Quick items or existing projects.
   const [shadow, setShadow] = useState(true);
   const { capture: submit, cancel: abort, busy: localBusy, error: localError, consumed: localConsumed } = useWindowCapture(onEnd, sessionId);
-  // After admission the existing contract retains only the initiating progress/error HUD.
-  const hud = !linked || mon.primary || (owner && localConsumed);
+  // C10 : une seule barre, sur l'écran actif (dernier cliqué) ; après admission, seule la barre initiatrice reste.
+  const hud = owner;
   const busy = !owner && mirror ? mirror.busy : localBusy;
   const consumed = !owner && mirror ? mirror.consumed : localConsumed;
   const error = relayError || (!owner && mirror ? mirror.error : localError);
@@ -69,7 +71,7 @@ export function WindowSelect({ mon, windows, onEnd, sessionId, initialActive }: 
       if (disposed) return;
       receive(await relay('read'));
       if (!disposed) setRelayReady(true);
-    }).catch(e => { if (!disposed) setRelayError(String(e)); });
+    }).catch(e => { if (!disposed) setRelayError(friendly(e, 'La sélection entre écrans est indisponible. Relancez la capture.')); });
     return () => { disposed = true; live.current = false; void subscriptions.then(list => list.forEach(un => un())); };
   }, [linked, sessionId, mon.index]);
   useEffect(() => {
@@ -105,7 +107,7 @@ export function WindowSelect({ mon, windows, onEnd, sessionId, initialActive }: 
         if (!live.current || m.active !== mon.index || activeRef.current !== mon.index) return;
         setHot(w);
         if (w) void submit(w.hwnd, source === 'transparent', shadow);
-      } catch (err) { if (live.current) setRelayError(String(err)); }
+      } catch (err) { if (live.current) setRelayError(friendly(err, 'Cet écran n’est plus disponible pour la sélection.')); }
       finally { claiming.current = false; }
     } else capture(w);
   };
@@ -125,29 +127,24 @@ export function WindowSelect({ mon, windows, onEnd, sessionId, initialActive }: 
             position: 'absolute', left: Math.max(0, css(hot.x - mon.x)),
             top: `max(0px, calc(${css(hot.y - mon.y)}px - var(--ps-s-8)))`, pointerEvents: 'none',
           }}>
-            <Badge tone="accent" icon="window">{hot.title || 'Fenêtre'} · {hot.w} × {hot.h}</Badge>
+            <Badge tone="accent" icon="window">{hot.title || 'Fenêtre'} · {hot.w} × {hot.h} px</Badge>
           </span>
         </>
       ) : (
         <div style={{ position: 'absolute', inset: 0, background: 'var(--scrim)' }} />
       )}
-      {hud && <div onPointerDown={(e) => e.stopPropagation()} onPointerMove={(e) => e.stopPropagation()}
-        style={{ position: 'absolute', left: '50%', bottom: 'var(--ps-s-10)', transform: 'translateX(-50%)', cursor: 'default' }}>
-        <FloatingBar ariaLabel="Capture de fenêtre" style={{ gap: 'var(--ps-s-3)', padding: '0 var(--ps-s-2) 0 var(--ps-s-3)' }}>
-          <span className="t-sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-s-2)', fontWeight: 500 }}>
-            <Icon name="window" size={14} />Cliquez sur une fenêtre
-          </span>
-          <fieldset disabled={busy || consumed} style={{ border: 0, padding: 0, margin: 0 }}>
-            <Segmented ariaLabel="Source de fenêtre" options={[{ value: 'opaque', label: 'Opaque (V1)' }, { value: 'transparent', label: 'Transparente (WGC)' }]} value={source} onChange={value => { if (!busy && !consumed && !remote('window-source', value)) setSource(value); }} />
+      {hud && <div className="ps-float ws-hud ps-anim-float-in" onPointerDown={(e) => e.stopPropagation()} onPointerMove={(e) => e.stopPropagation()}>
+        <div className="ws-hud__row" role="toolbar" aria-label="Capture de fenêtre">
+          <span className="t-sm ws-hud__title"><Icon name="window" size={14} />Cliquez sur une fenêtre</span>
+          <span className="ps-divider" aria-hidden="true" />
+          <fieldset disabled={busy || consumed} className="ws-hud__fieldset" title={source === 'transparent' ? 'Coins arrondis et transparence conservés' : 'Pixels de l’écran tels qu’affichés'}>
+            <Segmented ariaLabel="Fond de la fenêtre" options={[{ value: 'opaque', label: 'Opaque' }, { value: 'transparent', label: 'Transparente' }]} value={source} onChange={value => { if (!busy && !consumed && !remote('window-source', value)) setSource(value); }} />
           </fieldset>
-          <Toggle label="Ombre" checked={shadow} disabled={busy || consumed} onChange={value => { if (!remote('window-shadow', value)) setShadow(value); }}/>
-          <Button variant="ghost" size="sm" onClick={cancel}>{(consumed || error) && !busy ? 'Fermer' : 'Annuler'}</Button>
-        </FloatingBar>
-        <div className="ps-glass" style={{ padding: 'var(--ps-s-3)' }}>
-          <span className="ps-help">{source === 'transparent' ? 'WGC capture le contenu actuel : alpha natif requis, sinon erreur. ' : 'Opaque : pixels de l’écran figé. '}Pour ajouter un fond : capture → Accès rapide → Annoter → Arrière-plan. Aucun fond ajouté automatiquement. Ombre appliquée dans Annoter ; aperçu, copie et enregistrement Accès rapide = original sans effet.</span>
-          {busy && <div className="ps-help" role="status">{source === 'transparent' ? 'Capture WGC en cours — Échap annule cette demande uniquement.' : 'Capture opaque en cours…'}</div>}
-          {error && <div className="ps-help is-error" role="alert">{error}</div>}
+          <span className="ws-hud__shadow t-sm" title="Ombre ajoutée dans Annoter ; l’original reste intact">Ombre<Toggle label="Ombre" checked={shadow} disabled={busy || consumed} onChange={value => { if (!remote('window-shadow', value)) setShadow(value); }}/></span>
+          <Button variant="ghost" size="sm" onClick={cancel}>{(consumed || error) && !busy ? 'Fermer' : <>Annuler<Kbd keys="Échap" /></>}</Button>
         </div>
+        {busy && <div className="ps-help ws-hud__status" role="status">Capture de la fenêtre…</div>}
+        {error && <div className="ps-help is-error ws-hud__status" role="alert">{error}</div>}
       </div>}
     </div>
   );
