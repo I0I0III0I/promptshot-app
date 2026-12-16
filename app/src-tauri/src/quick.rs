@@ -26,6 +26,8 @@ pub struct Item {
     pub presentation_shadow: Option<bool>,
     /// Écran du curseur au moment de la capture : la pile s'y affiche.
     pub monitor: Monitor,
+    /// C3 : coin haut-gauche ABSOLU (physique) de la capture ; la flottante s'y ouvre à 100 %.
+    pub origin: Option<(i32, i32)>,
 }
 
 #[derive(Clone, Serialize)]
@@ -58,6 +60,15 @@ pub(crate) struct EditorSnapshot {
     pub(crate) png: Arc<Vec<u8>>,
     thumb: Arc<Vec<u8>>,
     info: ItemInfo,
+    origin: Option<(i32, i32)>,
+}
+
+impl EditorSnapshot {
+    pub(crate) fn id(&self) -> u64 { self.info.id }
+    /// Taille de l'original en pixels physiques.
+    pub(crate) fn size(&self) -> (u32, u32) { (self.info.w, self.info.h) }
+    pub(crate) fn origin(&self) -> Option<(i32, i32)> { self.origin }
+    pub(crate) fn captured_at(&self) -> SystemTime { UNIX_EPOCH + std::time::Duration::from_millis(self.info.at) }
 }
 
 impl QuickState {
@@ -65,7 +76,7 @@ impl QuickState {
     pub(crate) fn active_snapshot(&self, id: u64) -> Option<Arc<EditorSnapshot>> {
         let items = self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let it = items.iter().find(|i| i.id == id)?;
-        Some(Arc::new(EditorSnapshot { png: it.png.clone(), thumb: it.thumb.clone(), info: it.info() }))
+        Some(Arc::new(EditorSnapshot { png: it.png.clone(), thumb: it.thumb.clone(), info: it.info(), origin: it.origin }))
     }
     pub(crate) fn editor_original(&self,label:&str)->Option<Vec<u8>>{
         self.editors.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(label).map(|s|s.png.as_ref().clone())
@@ -79,7 +90,7 @@ impl QuickState {
             return Some(Arc::clone(snapshot));
         }
         let it = items.iter().chain(closed.iter()).find(|i| i.id == id)?;
-        Some(Arc::new(EditorSnapshot { png: it.png.clone(), thumb: it.thumb.clone(), info: it.info() }))
+        Some(Arc::new(EditorSnapshot { png: it.png.clone(), thumb: it.thumb.clone(), info: it.info(), origin: it.origin }))
     }
 
     pub(crate) fn pin_editor(&self, label: &str, snapshot: Arc<EditorSnapshot>) {
@@ -174,7 +185,7 @@ pub(crate) fn push_encoded_with_presentation(app: &AppHandle, mode: Mode, rect: 
     crate::history_adapter::capture(app, id, at, mode, &png, &thumb);
     {
         let mut items = st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        items.push(Item { id, png, thumb, w, h, at, mode, saved: None, copied: false, monitor, presentation_shadow });
+        items.push(Item { id, png, thumb, w, h, at, mode, saved: None, copied: false, monitor, presentation_shadow, origin: Some((rect.x, rect.y)) });
         while items.len() > MAX_CARDS {
             let old = items.remove(0);
             remember_closed(&st, old);
@@ -192,7 +203,7 @@ pub(crate) fn restore_history_snapshot(st: &QuickState, entry: crate::history_st
     let monitor = mons.iter().find(|m| m.contains(cx,cy)).or_else(|| mons.iter().find(|m|m.primary)).or_else(||mons.first()).cloned().ok_or("aucun écran disponible pour restaurer la capture")?;
     let id = st.next.fetch_add(1, Ordering::SeqCst) + 1;
     let mut items = st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    items.push(Item { id, png: Arc::new(entry.original), thumb: Arc::new(entry.thumbnail), w: entry.record.width, h: entry.record.height, at, mode, saved: None, copied: false, monitor, presentation_shadow: None });
+    items.push(Item { id, png: Arc::new(entry.original), thumb: Arc::new(entry.thumbnail), w: entry.record.width, h: entry.record.height, at, mode, saved: None, copied: false, monitor, presentation_shadow: None, origin: None });
     while items.len() > MAX_CARDS { remember_closed(st, items.remove(0)); }
     Ok(id)
 }
@@ -255,14 +266,19 @@ pub fn quick_list(app: AppHandle) -> Vec<ItemInfo> { list(&app) }
 #[tauri::command]
 pub fn quick_copy(app: AppHandle, id: u64, st: State<'_, QuickState>) -> Result<(), String> {
     let png = with_item(&st, id, |i| i.png.clone())?;
-    let img = image::load_from_memory(&png).map_err(|e| e.to_string())?.to_rgba8();
-    let (w, h) = img.dimensions();
-    arboard::Clipboard::new()
-        .and_then(|mut c| c.set_image(arboard::ImageData { width: w as usize, height: h as usize, bytes: img.into_raw().into() }))
-        .map_err(|e| format!("presse-papiers : {e}"))?;
+    copy_png(&png)?;
     with_item(&st, id, |i| i.copied = true)?;
     changed(&app);
     Ok(())
+}
+
+/// Presse-papiers partagé par l'accès rapide et les flottantes (C4).
+pub(crate) fn copy_png(png: &[u8]) -> Result<(), String> {
+    let img = image::load_from_memory(png).map_err(|e| e.to_string())?.to_rgba8();
+    let (w, h) = img.dimensions();
+    arboard::Clipboard::new()
+        .and_then(|mut c| c.set_image(arboard::ImageData { width: w as usize, height: h as usize, bytes: img.into_raw().into() }))
+        .map_err(|e| format!("presse-papiers : {e}"))
 }
 
 use crate::editor::output_names::{file_name, write_unique};
@@ -276,7 +292,7 @@ fn encode(png: &[u8], jpg: bool) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-fn save_capture(s: &crate::settings::Settings, png: &[u8], at: SystemTime) -> Result<PathBuf, String> {
+pub(crate) fn save_capture(s: &crate::settings::Settings, png: &[u8], at: SystemTime) -> Result<PathBuf, String> {
     s.validate()?;
     let jpg = s.image_format == "jpg";
     let dir = PathBuf::from(&s.save_directory);
@@ -324,6 +340,8 @@ fn restore_closed(st: &QuickState, mons: &[Monitor], (cx, cy): (i32, i32)) -> Re
         .or_else(|| mons.first())
         .cloned().ok_or("aucun écran disponible pour restaurer la capture")?;
     let Some(mut it) = closed.pop() else { return Ok(false) };
+    // Écran déplacé ou remplacé : l'ancienne origine absolue ne désigne plus le même endroit (C3).
+    if it.monitor != monitor { it.origin = None; }
     it.monitor = monitor;
     items.push(it);
     while items.len() > MAX_CARDS { closed.push(items.remove(0)); }
@@ -423,7 +441,8 @@ pub fn quick_layout(app: AppHandle, w: f64, h: f64, rects: Option<serde_json::Va
 
 fn layout_rect((wl,wt,wr,wb): (i32,i32,i32,i32), k: f64, w: f64, h: f64, settings: &crate::settings::Settings) -> Option<(i32,i32,i32,i32)> {
     if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 { return None; }
-    let (pw, ph, margin) = ((w * k).round() as i32, (h * k).round() as i32, (24.0 * k).round() as i32);
+    // La pile a 12 px de marge transparente (ombres des cartes) : les cartes restent à 24 px du bord.
+    let (pw, ph, margin) = ((w * k).round() as i32, (h * k).round() as i32, (12.0 * k).round() as i32);
     let x = if settings.quick_access_position == "bottom-right" { wr - margin - pw } else { wl + margin };
     Some((x, (wb - margin - ph).max(wt), pw, ph))
 }
@@ -522,13 +541,15 @@ mod editor_lifetime_tests {
             scale: 2.0, primary: false, ..original.clone() };
         // Même ancien index et ancien rectangle, mais autre appareil.
         let replacement = Monitor { name: "replacement".into(), ..original };
-        remember_closed(&st, item(1));
+        remember_closed(&st, Item { origin: Some((1, 1)), ..item(1) });
         assert_eq!(restore_closed(&st, &[replacement, moved.clone()], (1, 1)), Ok(true));
         let items = st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         assert_eq!(items[0].monitor, moved);
         let settings = crate::settings::Settings::default();
         assert_eq!(layout_rect((-1920, -100, 0, 980), items[0].monitor.scale,
-            272.0, 200.0, &settings), Some((-1872, 532, 544, 400)));
+            272.0, 200.0, &settings), Some((-1896, 556, 544, 400)));
+        // C3 : l'origine de capture n'est plus valable sur la nouvelle topologie.
+        assert_eq!(items[0].origin, None);
     }
 
     #[test]
@@ -644,9 +665,10 @@ mod editor_lifetime_tests {
         let mut s = crate::settings::Settings::default();
         let area = (-1920, -100, 0, 980);
         let (x,y,w,h) = layout_rect(area, 1.5, 272.0, 200.0, &s).unwrap();
-        assert_eq!((x,y,w,h), (-1920+36, 980-36-300, 408, 300));
+        // C15 : marge native 12 px (+ 12 px de marge transparente dans la pile) au lieu de 24 px.
+        assert_eq!((x,y,w,h), (-1920+18, 980-18-300, 408, 300));
         s.quick_access_position = "bottom-right".into();
-        assert_eq!(layout_rect(area, 1.5, 272.0, 200.0, &s).unwrap(), (-36-408, y, w, h));
+        assert_eq!(layout_rect(area, 1.5, 272.0, 200.0, &s).unwrap(), (-18-408, y, w, h));
         assert!(layout_rect(area, 1.5, f64::NAN, 200.0, &s).is_none());
     }
 
@@ -749,7 +771,7 @@ mod editor_lifetime_tests {
         Item {
             id, png: Arc::new(vec![id as u8; 12]), thumb: Arc::new(vec![id as u8; 3]),
             w: 4, h: 3, at: UNIX_EPOCH + std::time::Duration::from_secs(id),
-            mode: Mode::Area, saved: Some(PathBuf::from("capture.png")), copied: true, presentation_shadow: None,
+            mode: Mode::Area, saved: Some(PathBuf::from("capture.png")), copied: true, presentation_shadow: None, origin: None,
             monitor: Monitor { index: 0, name: "test".into(), primary: true,
                 x: 0, y: 0, w: 4, h: 3, scale: 1.0 },
         }

@@ -1,15 +1,46 @@
 // @vitest-environment jsdom
+// C3/C4/C13 : réécrit. L'ancien contrat (fenêtre fixe 640×480 = « 100 % », barre noire séparée au-dessus,
+// NumberField 50–150 %, liseré lime permanent, erreurs brutes) est remplacé par : 100 % = pixels réels,
+// barre au survol dans l'image, menu contextuel, poignée réelle, messages lisibles.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { Pinned } from './Pinned';
+import { Pinned, PAD } from './Pinned';
 const { readFileSync } = await vi.importActual<{ readFileSync: (path: string, encoding: string) => string }>('node:fs');
 const pinnedCss = readFileSync('src/pinned/pinned.css', 'utf8');
-it('fond du PsRoot transparent seulement pour la flottante, pas pour les contrôles', async () => {
+const native = vi.hoisted(() => ({ invoke: vi.fn(), startDragging: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: native.invoke }));
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ startDragging: native.startDragging }) }));
+let host: HTMLDivElement, root: Root;
+const SRC = 'data:image/png;base64,U1lOVEg=';
+const button = (label: string) => host.querySelector<HTMLButtonElement>(`[aria-label^="${label}"]`)!;
+const section = () => host.querySelector<HTMLElement>('.ps-pinned')!;
+const key = (k: string, extra: KeyboardEventInit = {}) => act(async () => { section().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...extra })); });
+function viewport(w: number, h: number, dpr = 1) {
+  Object.defineProperty(window, 'innerWidth', { value: w, configurable: true });
+  Object.defineProperty(window, 'innerHeight', { value: h, configurable: true });
+  Object.defineProperty(window, 'devicePixelRatio', { value: dpr, configurable: true });
+}
+async function render(natural = { w: 800, h: 450 }) {
+  await act(async () => root.render(<Pinned />));
+  const img = host.querySelector('img')!;
+  Object.defineProperty(img, 'naturalWidth', { value: natural.w, configurable: true });
+  Object.defineProperty(img, 'naturalHeight', { value: natural.h, configurable: true });
+  await act(async () => { img.dispatchEvent(new Event('load')); });
+}
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  viewport(800 + 2 * PAD, 450 + 2 * PAD);
+  native.invoke.mockReset(); native.startDragging.mockReset().mockResolvedValue(undefined);
+  native.invoke.mockImplementation(c => Promise.resolve(c === 'pinned_read' ? SRC : c === 'pinned_action' ? null : undefined));
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+});
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
+
+it('fond du PsRoot transparent seulement pour la flottante', async () => {
   const style = document.createElement('style');
   style.textContent = `.ps-root { background: rgb(1, 2, 3); } ${pinnedCss}`;
-  document.head.append(style);
-  host.className = 'ps-root';
+  document.head.append(style); host.className = 'ps-root';
   try {
     await act(async () => root.render(<Pinned />));
     expect(getComputedStyle(host).backgroundColor).toBe('rgba(0, 0, 0, 0)');
@@ -17,183 +48,123 @@ it('fond du PsRoot transparent seulement pour la flottante, pas pour les contrô
     expect(getComputedStyle(host).backgroundColor).toBe('rgb(1, 2, 3)');
   } finally { style.remove(); }
 });
-const native = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn(), unlisten: vi.fn(), event: null as null | ((e: { payload: { locked: boolean; revision: number; recoveryReady: boolean } }) => void) }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: native.invoke }));
-vi.mock('@tauri-apps/api/event', () => ({ listen: native.listen }));
-let host: HTMLDivElement, root: Root;
-const close = () => host.querySelector<HTMLButtonElement>('[aria-label="Fermer"]')!;
-beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  native.invoke.mockReset();
-  native.invoke.mockImplementation(c => Promise.resolve(c === 'pinned_lock_status' ? { locked: false, revision: 0, recoveryReady: true } : 'data:image/png;base64,U1lOVEg='));
-  native.event = null;
-  native.unlisten.mockReset();
-  native.listen.mockReset().mockImplementation((_name, callback) => { native.event = callback; return Promise.resolve(native.unlisten); });
-  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-});
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
-it('lit uniquement son snapshot sans ID et permet la fermeture indépendante', async () => {
-  await act(async () => root.render(<Pinned />));
+it('lit uniquement son snapshot sans ID et se ferme indépendamment', async () => {
+  await render();
   expect(native.invoke.mock.calls).toEqual([['pinned_read']]);
-  const img = host.querySelector('img')!;
-  expect(img.getAttribute('src')).toBe('data:image/png;base64,U1lOVEg=');
-  expect(img.style.objectFit).toBe('contain');
-  await act(async () => close().click());
+  expect(host.querySelector('img')!.getAttribute('src')).toBe(SRC);
+  await act(async () => button('Fermer').click());
   expect(native.invoke.mock.calls.at(-1)).toEqual(['pinned_close']);
   expect(native.invoke.mock.calls.some(([c]) => c.startsWith('quick_') || c.startsWith('project_'))).toBe(false);
 });
-it('règle la taille via le caller sans réécrire la source', async () => {
-  await act(async () => root.render(<Pinned />));
-  await changeRange('Taille', '120');
-  expect(native.invoke).toHaveBeenCalledWith('pinned_resize', { percent: 120 });
-  expect(host.querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,U1lOVEg=');
+it('C3 : la taille affichée se déduit des pixels réels (100 % = 1 px image par px physique), à tout DPI', async () => {
+  await render();
+  expect(host.querySelector('[data-testid="pinned-info"]')?.textContent).toBe('800 × 450 · 100 %');
+  // 150 % d'échelle Windows : 400 px CSS = 600 px physiques = 75 % d'une image de 800 px.
+  viewport(400 + 2 * PAD, 225 + 2 * PAD, 1.5);
+  await act(async () => { window.dispatchEvent(new Event('resize')); });
+  expect(host.querySelector('[data-testid="pinned-info"]')?.textContent).toBe('800 × 450 · 75 %');
 });
-const range = (label: string) => host.querySelector<HTMLInputElement>(label === 'Taille' ? 'input[role="spinbutton"]' : `input[aria-label="${label}"]`)!;
-const changeRange = async (label: string, value: string) => {
-  if (label === 'Taille') await act(async () => range(label).focus());
-  await act(async () => {
-    const input = range(label);
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-  if (label === 'Taille') {
-    await act(async () => range(label).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
-    await act(async () => range(label).blur());
-  }
-};
-it('opacité image seulement, réinitialisation et contrôles toujours visibles', async () => {
-  await act(async () => root.render(<Pinned />));
-  expect(range('Opacité')).not.toBeNull();
-  await changeRange('Opacité', '20');
-  expect(host.querySelector('img')!.style.opacity).toBe('0.2');
-  expect(host.querySelector('section')!.style.opacity).toBe('');
-  expect(host.querySelector('[role="toolbar"]')!.getAttribute('style')).toBeNull();
-  expect(native.invoke.mock.calls).toEqual([['pinned_read']]);
-  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Réinitialiser taille et opacité"]')!.click());
-  expect(host.querySelector('img')!.style.opacity).toBe('1');
+it('C3 : taille d’origine (0), Ctrl+molette et poignée gardent le ratio par construction', async () => {
+  viewport(400 + 2 * PAD, 225 + 2 * PAD);
+  await render();
+  await key('0');
   expect(native.invoke).toHaveBeenCalledWith('pinned_resize', { percent: 100 });
+  await act(async () => { section().dispatchEvent(Object.assign(new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true }))); });
+  expect(native.invoke).toHaveBeenLastCalledWith('pinned_resize', { percent: 110 });
+  native.invoke.mockClear();
+  const grip = host.querySelector<HTMLElement>('.pt-grip')!;
+  Object.assign(grip, { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() });
+  const ptr = (type: string, screenX: number) => act(async () => { const e = new Event(type, { bubbles: true }); Object.assign(e, { button: 0, pointerId: 3, screenX }); grip.dispatchEvent(e); });
+  await ptr('pointerdown', 500); await ptr('pointermove', 700); await ptr('pointerup', 700);
+  // Image de 400 px CSS + 200 px glissés = 600 px pour 800 px réels → 75 % ; la hauteur suit le ratio côté natif.
+  expect(native.invoke.mock.calls.filter(([c]) => c === 'pinned_resize')[0]).toEqual(['pinned_resize', { percent: 75 }]);
+  expect(native.startDragging).not.toHaveBeenCalled();
 });
-it('flèches physiques, Maj accélère, sans détourner les sliders ni les modificateurs système', async () => {
-  await act(async () => root.render(<Pinned />));
-  const section = host.querySelector('section')!;
-  expect(section.tabIndex).toBe(0);
-  await act(async () => section.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })));
-  expect(native.invoke).toHaveBeenLastCalledWith('pinned_move', { direction: 'left', accelerated: false });
-  await act(async () => section.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', shiftKey: true, bubbles: true })));
-  expect(native.invoke).toHaveBeenLastCalledWith('pinned_move', { direction: 'up', accelerated: true });
-  const count = native.invoke.mock.calls.length;
-  await act(async () => {
-    range('Taille').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    section.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', ctrlKey: true, bubbles: true }));
-    close().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
-  });
-  expect(native.invoke.mock.calls).toHaveLength(count);
+it('C4 : Copier et Annoter dans la barre, avec retour visible', async () => {
+  await render();
+  await act(async () => button('Copier').click());
+  expect(native.invoke).toHaveBeenCalledWith('pinned_action', { action: 'copy' });
+  expect(host.querySelector('.pt-notice')?.textContent).toBe('Copiée');
+  await act(async () => button('Annoter').click());
+  expect(native.invoke).toHaveBeenCalledWith('pinned_action', { action: 'annotate' });
+  await key('c', { ctrlKey: true });
+  expect(native.invoke.mock.calls.filter(([c, a]) => c === 'pinned_action' && a.action === 'copy')).toHaveLength(2);
 });
-it('erreur taille et déplacement visibles et fermeture conservée', async () => {
-  native.invoke.mockImplementation(c => c === 'pinned_read' ? Promise.resolve('data:image/png;base64,U1lOVEg=') : Promise.reject('SYNTH géométrie refusée'));
-  await act(async () => root.render(<Pinned />));
-  await changeRange('Taille', '120');
-  expect(range('Taille').getAttribute('aria-valuenow')).toBe('100');
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Taille impossible');
-  await act(async () => host.querySelector('section')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })));
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Déplacement impossible');
-  expect(close()).not.toBeNull();
+it('C4 : menu contextuel de la maquette, sans verrouillage ni clic traversant', async () => {
+  await render();
+  await act(async () => { section().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 30, clientY: 40 })); });
+  const menu = host.querySelector('[role="menu"]')!;
+  const labels = [...menu.querySelectorAll('button')].map(b => b.textContent);
+  for (const l of ['Toujours au premier plan', 'Taille d’origine', 'Copier', 'Enregistrer', 'Annoter', 'Fermer']) expect(labels.some(t => t?.startsWith(l))).toBe(true);
+  expect(menu.textContent).not.toMatch(/Verrouiller|traversant/);
+  await act(async () => [...menu.querySelectorAll('button')].find(b => b.textContent?.startsWith('Toujours'))!.click());
+  expect(native.invoke).toHaveBeenCalledWith('pinned_action', { action: 'topmost', on: false });
+  expect(host.querySelector('[role="menu"]')).toBeNull();
+  await act(async () => { section().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 30, clientY: 40 })); });
+  await key('Escape');
+  expect(host.querySelector('[role="menu"]')).toBeNull();
+  expect(native.invoke.mock.calls.some(([c]) => c === 'pinned_close')).toBe(false);
+  await act(async () => [...host.querySelectorAll('[role="menu"] button')].length);
 });
-it('coalesce tailles rapides et ignore réponse et travail restant après démontage', async () => {
+it('glisser l’image déplace la fenêtre ; flèches 1 px, Maj 10 px', async () => {
+  await render();
+  await act(async () => { const e = new Event('pointerdown', { bubbles: true }); Object.assign(e, { button: 0 }); host.querySelector('img')!.dispatchEvent(e); });
+  expect(native.startDragging).toHaveBeenCalledTimes(1);
+  await key('ArrowLeft');
+  expect(native.invoke).toHaveBeenCalledWith('pinned_move', { direction: 'left', accelerated: false });
+  await key('ArrowDown', { shiftKey: true });
+  expect(native.invoke).toHaveBeenCalledWith('pinned_move', { direction: 'down', accelerated: true });
+});
+it('coalesce les tailles rapides et ignore le travail restant après démontage', async () => {
   let resolve!: () => void;
-  native.invoke.mockImplementation(c => c === 'pinned_read' ? Promise.resolve('data:image/png;base64,U1lOVEg=') : new Promise<void>(r => { resolve = r; }));
-  await act(async () => root.render(<Pinned />));
-  await changeRange('Taille','110');
-  await changeRange('Taille','120');
-  await changeRange('Taille','150');
+  native.invoke.mockImplementation(c => c === 'pinned_read' ? Promise.resolve(SRC) : new Promise<void>(r => { resolve = r; }));
+  await render();
+  await key('+', { ctrlKey: true }); await key('+', { ctrlKey: true }); await key('+', { ctrlKey: true });
   expect(native.invoke.mock.calls.filter(([c]) => c === 'pinned_resize')).toHaveLength(1);
   await act(async () => resolve());
-  expect(native.invoke).toHaveBeenLastCalledWith('pinned_resize', { percent: 150 });
-  await changeRange('Taille','50');
+  expect(native.invoke).toHaveBeenLastCalledWith('pinned_resize', { percent: 130 });
+  await key('-', { ctrlKey: true });
   await act(async () => root.render(null));
   await act(async () => resolve());
   expect(native.invoke.mock.calls.filter(([c]) => c === 'pinned_resize')).toHaveLength(2);
 });
-it('affiche erreur de lecture et reste refermable', async () => {
+it('X1 : erreurs lisibles (jamais le message brut) et fenêtre toujours refermable', async () => {
   native.invoke.mockRejectedValue('SYNTH lecture refusée');
   await act(async () => root.render(<Pinned />));
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('SYNTH lecture refusée');
-  expect(close()).not.toBeNull();
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('plus disponible');
+  expect(host.textContent).not.toContain('SYNTH');
+  expect(button('Fermer')).not.toBeNull();
 });
-it('erreur image visible', async () => {
-  await act(async () => root.render(<Pinned />));
-  await act(async () => host.querySelector('img')!.dispatchEvent(new Event('error')));
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Image indisponible');
+it('X1 : copie refusée par le presse-papiers → phrase actionnable', async () => {
+  await render();
+  native.invoke.mockImplementation(c => c === 'pinned_action' ? Promise.reject('presse-papiers : OpenClipboard 0x800401D0') : Promise.resolve());
+  await act(async () => button('Copier').click());
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('presse-papiers est utilisé');
+  expect(host.textContent).not.toContain('0x800401D0');
 });
 it('bloque la double fermeture et rend le refus récupérable', async () => {
   let reject!: (reason: string) => void;
   const pending = new Promise<void>((_, r) => { reject = r; });
-  native.invoke.mockImplementation(c => c === 'pinned_close' ? pending : Promise.resolve('data:image/png;base64,U1lOVEg='));
-  await act(async () => root.render(<Pinned />));
-  await act(async () => { close().click(); close().click(); });
+  native.invoke.mockImplementation(c => c === 'pinned_close' ? pending : Promise.resolve(SRC));
+  await render();
+  await act(async () => { button('Fermer').click(); button('Fermer').click(); });
   expect(native.invoke.mock.calls.filter(([c]) => c === 'pinned_close')).toHaveLength(1);
-  await act(async () => reject('SYNTH fermeture refusée'));
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('SYNTH fermeture refusée');
-  await act(async () => close().click());
+  await act(async () => reject('SYNTH refus'));
+  expect(host.querySelector('[role="alert"]')).not.toBeNull();
+  native.invoke.mockImplementation(() => Promise.resolve());
+  await act(async () => button('Fermer').click());
   expect(native.invoke.mock.calls.filter(([c]) => c === 'pinned_close')).toHaveLength(2);
 });
-it('ne présente ni contrôle ni prose de clic traversant et ne souscrit plus au verrou', async () => {
-  await act(async () => root.render(<Pinned />));
-  expect(host.querySelector('[role="switch"]')).toBeNull();
-  expect(host.textContent).not.toMatch(/Clic traversant|commande séparée|Bordure opaque|Rendre les flottantes/);
-  expect(native.listen).not.toHaveBeenCalled();
-  expect(native.invoke.mock.calls).toEqual([['pinned_read']]);
-  expect(close()).not.toBeNull();
-});
-it('révèle intégralement le contrôle focalisé dans le panneau défilant (contrat DOM, pas géométrie)', async () => {
-  const reveal = vi.fn();
-  const original = HTMLElement.prototype.scrollIntoView;
-  HTMLElement.prototype.scrollIntoView = reveal;
-  try {
-    await act(async () => root.render(<Pinned />));
-    for (const control of host.querySelectorAll<HTMLElement>('.ps-pinned__controls button:not(:disabled), .ps-pinned__controls input:not(:disabled)')) {
-      await act(async () => control.focus());
-      expect(reveal).toHaveBeenLastCalledWith({ block: 'nearest', inline: 'nearest' });
-      expect(reveal.mock.instances.at(-1)).toBe(control);
-    }
-  } finally { HTMLElement.prototype.scrollIntoView = original; }
-});
-it('le curseur suit le dernier geste sans attendre une ancienne réponse native', async () => {
-  let resolve!: () => void;
-  const original = native.invoke.getMockImplementation()!;
-  native.invoke.mockImplementation((c, ...args) => c === 'pinned_resize' ? new Promise<void>(r => { resolve = r; }) : original(c, ...args));
-  await act(async () => root.render(<Pinned />));
-  await changeRange('Taille', '110');
-  expect(range('Taille').getAttribute('aria-valuenow')).toBe('110');
-  await changeRange('Taille', '150');
-  expect(range('Taille').getAttribute('aria-valuenow')).toBe('150');
-  await act(async () => resolve());
-  expect(range('Taille').getAttribute('aria-valuenow')).toBe('150');
-  await act(async () => resolve());
-});
-it('les boutons officiels plus/moins appliquent le pas de 10 sans piste mouvante', async () => {
-  await act(async () => root.render(<Pinned />));
-  const plus = host.querySelector('[aria-label="Augmenter Taille"]')!;
-  await act(async () => plus.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })));
-  await act(async () => window.dispatchEvent(new MouseEvent('pointerup')));
-  expect(native.invoke).toHaveBeenLastCalledWith('pinned_resize', { percent: 110 });
-  expect(host.querySelector('input[aria-label="Taille"][type="range"]')).toBeNull();
-});
-it('image accessible directement au clavier et consigne sans jargon', async () => {
-  await act(async () => root.render(<Pinned />));
-  const image = host.querySelector('img')!;
-  expect(image.tabIndex).toBe(0);
-  await act(async () => image.click());
-  expect(document.activeElement).toBe(image);
-  expect(image.title).toContain('Cliquez sur l’image');
-  await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })));
-  expect(native.invoke).toHaveBeenLastCalledWith('pinned_move', { direction: 'right', accelerated: false });
+it('C13 : liseré et poignée seulement au survol/focus, poignée réellement active', () => {
+  expect(pinnedCss).toMatch(/\.pt-frame::after[^}]*opacity: 0/);
+  expect(pinnedCss).toMatch(/\.pt-frame:hover \.pt-grip \{ opacity: 1; \}/);
+  expect(pinnedCss).not.toMatch(/pointer-events: none; visibility: hidden/);
 });
 it('ignore une lecture arrivée après démontage', async () => {
-  let resolve!: (value: string) => void;
-  native.invoke.mockReturnValue(new Promise<string>(r => { resolve = r; }));
+  let resolve!: (v: string) => void;
+  native.invoke.mockImplementation(() => new Promise(r => { resolve = r; }));
   await act(async () => root.render(<Pinned />));
   await act(async () => root.render(null));
-  await act(async () => resolve('data:image/png;base64,U1lOVEg='));
-  expect(host.textContent).toBe('');
+  await act(async () => resolve(SRC));
+  expect(host.querySelector('img')).toBeNull();
 });

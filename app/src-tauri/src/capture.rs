@@ -610,10 +610,10 @@ fn timer_zone(mode: Mode, m: &Monitor, rect: Option<Rect>) -> Result<Option<Rect
 }
 
 fn all_in_one_choice(mode: &str, all_in_one: bool, has_frame: bool) -> Result<Mode, String> {
-    if !all_in_one || !has_frame { return Err("aucun All-In-One actif pour cet écran".into()); }
+    if !all_in_one || !has_frame { return Err("aucune capture en cours pour cet écran".into()); }
     match Mode::parse(mode) {
         Some(mode @ (Mode::Window | Mode::Screen | Mode::Timer)) => Ok(mode),
-        _ => Err("mode All-In-One indisponible".into()),
+        _ => Err("mode de capture indisponible".into()),
     }
 }
 
