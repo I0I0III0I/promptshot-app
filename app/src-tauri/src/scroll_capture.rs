@@ -51,6 +51,29 @@ pub(super) struct Live {
     failed: bool,
     error: Option<String>,
     cancelled: Arc<AtomicBool>,
+    /// C5 : dernier état visuel publié (taille cumulée, aperçu), rejoué par `step`.
+    view: Option<serde_json::Value>,
+    preview_at: u64,
+}
+/// C5 : aperçu latéral, largeur et hauteur maximales (pixels de l'aperçu).
+const PREVIEW_W: usize = 176;
+const PREVIEW_H: usize = 1200;
+/// Un aperçu au plus toutes les 300 ms : l'encodage reste négligeable devant l'acquisition.
+const PREVIEW_MS: u64 = 300;
+fn preview_json(core: &Auto) -> Option<serde_json::Value> {
+    use base64::Engine;
+    let (w, h) = core.extent()?;
+    let mut view = json!({ "extent": [w, h] });
+    if let Some(r) = core.preview(PREVIEW_W, PREVIEW_H) {
+        let (pw, ph) = (r.width, r.height);
+        if let Ok((_, png)) = scroll_codec::encode(r) {
+            view["preview"] = json!({
+                "src": format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)),
+                "w": pw, "h": ph,
+            });
+        }
+    }
+    Some(view)
 }
 fn is_current(s: &Live, id: &str, owner: &str) -> bool {
     s.id == id && s.owner == owner
@@ -73,11 +96,11 @@ fn bounds(m: &Monitor) -> [i32; 4] {
     [m.x, m.y, m.w, m.h]
 }
 fn progress(app: &AppHandle, s: &Live, status: &str, error: Option<String>) {
-    let _ = app.emit_to(
-        &s.owner,
-        "scroll-progress",
-        json!({"sessionId":s.id,"status":status,"error":error}),
-    );
+    let mut payload = json!({"sessionId":s.id,"status":status,"error":error});
+    if let Some(view) = &s.view {
+        payload["view"] = view.clone();
+    }
+    let _ = app.emit_to(&s.owner, "scroll-progress", payload);
 }
 pub(super) fn start(
     app: &AppHandle,
@@ -108,12 +131,14 @@ pub(super) fn start(
         return Err("Écran modifié : relancez la sélection".into());
     }
     scroll_session::validate_region(bounds(&monitor), region(rect))?;
-    let hud = scroll_session::hud_region(
-        bounds(&monitor),
-        region(rect),
-        (320.0 * monitor.scale).ceil() as i32,
-        (72.0 * monitor.scale).ceil() as i32,
-    )?;
+    // C5 : panneau latéral (aperçu qui grandit) quand la place existe, sinon barre compacte.
+    // Le HUD reste toujours hors de la zone : la capture GDI ne doit jamais le voir.
+    let px = |v: f64| (v * monitor.scale).ceil() as i32;
+    let panel_h = px(560.0).min(monitor.h - px(48.0));
+    let hud = match scroll_session::hud_panel(bounds(&monitor), region(rect), px(216.0), panel_h, px(16.0)) {
+        Some(panel) if panel_h >= px(260.0) => panel,
+        _ => scroll_session::hud_region(bounds(&monitor), region(rect), px(440.0), px(64.0))?,
+    };
     // Arrange before consumption: failure remains a recoverable frozen selection.
     let layout = window
         .set_size(tauri::PhysicalSize::new(hud[2] as u32, hud[3] as u32))
@@ -145,6 +170,8 @@ pub(super) fn start(
         failed: false,
         error: None,
         cancelled: Arc::new(AtomicBool::new(false)),
+        view: None,
+        preview_at: 0,
     });
     if let Err(e) = app.emit(
         "scroll-started",
@@ -310,7 +337,7 @@ fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
         clock.release();
         return;
     }
-    let (bytes, mut core, cancel, at, stop_at) = {
+    let (bytes, mut core, cancel, at, stop_at, preview_after) = {
         let mut guard = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(s) = guard.as_mut().filter(|s| is_current(s, id, owner)) else {
             clock.release();
@@ -358,6 +385,7 @@ fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
             s.cancelled.clone(),
             elapsed(s),
             s.stop_at,
+            if s.view.is_some() { s.preview_at.saturating_add(PREVIEW_MS) } else { 0 },
         )
     };
     let a = app.clone();
@@ -382,7 +410,9 @@ fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
                 if cancel.load(Ordering::SeqCst) {
                     return Err("Annulé".to_string());
                 }
-                Ok::<_, String>(core)
+                // C5 : aperçu encodé ici (thread de travail), jamais sur le thread GUI.
+                let view = if at >= preview_after { preview_json(&core) } else { None };
+                Ok::<_, String>((core, view))
             }))
             .unwrap_or_else(|_| Err("Assemblage interrompu : aucun résultat publié".into()));
             let b = a.clone();
@@ -398,7 +428,11 @@ fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
                             fail(&b, s, "Délai dépassé : aucun résultat publié.".into());
                         } else {
                             match result {
-                                Ok(mut core) => {
+                                Ok((mut core, view)) => {
+                                    if let Some(view) = view {
+                                        s.view = Some(view);
+                                        s.preview_at = at;
+                                    }
                                     // Stop admitted during an in-flight pre-stop sample:
                                     // invalidate that tail and require the next fresh grab.
                                     if stop_at.is_none() {

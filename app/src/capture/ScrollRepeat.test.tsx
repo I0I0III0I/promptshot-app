@@ -36,7 +36,7 @@ it('repeats stop then start with two real overlays; old terminals and late stop 
   await send('scroll-progress', { sessionId: '1', status: 'moved' });
   let finish!: () => void;
   native.invoke.mockImplementation((cmd) => cmd === 'scroll_stop' ? new Promise<void>(resolve => { finish = resolve; }) : Promise.resolve(mon));
-  await act(async () => button('Arrêter').click());
+  await act(async () => button('Terminer').click());
   expect(native.invoke).toHaveBeenCalledWith('scroll_stop', { sessionId: '1' });
   await send('scroll-ended', { sessionId: '1' });
   expect(pane(0).textContent).toBe('');

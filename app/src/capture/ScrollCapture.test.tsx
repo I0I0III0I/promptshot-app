@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Overlay } from './Overlay';
+import { drawDefault } from './aioTestKit';
 const native=vi.hoisted(()=>({invoke:vi.fn(),listen:vi.fn()}));
 vi.mock('@tauri-apps/api/core',()=>({invoke:native.invoke}));
 vi.mock('@tauri-apps/api/event',()=>({listen:native.listen}));
@@ -20,30 +21,33 @@ beforeEach(async()=>{
  await send('capture-start',{sessionId:'42',mode:'area',active:0,allInOne:true,showMagnifier:false});
 });
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();});
+// C5 : plus de bouton « Commencer » : l'écoute démarre seule, la capture part au premier cran de molette.
+// Avant : Commencer/Arrêter et aucun scroll_begin automatique. Désormais : Terminer (↵) + Annuler, aperçu et taille cumulée.
 it('selects physical content then hands off to an automatic native live HUD, not finish_area',async()=>{
+ await drawDefault(host,mon,1);
  await act(async()=>button('Défilement').click());
  await act(async()=>button('Capturer').click());
  expect(native.invoke).toHaveBeenCalledWith('scroll_start',{sessionId:'42',index:0,rect:{x:-1600,y:-900,w:1280,h:720}});
  expect(native.invoke.mock.calls.some(([c])=>c==='finish_area')).toBe(false);
  await send('scroll-started',{sessionId:'42',initiator:'overlay-0'});
  expect(host.querySelector('[role="toolbar"]')?.getAttribute('title')).toContain('automatique');
- expect(host.textContent).toContain('molette');
- expect(button('Acquérir la vue')).toBeUndefined();
+ expect(button('Commencer')).toBeUndefined();
  expect(button('Arrêter')).toBeUndefined();
- expect(button('Commencer').disabled).toBe(false);
- expect(native.invoke.mock.calls.some(([c])=>c==='scroll_begin')).toBe(false);
- // One read-only status replay after subscription, never per frame.
+ // One read-only status replay after subscription, then immediate listening (no per-frame IPC).
  expect(native.invoke.mock.calls.filter(([c])=>c==='scroll_step')).toHaveLength(1);
- await send('scroll-progress',{sessionId:'old',status:'moved'});
- expect(button('Arrêter')).toBeUndefined();
- await act(async()=>button('Commencer').click());
  expect(native.invoke).toHaveBeenCalledWith('scroll_begin',{sessionId:'42'});
- expect(host.querySelectorAll('button')).toHaveLength(2);
- expect(button('Arrêter').disabled).toBe(false);
+ expect(native.invoke.mock.calls.filter(([c])=>c==='scroll_begin')).toHaveLength(1);
+ expect(host.textContent).toContain('premier cran');
+ expect(button('Terminer').disabled).toBe(true); // rien d'acquis : rien à terminer
+ await send('scroll-progress',{sessionId:'old',status:'moved'});
+ expect(button('Terminer').disabled).toBe(true);
+ await send('scroll-progress',{sessionId:'42',status:'moved',view:{extent:[1280,2160],preview:{src:'data:image/png;base64,AAAA',w:176,h:297}}});
+ expect(button('Terminer').disabled).toBe(false);
+ expect(host.querySelector('[data-testid="scroll-size"]')?.textContent).toBe(`${(1280).toLocaleString('fr-FR')} × ${(2160).toLocaleString('fr-FR')} px`);
+ expect(host.querySelector<HTMLImageElement>('[data-testid="scroll-preview"] img')?.getAttribute('src')).toContain('data:image/png');
  await send('scroll-progress',{sessionId:'42',status:'no_motion'});
- expect(host.textContent).toContain('fin non certaine');
- await send('scroll-progress',{sessionId:'42',status:'moved'});
- await act(async()=>button('Arrêter').click());
+ expect(host.textContent).toContain('Aucun défilement détecté');
+ await act(async()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'})));
  expect(native.invoke).toHaveBeenCalledWith('scroll_stop',{sessionId:'42'});
  await send('scroll-ended',{sessionId:'42'});expect(host.textContent).toBe('');
 });
@@ -62,17 +66,18 @@ it('shows native refusal and does not enable publication of an ambiguous prefix'
  await send('scroll-started',{sessionId:'42',initiator:'overlay-0'});
  await send('scroll-progress',{sessionId:'42',status:'moved'});
  await send('scroll-progress',{sessionId:'42',status:'error',error:'Chevauchement ambigu'});
- expect(host.querySelector('[role="alert"]')?.textContent).toContain('ambigu');
- expect(button('Arrêter').disabled).toBe(true);
+ // X1 : phrase actionnable au lieu du message natif.
+ expect(host.querySelector('[role="alert"]')?.textContent).toContain('plus lentement');
+ expect(button('Terminer').disabled).toBe(true);
  expect(button('Annuler').disabled).toBe(false);
 });
 
 it('does not re-enable stopping on automatic progress while finishing; cancel stays available',async()=>{
  await send('scroll-started',{sessionId:'42',initiator:'overlay-0'});
  await send('scroll-progress',{sessionId:'42',status:'moved'});
- await act(async()=>button('Arrêter').click());
+ await act(async()=>button('Terminer').click());
  await send('scroll-progress',{sessionId:'42',status:'moved'});
- expect(button('Arrêter').disabled).toBe(true);
+ expect(button('Terminer').disabled).toBe(true);
  expect(button('Annuler').disabled).toBe(false);
  await act(async()=>button('Annuler').click());
  expect(native.invoke).toHaveBeenCalledWith('scroll_cancel',{sessionId:'42'});
@@ -83,6 +88,6 @@ it('subscribes before replaying native state and preserves an error received fro
    return mon;
  });
  await send('scroll-started',{sessionId:'42',initiator:'overlay-0'});
- expect(host.querySelector('[role="alert"]')?.textContent).toContain('retained native refusal');
- expect(button('Commencer').disabled).toBe(true);
+ expect(host.querySelector('[role="alert"]')?.textContent).toContain('a échoué');
+ expect(button('Terminer').disabled).toBe(true);
 });

@@ -205,6 +205,14 @@ impl Auto {
         self.pending = None;
         self.seed = None;
     }
+    /// C5 : taille cumulée assemblée (None tant que rien n'a été acquis).
+    pub fn extent(&self) -> Option<(usize, usize)> {
+        self.core.as_ref().map(Stitcher::size)
+    }
+    /// C5 : aperçu réduit du résultat assemblé, pour le panneau latéral.
+    pub fn preview(&self, max_w: usize, max_h: usize) -> Option<Raster> {
+        self.core.as_ref().and_then(|c| c.preview(max_w, max_h))
+    }
     pub fn retained_bytes(&self) -> usize {
         self.last.as_ref().map_or(0, Vec::len)
             + self.pending.as_ref().map_or(0, Vec::len)
