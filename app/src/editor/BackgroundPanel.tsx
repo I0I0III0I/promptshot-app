@@ -3,20 +3,13 @@ import {Button,IconButton,Icon,PanelSection,Segmented,NumberField,GooeyScroll,To
 import {BACKGROUND_ALIGNMENTS,BACKGROUND_RATIOS,backgroundWithMargin} from './model/background';
 import {parse,snap} from '../ds/lib/numberUtils';
 import {BACKGROUND_PRESETS,type BackgroundPresetId} from './model/backgroundPresets';
+import {BACKGROUND_PRESET_LABELS,backgroundSwatch as swatch} from './model/backgroundPresetLabels';
 import type {Background,PresentationShadowStyle} from './model/types';
 import {LEGACY_SHADOW_STYLE} from './presentationShadow';
 import {LayoutPresets} from './LayoutPresets';
 import './background.css';
 export const DEFAULT_BACKGROUND:Background={version:1,padding:64,ratio:'16:9',alignment:'center',fill:{type:'preset',id:'tide'}};
 const names=['Haut gauche','Haut','Haut droite','Gauche','Centre','Droite','Bas gauche','Bas','Bas droite'];
-/** Display names only: preset ids (model/backgroundPresets) are persisted and never renamed. */
-const labels=['Marée','Signal','Tison','Aurore','Lagon','Iris','Éclat','Menthe','Graphite','Papier','Noir','Nuit bleue','Nuit rose','Braise','Glacier','Aube','Citron','Océan','Prisme','Halo'];
-function swatch(id:BackgroundPresetId):string {
- const d=BACKGROUND_PRESETS[id];
- if(d.kind==='solid')return d.color;
- if(d.kind==='radial')return `radial-gradient(120% 90% at ${d.x*100}% ${d.y*100}%, ${d.color} 0%, transparent 60%), #0C0C0F`;
- return `linear-gradient(135deg, ${d.stops.map((s,i)=>`${s} ${i*100/(d.stops.length-1)}%`).join(', ')})`;
-}
 /** 3×3 dot grid: one tab stop, arrows move in two dimensions (radiogroup). */
 function AlignmentGrid({value,onChange}:{value:Background['alignment'];onChange:(v:Background['alignment'])=>void}){
  const grid=useRef<HTMLDivElement>(null);
@@ -53,7 +46,7 @@ export function BackgroundPanel({value,revision,onChange,onMarginPreview,onClose
  <GooeyScroll className="ed-panel-scroll" ariaLabel="Propriétés de l’arrière-plan">
  <LayoutPresets value={b} onChange={onChange} busy={busy}/>
  <PanelSection title={`Arrière-plans · ${presets.length}`} aside={<IconButton icon="image" size="sm" label="Importer une image" disabled={busy} onClick={()=>picker.current?.click()}/>}>
- <div className="ed-bg-swatches">{presets.map((id,i)=>{const on=value?.fill.type==='preset'&&value.fill.id===id;return <button type="button" key={id} data-background-preset={id} aria-label={labels[i]} data-tip={labels[i]} aria-pressed={on} className={`ed-bg-swatch${on?' is-on':''}`} style={{background:swatch(id)}} onClick={()=>onChange({...b,fill:{type:'preset',id}})}/>;})}</div>
+ <div className="ed-bg-swatches">{presets.map(id=>{const on=value?.fill.type==='preset'&&value.fill.id===id;return <button type="button" key={id} data-background-preset={id} aria-label={BACKGROUND_PRESET_LABELS[id]} data-tip={BACKGROUND_PRESET_LABELS[id]} aria-pressed={on} className={`ed-bg-swatch${on?' is-on':''}`} style={{background:swatch(id)}} onClick={()=>onChange({...b,fill:{type:'preset',id}})}/>;})}</div>
  <input ref={picker} hidden type="file" accept="image/png,image/jpeg" aria-label="Image personnelle PNG ou JPG" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void onImport(f);}}/>
  {busy&&<p className="ps-help" role="status">Import de l’image…</p>}
  {b.fill.type==='image'&&<Segmented ariaLabel="Ajustement du fond" value={b.fill.fit} options={[{value:'cover',label:'Remplir'},{value:'contain',label:'Contenir'}]} onChange={fit=>{if(b.fill.type==='image')onChange({...b,fill:{...b.fill,fit}});}}/>}

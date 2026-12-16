@@ -179,3 +179,28 @@ it('À propos : version et commandes de dossiers', async () => {
   await act(async () => open[1].click()); await settle();
   expect(native.invoke).toHaveBeenCalledWith('open_folder', { kind: 'config' });
 });
+
+it('la recherche trouve la langue de reconnaissance et le fond par défaut, et chaque choix est enregistré', async () => {
+  await act(async () => root.render(<PsRoot><Settings /></PsRoot>)); await settle();
+  await edit('Rechercher un réglage', 'langue'); await settle();
+  expect(host.textContent).toContain('Reconnaissance de texte · Langue');
+  await click('Anglais');
+  expect(saves().at(-1)![1].settings.ocrLanguage).toBe('en-US');
+  await edit('Rechercher un réglage', 'nuit bleue'); await settle();
+  expect(host.textContent).toContain('Arrière-plan · Nouvelle capture');
+  await click('Nuit bleue');
+  expect(saves().at(-1)![1].settings).toMatchObject({ defaultBackground: 'nuit-bleue', ocrLanguage: 'en-US' });
+  await edit('Rechercher un réglage', 'marge'); await settle();
+  expect(input('Marge du fond').disabled).toBe(false);
+  expect(disk.defaultBackground).toBe('nuit-bleue');
+});
+it('le groupe de fonds se parcourt au clavier (un seul arrêt de tabulation)', async () => {
+  await act(async () => root.render(<PsRoot><Settings /></PsRoot>)); await settle();
+  await click('Arrière-plan');
+  const group = host.querySelector('[role="radiogroup"][aria-label="Fond par défaut"]')!;
+  expect(group.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+  await key(group, { key: 'ArrowRight' });
+  expect(saves().at(-1)![1].settings.defaultBackground).toBe('tide');
+  await key(group, { key: 'Home' });
+  expect(saves().at(-1)![1].settings.defaultBackground).toBe('none');
+});

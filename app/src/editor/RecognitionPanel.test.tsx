@@ -85,6 +85,18 @@ it('shows a short status and skeletons while working, never warning paragraphs',
  await act(async()=>pending.resolve(caps('fr-FR')));
  expect(host.querySelectorAll('.ps-skel')).toHaveLength(0);expect(recognized()).toBe('SYNTH fr-FR');
 });
+it('Réglages > Reconnaissance de texte : la langue par défaut choisie est reconnue d’emblée',async()=>{
+ await act(async()=>root.render(<RecognitionPanel snapshot={snapshot} onClose={close} preferredLanguage="en-US"/>));
+ expect(ocrCalls()).toHaveLength(1);expect(ocrCalls()[0][1].request.language).toBe('en-US');
+ expect(recognized()).toBe('SYNTH en-US');expect(button('Anglais').getAttribute('aria-checked')).toBe('true');
+ await click('Français');expect(ocrCalls().map(c=>c[1].request.language)).toEqual(['en-US','fr-FR']);
+});
+it('une langue par défaut non installée le dit, sans bascule silencieuse',async()=>{
+ native.invoke.mockImplementation(async(command,args)=>command==='editor_ocr_capabilities'?caps('en-US'):{language:args.request.language,text:'SYNTH',lines:['SYNTH']});
+ await act(async()=>root.render(<RecognitionPanel snapshot={snapshot} onClose={close} preferredLanguage="fr-FR"/>));
+ expect(ocrCalls()).toHaveLength(0);expect(host.textContent).toContain('Français n’est pas installé sur cette machine.');
+ await click('Anglais');expect(ocrCalls()).toHaveLength(1);expect(recognized()).toBe('SYNTH');
+});
 it('switching language relaunches recognition automatically',async()=>{
  await mount();expect(recognized()).toBe('SYNTH fr-FR');
  await click('Anglais');

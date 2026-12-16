@@ -4,6 +4,7 @@ import {readQrFinalDocument,type QrResult} from './qr';
 import './recognition.css';
 import {localOcrCapabilities,recognizeFinalDocument,type OcrCapabilities,type OcrLanguage,type OcrResult} from './ocr';
 import type {EditorDocument} from './model/types';
+import type {OcrLanguageSetting} from '../settings/model';
 export interface RecognitionSnapshot {doc:EditorDocument;source:CanvasImageSource;colors:{light:string;dark:string};sources:ReadonlyMap<string,CanvasImageSource>}
 export interface FrozenRecognitionSnapshot {capabilities:()=>Promise<OcrCapabilities>;recognize:(language:OcrLanguage)=>Promise<OcrResult>}
 type Snapshot=RecognitionSnapshot|FrozenRecognitionSnapshot;
@@ -21,13 +22,15 @@ function failure(error:unknown):string {
  if(code==='invalid_pixels'||error instanceof Error&&/dimensions/i.test(error.message))return 'Image trop grande pour la reconnaissance.';
  return 'Reconnaissance impossible.';
 }
-export function RecognitionPanel({snapshot,onClose}: {snapshot:Snapshot;onClose:()=>void}) {
+/** `preferredLanguage` comes from Réglages > Reconnaissance de texte: « auto » keeps the
+ * first installed language (French first); an explicit language is always requested as is. */
+export function RecognitionPanel({snapshot,onClose,preferredLanguage='auto'}: {snapshot:Snapshot;onClose:()=>void;preferredLanguage?:OcrLanguageSetting}) {
  const frozen='recognize' in snapshot;
  const [chosen,setChosen]=useState<OcrLanguage>();
  const [capabilities,setCapabilities]=useState<OcrCapabilities>();
  const [checking,setChecking]=useState(true),[capError,setCapError]=useState('');
  // Explicit choice wins; otherwise the first preferred language actually installed.
- const language=chosen??PREFERRED.find(l=>capabilities?.available_languages.includes(l));
+ const language=chosen??(preferredLanguage!=='auto'&&capabilities?preferredLanguage:PREFERRED.find(l=>capabilities?.available_languages.includes(l)));
  const available=!!language&&!!capabilities?.available_languages.includes(language);
  const [outcome,setOutcome]=useState<Outcome<string>>();
  const [qrOutcome,setQrOutcome]=useState<Outcome<QrResult>>();

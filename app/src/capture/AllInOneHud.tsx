@@ -6,6 +6,8 @@ import { Button, IconButton, NumberField, Segmented, Kbd, Divider } from '../ds/
 import { captureApi, type Monitor, type ScrollAxis } from './api';
 import { contains, move, nudge, toEdge, toPhys, type Handle, type Pt, type Rect } from './geometry';
 import { RecognitionPanel, type FrozenRecognitionSnapshot } from '../editor/RecognitionPanel';
+import { getSettings } from '../settings/api';
+import type { OcrLanguageSetting } from '../settings/model';
 import '../editor/editor.css';
 import './allInOneHud.css';
 import { Loupe, Crosshair } from './Loupe';
@@ -56,6 +58,9 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
       return state.ratio![0] * h === state.ratio![1] * w;
     })?.value ?? 'free' : 'free';
   const [recognition,setRecognition]=useState<FrozenRecognitionSnapshot>();
+  // Réglages > Reconnaissance de texte : lu une fois par session (lecture seule).
+  const [ocrLanguage,setOcrLanguage]=useState<OcrLanguageSetting>('auto');
+  useEffect(()=>{let live=true;getSettings().then(s=>{if(live)setOcrLanguage(s.ocrLanguage);}).catch(()=>{});return()=>{live=false;};},[]);
   const [error, setError] = useState('');
   const [dimensionErrors, setDimensionErrors] = useState({ w: '', h: '' });
   const dimensionError = [dimensionErrors.w, dimensionErrors.h].filter(Boolean).join(' · ');
@@ -342,7 +347,7 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
       {showCrosshair && <Crosshair p={hover.p} dpr={dpr} />}
       {showMagnifier && <Loupe index={mon.index} p={hover.p} cursorCss={hover.css} avoid={hudBox} />}
     </>}
-    {recognition ? <RecognitionPanel snapshot={recognition} onClose={()=>setRecognition(undefined)}/> : hud && <div ref={hudRef} className={`ps-float aio-hud ps-anim-float-in${hudTop ? ' is-top' : ''}`} onPointerDown={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onContextMenu={e => e.stopPropagation()}
+    {recognition ? <RecognitionPanel snapshot={recognition} preferredLanguage={ocrLanguage} onClose={()=>setRecognition(undefined)}/> : hud && <div ref={hudRef} className={`ps-float aio-hud ps-anim-float-in${hudTop ? ' is-top' : ''}`} onPointerDown={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onContextMenu={e => e.stopPropagation()}
       onPointerEnter={() => setOverHud(true)} onPointerLeave={() => setOverHud(false)}>
       <div className="aio-hud__row" role="group" aria-label="Modes et actions de capture">
         <Segmented options={modes} value={state.mode} onChange={pickMode} ariaLabel="Mode de capture" />

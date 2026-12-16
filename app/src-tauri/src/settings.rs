@@ -181,7 +181,20 @@ pub struct Settings {
     pub editor_default_tool: String,
     pub editor_thickness: u32,
     pub welcome_shown: bool,
+    /// Langue de la reconnaissance de texte : « auto » (première langue installée), « fr-FR » ou « en-US ».
+    pub ocr_language: String,
+    /// Fond appliqué à l'ouverture d'une nouvelle capture : « none » ou un identifiant de préréglage.
+    pub default_background: String,
+    /// Marge du fond par défaut, en pixels de sortie.
+    pub default_background_padding: u32,
 }
+pub const OCR_LANGUAGES: [&str; 3] = ["auto", "fr-FR", "en-US"];
+/// Identifiants stables des préréglages de fond (editor/model/backgroundPresets.ts).
+pub const BACKGROUND_PRESETS: [&str; 20] = [
+    "tide", "signal", "ember", "dawn", "lagoon", "iris", "flare", "mint", "graphite", "paper", "noir",
+    "nuit-bleue", "nuit-rose", "braise", "glacier", "aube", "citron", "ocean", "prisme", "halo",
+];
+pub const BACKGROUND_PADDING_MAX: u32 = 512;
 pub const EDITOR_TOOLS: [&str; 12] = [
     "arrow", "line", "rect", "rectFill", "ellipse", "text", "counter", "pencil", "highlighter", "blur",
     "pixelate", "spotlight",
@@ -211,6 +224,9 @@ impl Default for Settings {
             editor_default_tool: "rect".into(),
             editor_thickness: 4,
             welcome_shown: false,
+            ocr_language: "auto".into(),
+            default_background: "none".into(),
+            default_background_padding: 64,
         }
     }
 }
@@ -261,6 +277,10 @@ impl Settings {
             || !(1..=60).contains(&self.timer_seconds)
             || !(1..=32).contains(&self.editor_thickness)
             || self.quick_access_seconds > 300
+            || !OCR_LANGUAGES.contains(&self.ocr_language.as_str())
+            || (self.default_background != "none"
+                && !BACKGROUND_PRESETS.contains(&self.default_background.as_str()))
+            || self.default_background_padding > BACKGROUND_PADDING_MAX
         {
             return Err("Un réglage a une valeur inattendue.".into());
         }
@@ -1074,6 +1094,43 @@ mod tests {
         assert!(decode(r#"{"editorDefaultTool":"crop"}"#).is_err());
         assert!(decode(r#"{"editorThickness":0}"#).is_err());
         assert!(decode(r#"{"editorThickness":33}"#).is_err());
+    }
+    #[test]
+    fn recognition_and_background_defaults_are_validated_and_migrated() {
+        // Fichier antérieur à ces réglages : valeurs par défaut, rien d'autre ne change.
+        let s = decode(r#"{"theme":"dark","editorThickness":9}"#).unwrap();
+        assert_eq!(
+            (s.ocr_language.as_str(), s.default_background.as_str(), s.default_background_padding),
+            ("auto", "none", 64)
+        );
+        assert_eq!((s.theme.as_str(), s.editor_thickness), ("dark", 9));
+        for ok in [
+            r#"{"ocrLanguage":"fr-FR"}"#,
+            r#"{"ocrLanguage":"en-US"}"#,
+            r#"{"defaultBackground":"tide","defaultBackgroundPadding":0}"#,
+            r#"{"defaultBackground":"nuit-bleue","defaultBackgroundPadding":512}"#,
+        ] {
+            assert!(decode(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            r#"{"ocrLanguage":"de-DE"}"#,
+            r#"{"ocrLanguage":""}"#,
+            r#"{"defaultBackground":"Tide"}"#,
+            r#"{"defaultBackground":"image"}"#,
+            r#"{"defaultBackgroundPadding":513}"#,
+            r#"{"defaultBackgroundPadding":-1}"#,
+        ] {
+            assert!(decode(bad).is_err(), "{bad}");
+        }
+        // Même liste que l'éditeur : chaque identifiant y est défini une fois.
+        let presets = include_str!("../../src/editor/model/backgroundPresets.ts");
+        for id in BACKGROUND_PRESETS {
+            assert!(
+                presets.contains(&format!("\n {id}:{{")) || presets.contains(&format!("\n '{id}':{{")),
+                "{id}"
+            );
+        }
+        assert_eq!(presets.matches(":{kind:").count(), BACKGROUND_PRESETS.len());
     }
     #[test]
     fn welcome_flag_patch_keeps_other_preferences() {

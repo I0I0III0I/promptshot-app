@@ -16,6 +16,8 @@ import {exportWorkspaceRaster} from './workspaceExport';
 import { Palette } from './Palette';
 import {RecognitionPanel,type RecognitionSnapshot} from './RecognitionPanel';
 import {BackgroundPanel,DEFAULT_BACKGROUND} from './BackgroundPanel';
+import {initialBackground} from './defaultBackground';
+import type {OcrLanguageSetting} from '../settings/model';
 import {BackgroundPreview} from './BackgroundPreview';
 import {readBackgroundAsset} from './backgroundAsset';
 import {presentationGeometry} from './presentationShadow';
@@ -147,6 +149,8 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
   const [chosenColor, setChosenColor] = useState<HexColor | null>(null);
   // Valeurs des prochains tracés, une par réglage de l'inspecteur (extensible : inspector.ts).
   const [styleDefaults, setStyleDefaults] = useState<Record<string, StyleValue>>({});
+  // Réglages > Reconnaissance de texte : langue demandée à l'ouverture du panneau.
+  const [ocrLanguage, setOcrLanguage] = useState<OcrLanguageSetting>('auto');
   const thickness = Number(styleDefaults.thickness ?? 4);
   // Réglages > Éditeur (S1) : outil et épaisseur au lancement, sans écraser un choix déjà fait.
   useEffect(() => {
@@ -155,6 +159,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
       if (!live) return;
       setTool(t => t === 'rect' ? s.editorDefaultTool : t);
       setStyleDefaults(d => d.thickness === undefined ? { ...d, thickness: s.editorThickness } : d);
+      setOcrLanguage(s.ocrLanguage);
     }).catch(() => {});
     return () => { live = false; };
   }, []);
@@ -352,7 +357,9 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
     });
     marks.current.info_request=performance.now();
     const infoPromise=invoke<Info | null>('quick_info', { id }).then(i=>{marks.current.info_received=performance.now();return i;});
-    Promise.all([infoPromise, decoded, fontsReady]).then(([i]) => {
+    // Réglages > Arrière-plan : relus à chaque nouvelle capture (fenêtre réutilisée), jamais pour un projet.
+    const preferences=readEditorDefaults().catch(()=>null);
+    Promise.all([infoPromise, decoded, fontsReady, preferences]).then(([i,,,prefs]) => {
       if (disposed) return;
       if (!i) { setLoadError('La capture a expiré ou n’est plus disponible.'); void invoke('editor_ready'); return; }
       marks.current.info = performance.now();
@@ -365,7 +372,11 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
       source.getContext('2d')!.drawImage(im,0,0);marks.current.source_canvas_done=performance.now();setImg(source);
       trace?.mark('source_canvas_done');
 
-      const initial={ ...createDocument({ w: i.w, h: i.h, ref: `capture:${i.id}` }), ...(typeof i.presentationShadow==='boolean'?{presentationShadow:i.presentationShadow}:{}) };
+      if(prefs)setOcrLanguage(prefs.ocrLanguage);
+      const created={ ...createDocument({ w: i.w, h: i.h, ref: `capture:${i.id}` }), ...(typeof i.presentationShadow==='boolean'?{presentationShadow:i.presentationShadow}:{}) };
+      // Fond par défaut : fait partie de l'état initial (pas une modification à enregistrer ni à annuler).
+      const background=prefs?initialBackground(created,prefs):undefined;
+      const initial=background?{...created,background}:created;
       pristine.current=initial;
       dispatch({ type: 'init', doc: initial });
     }).catch(e=>{if(!disposed){setLoadError(friendlyError(e,'La capture a expiré ou n’est plus disponible.'));void invoke('editor_ready');}});
@@ -1229,7 +1240,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
           {textEdit&&!backgroundOpen&&<TextEditor annotation={textEdit.draft} zoom={z} origin={origin} caret={textEdit.draft.style==='filled'||textEdit.draft.style==='banner'||textEdit.draft.style==='speech'?cssVar(root.current,'--ps-white'):textEdit.draft.color}
             onChange={text=>setTextEdit(t=>t&&{...t,draft:fitTextBox({...t.draft,text},t.auto)})} onDone={finishTextEdit} />}
         </main>
-        {recognition&&recognitionSnapshot?<div className={narrow?'ed-drawer':'ed-side'}><RecognitionPanel snapshot={recognitionSnapshot} onClose={closeRecognition}/></div>:backgroundOpen&&doc?<div className={narrow?'ed-drawer':'ed-side'}><BackgroundPanel revision={doc} value={doc.background} onChange={changeBackground} onMarginPreview={(background,shadow)=>{
+        {recognition&&recognitionSnapshot?<div className={narrow?'ed-drawer':'ed-side'}><RecognitionPanel snapshot={recognitionSnapshot} onClose={closeRecognition} preferredLanguage={ocrLanguage}/></div>:backgroundOpen&&doc?<div className={narrow?'ed-drawer':'ed-side'}><BackgroundPanel revision={doc} value={doc.background} onChange={changeBackground} onMarginPreview={(background,shadow)=>{
           if(!background){setMarginPreview(null);return;}
           const d=latestDoc.current;if(!d)return;
           try{const {w,h}=backgroundContentSize(d);const presentationShadow=shadow??d.presentationShadow;presentationGeometry(w,h,background,presentationShadow);setMarginPreview({base:d,background,presentationShadow});setImageError('');}
