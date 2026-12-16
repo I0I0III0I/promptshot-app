@@ -532,4 +532,43 @@ mod tests {
         drop(f);
         std::fs::remove_dir_all(d).unwrap();
     }
+    #[test]
+    fn premium_background_radius_angle_and_shadow_style_are_bounded() {
+        let solid = r##""fill":{"type":"solid","color":"#123456"}"##;
+        let doc = |extra_bg: &str, extra_doc: &str| -> serde_json::Value {
+            serde_json::from_str(&format!(
+                r#"{{"w":1,"h":1,"presentationShadow":true{extra_doc},"background":{{"version":1,"padding":8,"ratio":"auto","alignment":"center",{solid}{extra_bg}}}}}"#
+            ))
+            .unwrap()
+        };
+        // Legacy documents (no new fields) stay valid.
+        assert!(validate_background_document(&doc("", "")).is_ok());
+        assert!(validate_background_document(&doc(r#","radius":16,"angle":90"#, "")).is_ok());
+        assert!(validate_background_document(&doc(r#","radius":256,"angle":0"#, "")).is_ok());
+        assert!(validate_background_document(&doc(
+            "",
+            r#","presentationShadowStyle":{"opacity":0.4,"blur":10,"offset":12}"#
+        ))
+        .is_ok());
+        for bad_bg in [
+            r#","radius":257"#,
+            r#","radius":-1"#,
+            r#","radius":2.5"#,
+            r#","angle":360"#,
+            r#","angle":"90""#,
+        ] {
+            assert!(validate_background_document(&doc(bad_bg, "")).is_err(), "{bad_bg}");
+        }
+        for bad_style in [
+            r#"{"opacity":1.5,"blur":10,"offset":12}"#,
+            r#"{"opacity":0.4,"blur":0,"offset":12}"#,
+            r#"{"opacity":0.4,"blur":18,"offset":12}"#,
+            r#"{"opacity":0.4,"blur":10,"offset":31}"#,
+            r#"{"opacity":0.4,"blur":10}"#,
+            r#"{"opacity":0.4,"blur":10,"offset":12,"color":"red"}"#,
+        ] {
+            let extra = format!(r#","presentationShadowStyle":{bad_style}"#);
+            assert!(validate_background_document(&doc("", &extra)).is_err(), "{bad_style}");
+        }
+    }
 }

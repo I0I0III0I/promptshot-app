@@ -1,4 +1,4 @@
-import {validateBackground} from './background';
+import {validateBackground,validatePresentationShadowStyle} from './background';
 import {presentationGeometry} from '../presentationShadow';
 import { ARROW_STYLES, TEXT_STYLES, RECT_RADIUS_MAX, type EditorDocument } from './types';
 
@@ -61,6 +61,7 @@ function annotation(v: unknown, path: string): RecordValue {
   if (!/^#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/i.test(string(a.color, `${path}.color`))) fail(`${path}.color`, 'expected hex color');
   positive(a.thickness, `${path}.thickness`); number(a.opacity, `${path}.opacity`, 0, 1);
   const base = ['id', 'type', 'transform', 'color', 'thickness', 'opacity', ...layerName(a, path)];
+  if (Object.hasOwn(a, 'shadow')) { if (typeof a.shadow !== 'boolean') fail(`${path}.shadow`, 'expected boolean'); base.push('shadow'); }
   let fields: string[];
   switch (a.type) {
     case 'rect': case 'rectFill': case 'ellipse': case 'spotlight': case 'blur': case 'pixelate': case 'text': {
@@ -143,7 +144,8 @@ function validate(value: unknown): asserts value is PshotFile {
   const w = integer(image.w, 'image.w'), h = integer(image.h, 'image.h');
   dimensions(w,h);
   png(image.png, w, h);
-  const d = object(f.document, 'document'); keys(d, ['image', 'w', 'h', 'crop', 'annotations', ...(Object.hasOwn(d,'workspace')?['workspace']:[]), ...(Object.hasOwn(d,'sources')?['sources']:[]), ...(Object.hasOwn(d,'background')?['background']:[]),...(Object.hasOwn(d,'presentationShadow')?['presentationShadow']:[])], 'document');
+  const d = object(f.document, 'document'); keys(d, ['image', 'w', 'h', 'crop', 'annotations', ...(Object.hasOwn(d,'workspace')?['workspace']:[]), ...(Object.hasOwn(d,'sources')?['sources']:[]), ...(Object.hasOwn(d,'background')?['background']:[]),...(Object.hasOwn(d,'presentationShadow')?['presentationShadow']:[]),...(Object.hasOwn(d,'presentationShadowStyle')?['presentationShadowStyle']:[])], 'document');
+  if(Object.hasOwn(d,'presentationShadowStyle')){try{validatePresentationShadowStyle(d.presentationShadowStyle);}catch{fail('document.presentationShadowStyle');}}
   if(Object.hasOwn(d,'workspace')){
     const ws=object(d.workspace,'document.workspace');keys(ws,['version','imageOrder'],'document.workspace');
     if(ws.version!==1)fail('document.workspace.version');

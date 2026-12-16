@@ -25,6 +25,9 @@ export interface AnnotationBase {
   readonly color: HexColor;
   readonly thickness: number;
   readonly opacity: number;
+  /** Soft drop shadow. Absent = premium default: on for shapes, lines, arrows, pencil,
+   * counters and text; highlighter, spotlight and privacy never cast one. */
+  readonly shadow?: boolean;
 }
 /** Rectangles: optional local-pixel radius, absent = legacy square corners.
  * Affine transforms scale the complete shape; renderers clamp to half its short side. */
@@ -46,7 +49,13 @@ export type BlurAnnotation = AnnotationBase & Rect & { readonly type: 'blur'; re
 export type PixelateAnnotation = AnnotationBase & Rect & { readonly type: 'pixelate'; readonly blockSize: number; readonly seed: number };
 export type Annotation = BoxAnnotation | LineAnnotation | ArrowAnnotation | PencilAnnotation | HighlighterAnnotation | TextAnnotation | CounterAnnotation | SpotlightAnnotation | BlurAnnotation | PixelateAnnotation;
 export interface ImageReference { readonly w: number; readonly h: number; readonly ref: string; readonly name?: string }
+/** Background corner radius of the capture (output px) and gradient angle bounds. */
+export const BACKGROUND_RADIUS_MAX = 256;
 export interface Background {
+  /** Capture corner radius in output pixels, 0..256; absent = legacy square corners. */
+  readonly radius?: number;
+  /** Linear preset gradient angle, CSS degrees 0..359; absent = 135 (legacy). */
+  readonly angle?: number;
   /** Absent/false preserves legacy manual placement. */
   readonly autoBalance?: boolean;
   readonly version: 1;
@@ -56,12 +65,20 @@ export interface Background {
   readonly alignment: 'top-left' | 'top' | 'top-right' | 'left' | 'center' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right';
   readonly fill: { readonly type: 'solid'; readonly color: HexColor } | {readonly type:'preset';readonly id:import('./backgroundPresets').BackgroundPresetId} | {readonly type:'image';readonly w:number;readonly h:number;readonly ref:string;readonly fit:'cover'|'contain'};
 }
+export interface PresentationShadowStyle {
+  /** 0..1 */ readonly opacity: number;
+  /** Box-blur radius in output px, integer 1..17. */ readonly blur: number;
+  /** Downward offset in output px, integer 0..30. */ readonly offset: number;
+}
 export interface EditorDocument {
   /** Explicit optional .pshot v1 extension. Older strict readers reject it.
    * Crop is in unbounded world coordinates when present; source ordinals stay stable. */
   readonly workspace?: {readonly version:1;readonly imageOrder:readonly number[]};
   /** Synthetic presentation effect, independent of background and originals. */
   readonly presentationShadow?: boolean;
+  /** Presentation shadow tuning; absent = legacy look (opacity 0.65, blur 17, offset 30).
+   * Bounded so the reserved footprint (51 px sides, 21 top, 81 bottom) never changes. */
+  readonly presentationShadowStyle?: PresentationShadowStyle;
   /** Absent = exact legacy raster; dressing is applied after privacy and crop. */
   readonly background?: Background;
   /** Original image dimensions/reference never change; transform places its pixels. */

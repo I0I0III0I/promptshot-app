@@ -18,6 +18,16 @@ fn validate_background_document(d: &serde_json::Value) -> Result<(), String> {
         None => false,
         Some(v) => v.as_bool().ok_or("Invalid presentation shadow")?,
     };
+    // Optional tuning; bounded so the reserved shadow footprint never changes.
+    if let Some(style) = d.get("presentationShadowStyle") {
+        fields(style, &["opacity", "blur", "offset"])?;
+        let opacity = style["opacity"].as_f64().ok_or("Invalid shadow opacity")?;
+        let blur = style["blur"].as_u64().ok_or("Invalid shadow blur")?;
+        let offset = style["offset"].as_u64().ok_or("Invalid shadow offset")?;
+        if !(0.0..=1.0).contains(&opacity) || !(1..=17).contains(&blur) || offset > 30 {
+            return Err("Invalid presentation shadow style".into());
+        }
+    }
     let fallback = serde_json::json!({"version":1,"padding":0,"ratio":"auto","alignment":"center","fill":{"type":"solid","color":"#000000"}});
     let b = match d.get("background") {
         Some(b) => b,
@@ -28,6 +38,14 @@ fn validate_background_document(d: &serde_json::Value) -> Result<(), String> {
     if let Some(v) = b.get("autoBalance") {
         v.as_bool().ok_or("Invalid Auto Balance")?;
         names.push("autoBalance");
+    }
+    if let Some(v) = b.get("radius") {
+        v.as_u64().filter(|r| *r <= 256).ok_or("Invalid background radius")?;
+        names.push("radius");
+    }
+    if let Some(v) = b.get("angle") {
+        v.as_u64().filter(|a| *a <= 359).ok_or("Invalid background angle")?;
+        names.push("angle");
     }
     fields(b, &names)?;
     if b["version"] != 1 {

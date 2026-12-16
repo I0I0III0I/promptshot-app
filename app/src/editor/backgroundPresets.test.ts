@@ -17,12 +17,13 @@ it('matches CSS 135 degree magic-corner linear gradient on non-square canvas',()
  // CSS gradient line length = (width + height) / sqrt(2), not corner-to-corner.
  const g=ctx.createLinearGradient(25,-25,175,125);g.addColorStop(0,'#3D7BFF');g.addColorStop(1,'#8B6CFF');ctx.fillStyle=g;ctx.fillRect(0,0,r.w,r.h);
  const expected=ctx.getImageData(0,0,r.w,r.h).data;
- for(let i=0;i<r.rgba.length;i++)expect(Math.abs(r.rgba[i]-expected[i])).toBeLessThanOrEqual(1);
+ // Gradients are dithered (A15): ±1 LSB of TPDF noise on top of interpolation rounding.
+ for(let i=0;i<r.rgba.length;i++)expect(Math.abs(r.rgba[i]-expected[i])).toBeLessThanOrEqual(2);
 });
 it('renders the elliptical 120% 90% radial fade over #0C0C0F, not a circular gradient',()=>{
  const r=output('signal',200,100);
  const sample=(x:number,y:number)=>{const t=Math.min(1,Math.hypot((x+.5-30)/240,(y+.5)/90)/.6);return [200,255,77].map((v,i)=>Math.round(v*(1-t)+[12,12,15][i]*t)).concat(255);};
- for(const [x,y] of [[30,0],[100,20],[0,50],[199,99]])expect(pixel(r,x,y)).toEqual(sample(x,y));
+ for(const [x,y] of [[30,0],[100,20],[0,50],[199,99]])pixel(r,x,y).forEach((v,i)=>expect(Math.abs(v-sample(x,y)[i])).toBeLessThanOrEqual(1));
  expect(pixel(r,199,99)).toEqual([12,12,15,255]);
 });
 it('preserves the three Prisme stops and Noir solid',()=>{
