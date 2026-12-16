@@ -41,7 +41,7 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
   const [mirror, setMirror] = useState<{state: SelectionState; dimensions: {w:string;h:string}; dimensionErrors: {w:string;h:string}; busy:boolean; error:string; timerOn:boolean; scrollAxis:ScrollAxis} | null>(null);
   const owner = !linked || active === mon.index;
   // C10 : une seule barre, sur l'écran où l'on travaille (le dernier cliqué), jamais dupliquée.
-  const hud = owner;
+  const hud = !linked || mon.primary; // Retour propriétaire 4 nov. (point 9) : une seule barre, sur l’écran principal.
   const relay = (op: string, data?: unknown) => captureApi.selectionRelay(sessionId!, mon.index, op, data, ['read','claim','snapshot'].includes(op) ? undefined : activeRef.current);
   const remote = (op: string, data?: unknown) => { if (!linked || owner) return false; void relay(op, data).catch(e => setError(friendly(e, 'Action refusée : relancez la capture.'))); return true; };
   const [timerOn, setTimerOn] = useState(false);
@@ -140,9 +140,9 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
   // C7 : choisir « Fenêtre » bascule tout de suite sur le survol des fenêtres (pas de cadre de zone résiduel).
   const pickMode = (mode: string) => {
     if (mode === 'window' && !submitting.current && !recognition) {
-      if (remote('edit', selectMode(state, mode))) return;
+      // La barre vit sur l'écran principal : le survol des fenêtres démarre sur l'écran actif.
       submitting.current = true; setBusy(true); setError('');
-      void captureApi.choose('window', mon.index)
+      void captureApi.choose('window', owner || !linked ? mon.index : activeRef.current)
         .then(() => { if (live.current) onEnd(); })
         .catch(e => { if (live.current) setError(friendly(e, 'Le mode Fenêtre est indisponible. Réessayez.')); })
         .finally(() => { submitting.current = false; if (live.current) setBusy(false); });
@@ -167,7 +167,7 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, seconds = 3, sh
   };
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if(recognition || !owner)return;
+      if(recognition || (!owner && !hud))return;
       if (event.key === 'Escape') { event.preventDefault(); void cancel(); return; }
       const target = event.target as HTMLElement;
       if (target?.closest?.('button, [role="radiogroup"], [role="scrollbar"]')) return;

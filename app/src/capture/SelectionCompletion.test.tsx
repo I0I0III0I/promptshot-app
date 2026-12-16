@@ -6,8 +6,8 @@ import {Overlay} from './Overlay';
 const bus=vi.hoisted(()=>({listeners:new Map<string,Set<(e:any)=>void>>(),invoke:vi.fn()}));
 vi.mock('@tauri-apps/api/core',()=>({invoke:bus.invoke}));
 vi.mock('@tauri-apps/api/event',()=>({listen:async(name:string,fn:any)=>{const set=bus.listeners.get(name)??new Set();set.add(fn);bus.listeners.set(name,set);return()=>set.delete(fn);}}));
-// C10 : avant, la barre restait sur l'écran principal ; elle suit désormais l'écran actif (dernier cliqué), toujours unique.
-it('direct Area and AIO → Window keep a single bar on the active screen and owner-only target across transfer/retrigger',async()=>{
+// Point 9 du propriétaire : une seule barre, toujours sur l'écran principal.
+it('direct Area and AIO → Window keep a single primary bar and owner-only target across transfer/retrigger',async()=>{
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});vi.stubGlobal('requestAnimationFrame',()=>0);
  const mons=[{index:0,name:'primary',primary:true,x:0,y:0,w:1920,h:1080,scale:1},{index:1,name:'left',primary:false,x:-2400,y:-1200,w:2400,h:1200,scale:1.5}];
  const windows=[{hwnd:11,x:0,y:0,w:500,h:500,title:'right'},{hwnd:22,x:-2400,y:-1200,w:500,h:500,title:'left'}];
@@ -45,7 +45,7 @@ it('direct Area and AIO → Window keep a single bar on the active screen and ow
   expect(document.querySelectorAll('[data-testid="aio-selection"]')).toHaveLength(1);
   expect(hosts[0].querySelector('[data-testid="aio-selection"]')).toBeNull();
   expect(document.querySelectorAll('[aria-label="Mode de capture"]')).toHaveLength(1);
-  expect(hosts[1].querySelector('[aria-label="Mode de capture"]')).not.toBeNull();
+  expect(hosts[0].querySelector('[aria-label="Mode de capture"]')).not.toBeNull();
   await act(async()=>button('Capturer').click());
   // C14 : bords semi-ouverts (150 × 75 ; avant 151 × 76).
   expect(bus.invoke).toHaveBeenCalledWith('finish_area',{index:1,rect:{x:-2385,y:-1185,w:150,h:75}});
@@ -54,7 +54,7 @@ it('direct Area and AIO → Window keep a single bar on the active screen and ow
   await act(async()=>button('Fenêtre').click()); // C7 : bascule immédiate
   expect(bus.invoke).toHaveBeenCalledWith('all_in_one_choose',{mode:'window',index:1});
   expect(document.querySelectorAll('[aria-label="Capture de fenêtre"]')).toHaveLength(1);
-  expect(hosts[1].querySelector('[aria-label="Capture de fenêtre"]')).not.toBeNull();
+  expect(hosts[0].querySelector('[aria-label="Capture de fenêtre"]')).not.toBeNull();
   await act(async()=>button('Transparente').click());
   const shadow=document.querySelector<HTMLButtonElement>('[role="switch"]')!;
   await act(async()=>shadow.click());
@@ -74,7 +74,7 @@ it('direct Area and AIO → Window keep a single bar on the active screen and ow
   await act(async()=>button('Fermer').click());expect(hosts.every(h=>!h.textContent)).toBe(true);
   id='604';active=1;await act(async()=>start('window'));
   expect(document.querySelectorAll('[aria-label="Capture de fenêtre"]')).toHaveLength(1);
-  expect(hosts[1].querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true');
+  expect(hosts[0].querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true');
   await act(async()=>emit('capture-selection-cancelled',{sessionId:'602'}));
   expect(document.querySelectorAll('[aria-label="Capture de fenêtre"]')).toHaveLength(1);
   // Existing terminal contract: after admission only the initiating HUD survives,

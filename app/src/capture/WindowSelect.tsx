@@ -36,7 +36,7 @@ export function WindowSelect({ mon, windows, onEnd, sessionId, initialActive }: 
   const [shadow, setShadow] = useState(true);
   const { capture: submit, cancel: abort, busy: localBusy, error: localError, consumed: localConsumed } = useWindowCapture(onEnd, sessionId);
   // C10 : une seule barre, sur l'écran actif (dernier cliqué) ; après admission, seule la barre initiatrice reste.
-  const hud = owner;
+  const hud = !linked || mon.primary || (owner && localConsumed); // Point 9 du propriétaire : barre sur l’écran principal.
   const busy = !owner && mirror ? mirror.busy : localBusy;
   const consumed = !owner && mirror ? mirror.consumed : localConsumed;
   const error = relayError || (!owner && mirror ? mirror.error : localError);

@@ -2,8 +2,8 @@
 import {act} from 'react';import {createRoot} from 'react-dom/client';import {it,expect,vi} from 'vitest';import {Overlay} from './Overlay';
 const bus=vi.hoisted(()=>({listeners:new Map<string,Set<(e:any)=>void>>(),invoke:vi.fn()}));
 vi.mock('@tauri-apps/api/core',()=>({invoke:bus.invoke}));vi.mock('@tauri-apps/api/event',()=>({listen:async(name:string,fn:any)=>{const set=bus.listeners.get(name)??new Set();set.add(fn);bus.listeners.set(name,set);return()=>set.delete(fn);}}));
-// C10 : la barre unique suit l'écran actif (avant : toujours sur le principal). C1 : rien n'est tracé à l'ouverture.
-it('keeps one HUD and one rectangle on the last clicked screen, with owner-only scroll IPC',async()=>{
+// Point 9 du propriétaire : une seule barre, sur l'écran principal. C1 : rien n'est tracé à l'ouverture.
+it('keeps one primary HUD and one rectangle on the last clicked screen, with owner-only scroll IPC',async()=>{
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});vi.stubGlobal('requestAnimationFrame',()=>0);
  const mons=[{index:0,name:'primary',primary:true,x:0,y:0,w:1920,h:1080,scale:1},{index:1,name:'left',primary:false,x:-2400,y:-1200,w:2400,h:1200,scale:1.5}];
  let active=0,revision=0,snapshot:any=null;const emit=(name:string,payload:any)=>bus.listeners.get(name)?.forEach(fn=>fn({payload}));
@@ -34,7 +34,7 @@ it('keeps one HUD and one rectangle on the last clicked screen, with owner-only 
   await act(async()=>pointer('pointerdown',10,10));await act(async()=>pointer('pointerup',110,60));
   expect(hosts[0].querySelector('[data-testid="aio-selection"]')).toBeNull();expect(hosts[1].querySelector('[data-testid="aio-selection"]')).not.toBeNull();
   expect(document.querySelectorAll('[aria-label="Mode de capture"]')).toHaveLength(1);
-  expect(hosts[1].querySelector<HTMLInputElement>('.aio-dimension:first-child input')?.value).toBe('150');
+  expect(hosts[0].querySelector<HTMLInputElement>('.aio-dimension:first-child input')?.value).toBe('150');
   // Transfer while the old owner still holds a drag; its late pointerup is inert.
   await act(async()=>pointer('pointerdown',20,20));
   const primaryPointer=(type:string,x=30,y=30)=>{const e=new Event(type,{bubbles:true});Object.assign(e,{button:0,pointerId:8,clientX:x,clientY:y});hosts[0].firstElementChild!.dispatchEvent(e);};
