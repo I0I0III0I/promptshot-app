@@ -44,7 +44,7 @@ import {LocalFonts,FONT_CHOICES,missingLocalFonts} from './localFonts';
 import {ConfirmClose,type CloseChoice} from './ConfirmClose';
 import './editor.css';
 import { QA_REPORTS } from '../qa';
-import { applyDefaults, commonControls, COLORLESS, STYLE_CONTROLS, type StyleControl, type StyleValue } from './inspector';
+import { applyDefaults, COLORLESS, selectionControls, type StyleControl, type StyleValue } from './inspector';
 import { captureTitle, constrainPoint, friendlyError, intersects, pasteAnnotations, removeSelection, snapRect, translateSelection, visibleDocument, type Guide } from './editorGestures';
 import { TextEditor, fitTextBox } from './TextEditor';
 import { annotationBounds } from './annotationBounds';
@@ -1017,7 +1017,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
   const cur = TOOLS.find((t) => t.id === (sel?.type ?? (multi ? 'select' : tool))) ?? TOOLS[0];
   const styledType: string = sel?.type ?? (multi ? 'select' : tool);
   const styleTypes = selAnns.length ? [...new Set(selAnns.map(a => a.type))] : [tool];
-  const controls = commonControls(styleTypes);
+  const controls = selectionControls(styleTypes);
   const controlValue = (c: StyleControl) => { const a = selAnns.find(x => (c.types as readonly string[]).includes(x.type)); return a ? c.read(a) : styleDefaults[c.id] ?? c.fallback; };
   const showPalette = !styleTypes.some(t => COLORLESS.has(t)) && !(tool === 'select' && !selAnns.length) && selectedImage === null;
   const currentThickness = sel?.thickness ?? (highlighterThickness ?? 20);
@@ -1145,7 +1145,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
           <Divider />
           <Button size="sm" variant="ghost" icon="grip" disabled={!doc||importBusy} aria-label="Glisser" data-tip="Maintenez et glissez l’image vers une application" onMouseDown={e=>{if(e.button===0&&e.buttons===1){e.preventDefault();void output('drag');}}}><span className="ed-action-label">Glisser</span></Button>
           <Button size="sm" icon="share" disabled={!doc} aria-label="Exporter" data-tip="Enregistrer en PNG" onClick={()=>void output('save')}><span className="ed-action-label">Exporter</span></Button>
-          <GooeyButton label="Copier" icon="copy" onClick={()=>void output('copy')} secondaryIcon="close" secondaryLabel="Copier et fermer" onSecondary={()=>void output('copy').then(status=>{if(status==='copied')void requestClose();})} />
+          <GooeyButton label="Copier" icon="copy" onClick={()=>void output('copy')} secondaryIcon="check" secondaryLabel="Copier et fermer" onSecondary={()=>void output('copy').then(status=>{if(status==='copied')void requestClose();})} />
         </>}
         meta={docState?<span className="ed-doc-state t-sm" data-state={dirty?'dirty':'saved'} title={projectStatus}><span className="ed-doc-state__dot" aria-hidden="true"/>{docState}</span>:undefined}
         onMinimize={() => win.minimize()} onMaximize={() => win.toggleMaximize()} onClose={() => void requestClose()} />
@@ -1283,7 +1283,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
             </div>
             <p className="t-sm t-3">{selectedImage!==null?`Sélection : ${imageLayers(doc)[selectedImage].name??`Image ${selectedImage+1}`}`:sel ? `Sélection : ${sel.name??annotationName(sel)}${'w' in sel ? ` · ${Math.round(sel.w)} × ${Math.round(sel.h)}` : ''}` : multi ? 'Maj+clic pour ajouter ou retirer' : TOOL_HINTS[tool] ?? 'Aucune sélection'}</p>
           </PanelSection>
-          {(controls.length>0||styleTypes.includes('highlighter'))&&<PanelSection title="Style">
+          {(controls.length>0||(styleTypes.length===1&&styleTypes[0]==='highlighter'))&&<PanelSection title="Style">
             {controls.map(c=>renderControl(c))}
             {styleTypes.length===1&&styleTypes[0]==='highlighter'&&<>
               {renderControl(HIGHLIGHTER_SIZE)}
@@ -1291,7 +1291,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
                 onClick={() => { setHighlighterThickness(null); if (doc && sel?.type === 'highlighter' && !sel.autoSize) commit(updateAnnotation(doc, sel.id, { ...sel, autoSize: true })); }}>Taille automatique</Button>
             </>}
           </PanelSection>}
-          {styledType === 'text' && <PanelSection title="Texte">
+          {styledType === 'text' && <PanelSection title="Texte" aside={<span className="t-xs t-3">Double-clic : modifier</span>}>
             <FontPicker busy={fontBusy} onImport={importFont} choices={fontChoices}
               value={(sel?.type === 'text' ? sel.style : textStyle) === 'mono' ? 'Geist Mono Variable' : sel?.type === 'text' ? sel.fontFamily : textFontFamily}
               onChange={fontFamily=>{
@@ -1311,7 +1311,6 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
                 <span className={`ed-text-style__sample ed-text-style__sample--${style}`} style={{['--ink' as string]:sel?.color??color}}>Aa</span>
               </button>;})}
             </div>
-            <p className="t-xs t-3">Double-cliquez sur un texte pour le modifier.</p>
           </PanelSection>}
           {styledType === 'crop' && <PanelSection title="Recadrage">
             <Segmented<string> ariaLabel="Ratio de recadrage" value={cropRatio===null?'free':String(cropRatio)}
@@ -1328,7 +1327,8 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
             const annotations = d.annotations.map(a => selection.includes(a.id) && a.color !== next ? (changed = true, { ...a, color: next }) : a);
             if (changed) commit({ ...d, annotations });
           }} />}
-          <PanelSection title="Image" aside={<span className="t-mono t-3">{Math.round(resizeTarget.w)} × {Math.round(resizeTarget.h)}</span>}>
+          {/* E8/E9 : réglages de l'image seulement sans annotation sélectionnée (ou image sélectionnée). */}
+          {selAnns.length===0&&<PanelSection title="Image" aside={<span className="t-mono t-3">{Math.round(resizeTarget.w)} × {Math.round(resizeTarget.h)}</span>}>
             <div className="ed-image-row">
               <div className="ed-image-actions">
                 <IconButton icon="rotate" size="sm" label="Rotation 90°" onClick={()=>commit(rotate(doc))} />
@@ -1342,7 +1342,10 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
               </div>
             </div>
             {importBusy&&<p role="status" className="t-sm t-3">Import en cours…</p>}
-          </PanelSection>
+          </PanelSection>}
+        </GooeyScroll>
+        {/* Calques collés en bas de l'inspecteur : toujours visibles, défilement propre. */}
+        <GooeyScroll ariaLabel="Défilement des calques" className="ed-panel-layers">
           <PanelSection title={`Calques · ${doc.annotations.length+imageLayers(doc).length}`} last>
             <div className="ed-layers" role="list" aria-label="Calques">
               {layers.map((a) => renaming?.id===a.id ? renameInput(a.id) : (

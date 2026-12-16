@@ -128,8 +128,7 @@ export function RecognitionPanel({snapshot,onClose,preferredLanguage='auto'}: {s
   <header className="ed-recognition-head">
    <Icon name="ocr"/>
    <h2 className="ed-recognition-title">Texte reconnu</h2>
-   {language&&<Badge>{LABEL[language]}</Badge>}
-   <Badge>100 % local</Badge>
+   <div className="ed-recognition-meta">{language&&<Badge>{LABEL[language]}</Badge>}<Badge>100 % local</Badge></div>
    <IconButton className="ed-recognition-close" icon="close" size="sm" label="Fermer la reconnaissance" onClick={onClose}/>
   </header>
   <GooeyScroll className="ed-panel-scroll" ariaLabel="Propriétés de reconnaissance">
