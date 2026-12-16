@@ -2,6 +2,8 @@
 name = "promptshot"
 version = "0.1.0"
 edition = "2021"
+description = "PromptShot — capture d’écran et annotation pour Windows 11"
+authors = ["PromptShot"]
 publish = false
 
 [lib]

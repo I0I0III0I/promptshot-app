@@ -17,9 +17,43 @@
   },
   "bundle": {
     "active": false,
-    "targets": ["nsis"],
-    "fileAssociations": [{"ext": ["pshot"], "name": "Projet PromptShot", "description": "Capture et annotations éditables", "role": "Editor"}],
-    "windows": {"nsis": {"installMode": "currentUser"}},
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "PromptShot",
+    "copyright": "© 2026 PromptShot",
+    "category": "Utility",
+    "shortDescription": "Capture d’écran et annotation pour Windows 11",
+    "longDescription": "PromptShot capture une zone, une fenêtre, l’écran entier ou une page défilante, puis permet d’annoter, d’épingler et de partager la capture. Tout reste sur cette machine.",
+    "fileAssociations": [
+      {
+        "ext": [
+          "pshot"
+        ],
+        "name": "Projet PromptShot",
+        "description": "Capture et annotations éditables",
+        "role": "Editor"
+      }
+    ],
+    "resources": {
+      "icons/pshot.ico": "pshot.ico"
+    },
+    "windows": {
+      "certificateThumbprint": null,
+      "digestAlgorithm": "sha256",
+      "timestampUrl": "http://timestamp.digicert.com",
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "French"
+        ],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "icons/installer/header.bmp",
+        "sidebarImage": "icons/installer/sidebar.bmp",
+        "installerHooks": "installer-hooks.nsh"
+      }
+    },
     "icon": [
       "icons/icon.ico",
       "icons/icon.png"
