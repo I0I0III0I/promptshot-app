@@ -11,7 +11,8 @@ const status = { ready: true, initialization_error: null, last_capture: null, pu
 let host: HTMLDivElement, root: Root;
 function deferred<T>() { let resolve!: (v: T) => void, reject!: (e: unknown) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 async function render() { await act(async () => root.render(<History onClose={vi.fn()} />)); }
-async function click(text: string) { const b = [...host.querySelectorAll('button')].find(b => b.textContent?.trim() === text); expect(b, text).toBeTruthy(); await act(async () => b!.click()); }
+// Filtres : libellé + compteur ; boutons-icônes : nom accessible.
+async function click(text: string) { const b = [...host.querySelectorAll('button')].find(b => b.textContent?.trim() === text || b.dataset.label === text || b.getAttribute('aria-label') === text); expect(b, text).toBeTruthy(); await act(async () => b!.click()); }
 function calls(command: string) { return ipc.invoke.mock.calls.filter(([c]) => c === command); }
 beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -55,10 +56,10 @@ it('filters actual modes without refetching; invalidates late refreshes and canc
   await act(async () => held.resolve({ records: [a], next: null }));
   expect(calls('history_list_page')).toHaveLength(2);
   expect([...host.querySelectorAll('[data-history-card]')].map(n => n.getAttribute('data-history-card'))).toEqual([b.entry_id]);
-  await click('Plein écran'); expect(host.querySelectorAll('[data-history-card]')).toHaveLength(0); expect(host.textContent).toContain('Aucune capture');
+  await click('Plein écran'); expect(host.querySelectorAll('[data-history-card]')).toHaveLength(0); expect(host.textContent).toContain('Aucun résultat');
   await click('Minuteur'); expect(host.querySelector('[data-history-card]')?.getAttribute('data-history-card')).toBe(t.entry_id);
   expect(calls('history_list_page')).toHaveLength(2);
-  await click('Zone'); expect(host.textContent).toContain('Aucune capture');
+  await click('Zone'); expect(host.textContent).toContain('Aucun résultat');
   const late = deferred<any>(); ipc.invoke.mockImplementation((c: string, args: any) => c === 'history_list_page' ? late.promise : fallback(c, args));
   await click('Actualiser'); const before = ipc.invoke.mock.calls.length;
   await act(async () => root.unmount());
@@ -77,7 +78,7 @@ it('restores only selected originals, reports failure and allows retry without d
   expect(host.querySelectorAll('[data-history-card]')).toHaveLength(1);
   ipc.invoke.mockImplementation(fallback); await click('Restaurer');
   expect(calls('history_restore')).toHaveLength(2); expect(calls('history_restore')[1][1]).toEqual({ id: a.entry_id });
-  expect(host.textContent).toContain('Capture restaurée dans Quick Access');
+  expect(host.textContent).toContain('Capture rouverte dans l’accès rapide');
 });
 it('confirms deletion, cancels with Escape and repairs focus; failed delete keeps the entry', async () => {
   await render(); const card = host.querySelector<HTMLButtonElement>('[data-history-card]')!;
@@ -92,10 +93,10 @@ it('confirms deletion, cancels with Escape and repairs focus; failed delete keep
   expect(host.querySelectorAll('[data-history-card]')).toHaveLength(1);
   ipc.invoke.mockImplementation((c: string, args: any) => c === 'history_delete' ? Promise.resolve('purge_deferred') : c === 'history_list_page' ? Promise.resolve({ records: [], next: null }) : fallback(c, args));
   await click('Supprimer'); await click('Supprimer définitivement');
-  expect(host.textContent).toContain('Suppression physique différée');
+  expect(host.textContent).toContain('Ses fichiers seront effacés dès que possible');
   expect(host.textContent).not.toContain('effacée définitivement');
   expect(host.querySelectorAll('[data-history-card]')).toHaveLength(0);
-  expect(document.activeElement?.textContent).toBe('Actualiser');
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Actualiser');
 });
 it.each(['storage_full', 'access_denied', 'invalid_data', 'busy', 'stale_cursor'])('never masks %s as empty and supports explicit refresh', async code => {
   const fallback = ipc.invoke.getMockImplementation()!;
@@ -108,9 +109,11 @@ it.each(['storage_full', 'access_denied', 'invalid_data', 'busy', 'stale_cursor'
 it('exposes StorageFull, Deferred and purge refusals independently of a successful list', async () => {
   const fallback = ipc.invoke.getMockImplementation()!;
   ipc.invoke.mockImplementation((c: string, args: any) => c === 'history_status' ? Promise.resolve({ ...status, last_capture: { state: 'failed', quick_id: 2, error: 'storage_full' }, purge: { ...status.purge, deferred: 2, refused: 1, error: 'invalid_clock' } }) : fallback(c, args));
-  await render(); expect(host.textContent).toContain('Stockage historique plein');
-  expect(host.textContent).toContain('2 suppression(s) physique(s) différée(s)');
-  expect(host.textContent).toContain('1 entrée(s) refusée(s)'); expect(host.textContent).toContain('Horloge invalide');
+  await render(); expect(host.textContent).toContain('Disque plein');
+  expect(host.textContent).toContain('2 capture(s) en attente d’effacement');
+  expect(host.textContent).toContain('1 capture(s) expirée(s) n’ont pas pu être effacées'); expect(host.textContent).toContain('horloge de Windows');
+  // Bandeaux d'état, jamais du texte gris : alerte pour le disque plein et le refus.
+  expect([...host.querySelectorAll('.history-notice.is-warn')].length).toBe(3);
   expect(host.querySelectorAll('[data-history-card]')).toHaveLength(1);
 });
 it('loads only intersecting thumbnails; cancels a late thumbnail after filtering', async () => {
@@ -222,9 +225,11 @@ it('loads only real IPC records and thumbnails; keeps fixed retention and projec
   expect(host.querySelectorAll('[data-history-card]')).toHaveLength(1);
   expect(host.querySelector('img')?.src).toMatch(/^data:image\/png;base64,/);
   expect(host.textContent).toContain('30 jours'); expect(host.textContent).toContain('Les projets .pshot ne sont jamais supprimés.');
+  // Ancien comportement (S6) : la taille occupée et les actions de la maquette étaient interdites ; elles sont désormais câblées.
+  expect(host.textContent).toContain('120 octets');
   expect(calls('history_list_page')[0][1]).toEqual({ cursor: null });
   expect(calls('history_read')[0][1]).toEqual({ id: a.entry_id });
   expect(calls('history_stats')).toHaveLength(1); expect(calls('history_status')).toHaveLength(1);
-  expect(host.textContent).not.toMatch(/120 octets|412 Mo|disque utilisé/);
-  expect(host.textContent).not.toMatch(/Épingler|Défilante|Texte \(OCR\)|Annoter|Copier|Rechercher|Projets récents/);
+  // Toujours rien d'inventé : pas d'OCR ni de projets récents (aucune donnée côté historique).
+  expect(host.textContent).not.toMatch(/Texte \(OCR\)|Projets récents/);
 });

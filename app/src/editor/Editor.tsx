@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { getSettings as readEditorDefaults } from '../settings/api';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
@@ -147,6 +148,16 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
   // Valeurs des prochains tracés, une par réglage de l'inspecteur (extensible : inspector.ts).
   const [styleDefaults, setStyleDefaults] = useState<Record<string, StyleValue>>({});
   const thickness = Number(styleDefaults.thickness ?? 4);
+  // Réglages > Éditeur (S1) : outil et épaisseur au lancement, sans écraser un choix déjà fait.
+  useEffect(() => {
+    let live = true;
+    readEditorDefaults().then(s => {
+      if (!live) return;
+      setTool(t => t === 'rect' ? s.editorDefaultTool : t);
+      setStyleDefaults(d => d.thickness === undefined ? { ...d, thickness: s.editorThickness } : d);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, []);
   const [highlighterThickness, setHighlighterThickness] = useState<number | null>(null);
   const [zoom, setZoom] = useState<number | null>(null);
   const [pan, setPan] = useState({x:0,y:0});

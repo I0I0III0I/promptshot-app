@@ -5,157 +5,177 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { Settings } from './Settings';
 import { PsRoot } from '../ds/components';
 import { defaults } from '../settings/model';
-const native = vi.hoisted(() => ({ invoke: vi.fn(), close: vi.fn(), hide: vi.fn().mockResolvedValue(undefined), listen: vi.fn() }));
+const native = vi.hoisted(() => ({ invoke: vi.fn(), close: vi.fn(), minimize: vi.fn(), listen: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: native.invoke }));
-vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ close: native.close, hide: native.hide, onCloseRequested: native.listen }) }));
+vi.mock('@tauri-apps/api/app', () => ({ getVersion: () => Promise.resolve('3.0.0') }));
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ close: native.close, minimize: native.minimize, onCloseRequested: native.listen }) }));
 let root: Root, host: HTMLDivElement;
 let disk = { ...defaults(), saveDirectory: 'C:\\SYNTH' };
+const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
 const button = (label: string) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === label || b.getAttribute('aria-label') === label)!;
-async function click(label: string) { await act(async () => button(label).click()); }
+async function click(label: string) { await act(async () => button(label).click()); await settle(); }
 function input(label: string) {
- const id = Array.from(host.querySelectorAll('label')).find(l => l.textContent === label)!.htmlFor;
- return document.getElementById(id) as HTMLInputElement;
+  const byLabel = Array.from(host.querySelectorAll('label')).find(l => l.textContent === label)?.htmlFor;
+  return (byLabel ? document.getElementById(byLabel) : host.querySelector(`[aria-label="${label}"]`)) as HTMLInputElement;
 }
 async function edit(label: string, value: string) {
- await act(async () => {
-  const field = input(label);
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value);
-  field.dispatchEvent(new Event('input', { bubbles: true }));
- });
+  await act(async () => {
+    const field = input(label);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
 }
-it('uses the official numeric control and liquid content viewport without shortcut helper prose', async () => {
- await act(async () => root.render(<PsRoot><Settings /></PsRoot>));
- await click('Capture');
- expect(input('Durée du minuteur').getAttribute('role')).toBe('spinbutton');
- expect(host.querySelector('.ps-lscroll__vp')).not.toBeNull();
- await click('Raccourcis');
- expect(host.textContent).not.toContain('Raycast');
-});
-it.each([['0', 1], ['61', 60], ['1.5', 2], ['', 3]] as const)('commits %j through official bounds and step to %s', async (value, expected) => {
- await act(async () => root.render(<PsRoot><Settings /></PsRoot>));
- await click('Capture');
- await act(async () => input('Durée du minuteur').focus());
- await edit('Durée du minuteur', value);
- await act(async () => input('Durée du minuteur').blur());
- expect(Number(input('Durée du minuteur').getAttribute('aria-valuenow'))).toBe(expected);
- if (!button('Enregistrer').disabled) await click('Enregistrer');
- expect(disk.timerSeconds).toBe(expected);
-});
-it('Annuler restores a committed timer draft without persisting it', async () => {
- await act(async () => root.render(<PsRoot><Settings /></PsRoot>));
- await click('Capture');
- await act(async () => input('Durée du minuteur').focus());
- await edit('Durée du minuteur', '5');
- await act(async () => input('Durée du minuteur').blur());
- await click('Annuler');
- expect(input('Durée du minuteur').value).toBe('3');
- expect(disk.timerSeconds).toBe(3);
-});
-it.each([
-
- ['Raccourcis', 'Raccourci All-In-One', 'Win+S', 'Raccourci : Ctrl/Alt/Maj + lettre, chiffre ou F1–F24 requis (Win réservé)'],
- ['Raccourcis', 'Raccourci All-In-One', 'Ctrl+Ctrl+S', 'Modificateur répété'],
-])('raccorde aussi la validation locale de %s : %s = %j', async (tab, label, value, message) => {
- await act(async () => root.render(<PsRoot><Settings /></PsRoot>));
- await click(tab); await edit(label, value); await click('Enregistrer');
- const field = input(label);
- expect(field.getAttribute('aria-invalid')).toBe('true');
- expect(field.closest('.ps-input')?.classList.contains('is-error')).toBe(true);
- expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toBe(message);
- expect(host.querySelector('[role="alert"]')?.textContent).toBe(message);
- expect(native.invoke.mock.calls.filter(([c]) => c === 'set_settings')).toHaveLength(0);
- await click('Annuler');
- expect(field.hasAttribute('aria-invalid')).toBe(false);
- expect(host.querySelector('[role="alert"]')).toBeNull();
-
-});
-it.each(['dark', 'light'] as const)('applique le color-scheme %s résolu par le DS à la surface défilante', async theme => {
- await act(async () => root.render(<PsRoot initial={theme}><Settings initialSettings={{ ...defaults(), theme }} /></PsRoot>));
- const main = host.querySelector('main')!;
- expect(host.querySelector('[data-theme]')?.getAttribute('data-theme')).toBe(theme);
- expect(getComputedStyle(main).colorScheme).toBe(theme);
-});
-it('suit le thème système résolu et ne change le scrollbar qu’après sauvegarde du thème', async () => {
- let systemLight = true;
- let notify = () => {};
- vi.stubGlobal('matchMedia', () => ({ get matches() { return systemLight; }, addEventListener: (_: string, callback: () => void) => { notify = callback; }, removeEventListener() {} }));
- await act(async () => root.render(<PsRoot initial="system"><Settings /></PsRoot>));
- const scheme = () => getComputedStyle(host.querySelector('main')!).colorScheme;
- expect(scheme()).toBe('light');
- await act(async () => { systemLight = false; notify(); });
- expect(host.querySelector('[data-theme]')?.getAttribute('data-theme')).toBe('dark');
- expect(scheme()).toBe('dark');
- await click('Clair'); expect(scheme()).toBe('dark');
- await click('Enregistrer'); expect(scheme()).toBe('light');
-});
+const saves = () => native.invoke.mock.calls.filter(([c]) => c === 'set_settings');
+async function key(target: Element, init: KeyboardEventInit) {
+  await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })); });
+  await settle();
+}
 beforeEach(() => {
- Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
- vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
- disk = { ...defaults(), saveDirectory: 'C:\\SYNTH' };
- native.hide.mockClear(); native.invoke.mockReset(); native.close.mockReset(); native.close.mockResolvedValue(undefined); native.listen.mockReset(); native.listen.mockResolvedValue(() => {});
- native.invoke.mockImplementation(async (cmd, args) => {
-  if (cmd === 'get_settings') return disk;
-  if (cmd === 'choose_save_directory') return 'C:\\SYNTH selected';
-  if (cmd === 'set_settings') { disk = args.settings; return disk; }
- });
- host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => { cb(); return 0; });
+  disk = { ...defaults(), saveDirectory: 'C:\\SYNTH' };
+  native.invoke.mockReset(); native.close.mockReset(); native.close.mockResolvedValue(undefined); native.minimize.mockReset(); native.minimize.mockResolvedValue(undefined); native.listen.mockReset();
+  native.invoke.mockImplementation(async (cmd, args) => {
+    if (cmd === 'get_settings') return disk;
+    if (cmd === 'choose_save_directory') return 'C:\\SYNTH selected';
+    if (cmd === 'set_settings') { disk = args.settings; return disk; }
+    if (cmd === 'shortcut_conflicts') return [];
+    if (cmd === 'check_shortcut') return args.value === 'Ctrl+Alt+K' ? 'taken' : 'free';
+    if (cmd === 'set_favorite_color') return args.present ? [...disk.favoriteColors, args.color] : disk.favoriteColors.filter(c => c !== args.color);
+  });
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
-it('annuler le dossier ne salit pas les préférences', async () => {
- const original = native.invoke.getMockImplementation()!;
- native.invoke.mockImplementation((cmd,args) => cmd === 'choose_save_directory' ? Promise.resolve(null) : original(cmd,args));
- await act(async () => root.render(<PsRoot><Settings /></PsRoot>));
- await click('Changer…');
- expect(button('Enregistrer').disabled).toBe(true);
- expect(host.textContent).toContain('C:\\SYNTH');
- expect(native.invoke.mock.calls.filter(([c]) => c === 'set_settings')).toHaveLength(0);
+
+it('utilise le champ numérique officiel et la surface défilante, sans prose sur les raccourcis', async () => {
+  await act(async () => root.render(<PsRoot><Settings /></PsRoot>)); await settle();
+  await click('Capture');
+  expect(input('Durée du minuteur').getAttribute('role')).toBe('spinbutton');
+  expect(host.querySelector('.ps-lscroll__vp')).not.toBeNull();
+  await click('Raccourcis');
+  expect(host.textContent).not.toContain('Raycast');
 });
-it('un échec de sauvegarde reste visible et ne prétend pas appliquer le thème', async () => {
- const original = native.invoke.getMockImplementation()!;
- native.invoke.mockImplementation((cmd,args) => cmd === 'set_settings' ? Promise.reject('SYNTH conflit') : original(cmd,args));
- await act(async () => root.render(<PsRoot><Settings /></PsRoot>));
- await click('Clair'); await click('Enregistrer');
- expect(host.querySelector('[role="alert"]')?.textContent).toContain('SYNTH conflit');
- expect(host.querySelector('[data-theme]')?.getAttribute('data-theme')).toBe('dark');
- expect(button('Enregistrer').disabled).toBe(false);
- expect(host.textContent).toContain('Modifications non enregistrées');
- expect(disk.theme).toBe('system');
+it.each([['0', 1], ['61', 60], ['1.5', 2], ['', 3]] as const)('enregistre %j dès la validation du champ, borné à %s (application immédiate)', async (value, expected) => {
+  await act(async () => root.render(<PsRoot><Settings /></PsRoot>)); await settle();
+  await click('Capture');
+  await act(async () => input('Durée du minuteur').focus());
+  await edit('Durée du minuteur', value);
+  await act(async () => input('Durée du minuteur').blur()); await settle();
+  expect(Number(input('Durée du minuteur').getAttribute('aria-valuenow'))).toBe(expected);
+  expect(disk.timerSeconds).toBe(expected);
 });
-it('refuse Alt+F4 pendant une modification puis autorise la fermeture après Annuler', async () => {
- await act(async () => root.render(<PsRoot><Settings /></PsRoot>));
- expect(native.listen).toHaveBeenCalledOnce();
- await click('Changer…');
- const event = { preventDefault: vi.fn() };
- await act(async () => native.listen.mock.calls[0][0](event));
- expect(event.preventDefault).toHaveBeenCalledOnce();
- expect(host.querySelector('[role="alert"]')?.textContent).toContain('annulez');
- await click('Annuler'); event.preventDefault.mockClear();
- await act(async () => native.listen.mock.calls[0][0](event));
- expect(event.preventDefault).toHaveBeenCalledOnce();
- expect(native.hide).toHaveBeenCalledOnce();
+it('un changement de thème est appliqué et enregistré immédiatement, puis confirmé', async () => {
+  await act(async () => root.render(<PsRoot><Settings /></PsRoot>)); await settle();
+  await click('Clair');
+  expect(disk.theme).toBe('light');
+  expect(host.querySelector('[data-theme]')?.getAttribute('data-theme')).toBe('light');
+  expect(host.querySelector('.settings-status')?.textContent).toContain('Enregistré');
 });
-it('contrat Tauri installé : close listener sans preventDefault exige destroy non autorisé', async () => {
- const { Window } = await vi.importActual<typeof import('@tauri-apps/api/window')>('@tauri-apps/api/window');
- const { readFileSync } = await vi.importActual<{ readFileSync: (path: string, encoding: string) => string }>('node:fs');
- const capabilities = JSON.parse(readFileSync('src-tauri/capabilities/default.json', 'utf8'));
- expect(capabilities.permissions).toContain('core:window:allow-hide');
- expect(capabilities.permissions).not.toContain('core:window:allow-destroy');
- let listener!: (e: unknown) => Promise<void>;
- const destroy = vi.fn().mockRejectedValue(new Error('SYNTH capability refuses destroy'));
- await Window.prototype.onCloseRequested.call({ listen: async (_: unknown, cb: typeof listener) => { listener = cb; return () => {}; }, destroy } as unknown as InstanceType<typeof Window>, () => {});
- await expect(listener({ event: 'tauri://close-requested', id: 1, payload: null })).rejects.toThrow('capability refuses destroy');
- expect(destroy).toHaveBeenCalledOnce();
+it('un échec de sauvegarde revient à l’état enregistré et donne un message lisible (X1 : pas de code brut)', async () => {
+  const original = native.invoke.getMockImplementation()!;
+  native.invoke.mockImplementation((cmd, args) => cmd === 'set_settings' ? Promise.reject('Os { code: 5, kind: PermissionDenied } os error 5') : original(cmd, args));
+  await act(async () => root.render(<PsRoot><Settings /></PsRoot>)); await settle();
+  await click('Clair');
+  expect(host.querySelector('[data-theme]')?.getAttribute('data-theme')).toBe('dark');
+  const alert = host.querySelector('[role="alert"]')?.textContent ?? '';
+  expect(alert).toContain('Réessayez');
+  expect(alert).not.toMatch(/os error|PermissionDenied/);
+  expect(disk.theme).toBe('system');
 });
-it('sélectionne un dossier natif, ne persiste pas avant Enregistrer, relit puis ferme', async () => {
- await act(async () => root.render(<PsRoot><Settings /></PsRoot>));
- await click('Changer…');
- expect(native.invoke.mock.calls.some(([c]) => c === 'choose_save_directory')).toBe(true);
- expect(disk.saveDirectory).toBe('C:\\SYNTH');
- expect(host.textContent).toContain('C:\\SYNTH selected');
- await click('Fermer'); expect(native.close).not.toHaveBeenCalled();
- await click('Enregistrer');
- expect(disk.saveDirectory).toBe('C:\\SYNTH selected');
- expect(native.invoke.mock.calls.slice(-1)[0][0]).toBe('get_settings');
- await click('Fermer'); expect(native.hide).toHaveBeenCalledOnce();
- expect(native.close).not.toHaveBeenCalled();
+it('un message d’erreur métier du backend est affiché tel quel', async () => {
+  const original = native.invoke.getMockImplementation()!;
+  native.invoke.mockImplementation((cmd, args) => cmd === 'set_settings' ? Promise.reject('Ce dossier n’est pas accessible en écriture.') : original(cmd, args));
+  await act(async () => root.render(<PsRoot><Settings /></PsRoot>)); await settle();
+  await click('Changer…');
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Ce dossier n’est pas accessible en écriture.');
+  expect(host.textContent).toContain('C:\\SYNTH');
+});
+it('annuler le sélecteur de dossier ne change rien', async () => {
+  const original = native.invoke.getMockImplementation()!;
+  native.invoke.mockImplementation((cmd, args) => cmd === 'choose_save_directory' ? Promise.resolve(null) : original(cmd, args));
+  await act(async () => root.render(<PsRoot><Settings /></PsRoot>)); await settle();
+  await click('Changer…');
+  expect(saves()).toHaveLength(0);
+  expect(host.textContent).toContain('C:\\SYNTH');
+});
+it('choisir un dossier l’enregistre sans étape supplémentaire', async () => {
+  await act(async () => root.render(<PsRoot><Settings /></PsRoot>)); await settle();
+  await click('Changer…');
+  expect(disk.saveDirectory).toBe('C:\\SYNTH selected');
+  expect(host.textContent).toContain('C:\\SYNTH selected');
+});
+it('la fermeture n’est jamais bloquée (plus d’écouteur onCloseRequested) et Réduire fonctionne', async () => {
+  await act(async () => root.render(<PsRoot><Settings /></PsRoot>)); await settle();
+  expect(native.listen).not.toHaveBeenCalled();
+  await click('Clair');
+  await click('Fermer'); expect(native.close).toHaveBeenCalledOnce();
+  await click('Réduire'); expect(native.minimize).toHaveBeenCalledOnce();
+});
+it.each(['dark', 'light'] as const)('applique le color-scheme %s résolu par le DS à la surface défilante', async theme => {
+  await act(async () => root.render(<PsRoot initial={theme}><Settings initialSettings={{ ...defaults(), theme }} /></PsRoot>));
+  expect(host.querySelector('[data-theme]')?.getAttribute('data-theme')).toBe(theme);
+  expect(getComputedStyle(host.querySelector('main')!).colorScheme).toBe(theme);
+});
+it('la recherche filtre les réglages de tous les onglets et Échap l’efface', async () => {
+  await act(async () => root.render(<PsRoot><Settings /></PsRoot>)); await settle();
+  await edit('Rechercher un réglage', 'minuteur');
+  expect(host.textContent).toContain('Capture · Minuteur');
+  expect(host.textContent).toContain('Raccourcis · Capture');
+  expect(host.textContent).not.toContain('Thème');
+  await edit('Rechercher un réglage', 'zzz');
+  expect(host.textContent).toContain('Aucun réglage ne correspond');
+  await key(input('Rechercher un réglage'), { key: 'Escape' });
+  expect(input('Rechercher un réglage').value).toBe('');
+  expect(host.textContent).toContain('Thème');
+});
+it('enregistre un raccourci au clavier, suspend puis rétablit les raccourcis globaux', async () => {
+  await act(async () => root.render(<PsRoot><Settings initialTab="shortcuts" /></PsRoot>)); await settle();
+  await click('Choisir un raccourci pour Fenêtre');
+  expect(native.invoke).toHaveBeenCalledWith('suspend_shortcuts', { suspend: true });
+  const box = host.querySelector('.ps-shortcut__box')!;
+  await key(box, { key: 'Control', ctrlKey: true });
+  expect(box.textContent).toContain('Ctrl');
+  await key(box, { key: 'w', code: 'KeyW', ctrlKey: true, shiftKey: true });
+  expect(native.invoke).toHaveBeenCalledWith('check_shortcut', { value: 'Ctrl+Shift+W' });
+  expect(disk.shortcutWindow).toBe('Ctrl+Shift+W');
+  expect(native.invoke).toHaveBeenCalledWith('suspend_shortcuts', { suspend: false });
+  expect(host.querySelector('[aria-label="Fenêtre : Ctrl + Maj + W"]')).not.toBeNull();
+});
+it('refuse une combinaison déjà prise par PromptShot, par une autre application ou réservée', async () => {
+  await act(async () => root.render(<PsRoot><Settings initialTab="shortcuts" /></PsRoot>)); await settle();
+  await click('Choisir un raccourci pour Zone');
+  const box = () => host.querySelector('.ps-shortcut__box')!;
+  await key(box(), { key: 's', code: 'KeyS', ctrlKey: true, shiftKey: true });
+  expect(host.textContent).toContain('Ctrl + Maj + S est déjà attribué à « Capture tout-en-un »');
+  await key(box(), { key: 'k', code: 'KeyK', ctrlKey: true, altKey: true });
+  expect(host.textContent).toContain('déjà utilisé par Windows ou par une autre application');
+  await key(box(), { key: 'c', code: 'KeyC', ctrlKey: true });
+  expect(host.querySelector('.ps-shortcut__message')?.textContent).toMatch(/Ctrl \+ C/);
+  expect(saves()).toHaveLength(0);
+  await key(box(), { key: 'Escape' });
+  expect(host.querySelector('.ps-shortcut__box')).toBeNull();
+  expect(disk.shortcutArea).toBe(defaults().shortcutArea);
+});
+it('signale un raccourci refusé par Windows au démarrage', async () => {
+  const original = native.invoke.getMockImplementation()!;
+  native.invoke.mockImplementation((cmd, args) => cmd === 'shortcut_conflicts' ? Promise.resolve(['Ctrl+Shift+S']) : original(cmd, args));
+  await act(async () => root.render(<PsRoot><Settings initialTab="shortcuts" /></PsRoot>)); await settle();
+  expect(host.textContent).toContain('Conflit');
+  expect(host.textContent).toContain('Windows a refusé ce raccourci');
+});
+it('onglet Éditeur : outil par défaut et couleurs favorites câblés', async () => {
+  await act(async () => root.render(<PsRoot><Settings initialTab="editor" /></PsRoot>)); await settle();
+  await click('Flèche');
+  expect(disk.editorDefaultTool).toBe('arrow');
+  await click('Ajouter aux favoris');
+  expect(native.invoke).toHaveBeenCalledWith('set_favorite_color', { color: '#FF4B3E', present: true });
+  expect(host.querySelector('[aria-label="Retirer #FF4B3E des favoris"]')).not.toBeNull();
+});
+it('À propos : version et commandes de dossiers', async () => {
+  await act(async () => root.render(<PsRoot><Settings initialTab="about" /></PsRoot>)); await settle();
+  expect(host.textContent).toContain('Version 3.0.0');
+  const open = Array.from(host.querySelectorAll('button')).filter(b => b.textContent === 'Ouvrir');
+  await act(async () => open[1].click()); await settle();
+  expect(native.invoke).toHaveBeenCalledWith('open_folder', { kind: 'config' });
 });

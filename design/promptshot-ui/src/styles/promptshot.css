@@ -447,3 +447,7 @@
   .ps-anim-float-in,.ps-anim-float-out,.ps-anim-pop-in,.ps-anim-pop-out,.ps-anim-card-in,.ps-anim-card-out,
   .ps-anim-card-in-r,.ps-anim-card-out-r,.ps-anim-fade-in{animation:none !important}
 }
+
+/* ---------- 9. JETONS DE L'ENVELOPPE (Réglages, accueil) ---------- */
+.ps{--settings-nav-w:220px;--settings-page-max:760px;--settings-danger-soft:rgba(255,75,62,.10);--settings-danger-line:rgba(255,75,62,.28);--welcome-w:392px}
+.ps-light{--settings-danger-soft:rgba(212,42,31,.07);--settings-danger-line:rgba(212,42,31,.24)}

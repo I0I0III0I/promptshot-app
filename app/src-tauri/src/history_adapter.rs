@@ -198,17 +198,15 @@ pub fn history_status(
     rt::authorize(window.label())?;
     Ok(state.status())
 }
-#[tauri::command]
-pub async fn history_restore(
-    app: AppHandle,
-    window: WebviewWindow,
-    state: State<'_, HistoryState>,
+/// Restore = native read + hand the original to Quick. Shared by Restore and Annotate.
+async fn restore_into_quick(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    state: &HistoryState,
     id: String,
 ) -> Result<u64, Fault> {
-    rt::authorize(window.label())?;
-    let _command = COMMANDS.enter()?;
     let restore = RESTORE.enter()?;
-    let Reply::Restore(entry) = receive(request(&window, &state, Request::Restore(id))?).await?
+    let Reply::Restore(entry) = receive(request(window, state, Request::Restore(id))?).await?
     else {
         return Err(Fault::WorkerStopped);
     };
@@ -228,4 +226,152 @@ pub async fn history_restore(
     })
     .await
     .map_err(|_| Fault::WorkerStopped)?
+}
+#[tauri::command]
+pub async fn history_restore(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, HistoryState>,
+    id: String,
+) -> Result<u64, Fault> {
+    rt::authorize(window.label())?;
+    let _command = COMMANDS.enter()?;
+    restore_into_quick(&app, &window, &state, id).await
+}
+/// Annoter depuis l'Historique : la capture passe par l'accès rapide (seul
+/// propriétaire des originaux ouverts dans l'éditeur), puis l'éditeur s'ouvre.
+#[tauri::command]
+pub async fn history_annotate(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, HistoryState>,
+    id: String,
+) -> Result<(), Fault> {
+    rt::authorize(window.label())?;
+    let _command = COMMANDS.enter()?;
+    let quick_id = restore_into_quick(&app, &window, &state, id).await?;
+    crate::quick::quick_annotate(app, quick_id)
+        .await
+        .map_err(|_| Fault::EditorUnavailable)
+}
+/// Épingler depuis l'Historique : la capture redevient une carte de l'accès rapide
+/// (seul propriétaire autorisé à épingler, cf. pinned::admit), puis elle est épinglée
+/// au nom de cette fenêtre. Aucune fonction de quick.rs/pinned.rs n'est modifiée.
+#[tauri::command]
+pub async fn history_pin(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, HistoryState>,
+    id: String,
+) -> Result<(), Fault> {
+    rt::authorize(window.label())?;
+    let _command = COMMANDS.enter()?;
+    let quick_id = restore_into_quick(&app, &window, &state, id).await?;
+    let quick = app
+        .get_webview_window(crate::quick::LABEL)
+        .ok_or(Fault::PinUnavailable)?;
+    crate::pinned::quick_pin(app, quick, quick_id)
+        .await
+        .map_err(|e| {
+            eprintln!("historique : épingler : {e}");
+            Fault::PinUnavailable
+        })
+}
+/// Copier depuis l'Historique : l'original va directement au presse-papiers,
+/// sans passer par l'accès rapide ni par l'IPC.
+#[tauri::command]
+pub async fn history_copy(
+    window: WebviewWindow,
+    state: State<'_, HistoryState>,
+    id: String,
+) -> Result<(), Fault> {
+    rt::authorize(window.label())?;
+    let _command = COMMANDS.enter()?;
+    let Reply::Restore(entry) = receive(request(&window, &state, Request::Restore(id))?).await?
+    else {
+        return Err(Fault::WorkerStopped);
+    };
+    tauri::async_runtime::spawn_blocking(move || copy_png(&entry.original))
+        .await
+        .map_err(|_| Fault::WorkerStopped)?
+}
+fn copy_png(png: &[u8]) -> Result<(), Fault> {
+    let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .map_err(|_| Fault::InvalidData)?
+        .to_rgba8();
+    let (w, h) = image.dimensions();
+    arboard::Clipboard::new()
+        .and_then(|mut c| {
+            c.set_image(arboard::ImageData {
+                width: w as usize,
+                height: h as usize,
+                bytes: image.into_raw().into(),
+            })
+        })
+        .map_err(|_| Fault::ClipboardUnavailable)
+}
+/// Glisser une carte de l'Historique vers une autre application (fichier PNG
+/// temporaire, comme l'accès rapide). Appelé pendant que le bouton est tenu.
+/// Renvoie true si la cible a accepté le dépôt.
+#[tauri::command]
+pub async fn history_drag(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, HistoryState>,
+    id: String,
+) -> Result<bool, Fault> {
+    rt::authorize(window.label())?;
+    let _command = COMMANDS.enter()?;
+    let drag_guard = app
+        .state::<crate::export::ExportState>()
+        .enter_drag()
+        .map_err(|_| Fault::DragUnavailable)?;
+    let Reply::Restore(entry) = receive(request(&window, &state, Request::Restore(id))?).await?
+    else {
+        return Err(Fault::WorkerStopped);
+    };
+    let millis = u64::try_from(entry.record.captured_at).map_err(|_| Fault::InvalidData)?;
+    let at = std::time::UNIX_EPOCH
+        .checked_add(std::time::Duration::from_millis(millis))
+        .ok_or(Fault::InvalidData)?;
+    let thumb = entry.thumbnail;
+    let png = entry.original;
+    let path = tauri::async_runtime::spawn_blocking(move || {
+        let dir = std::env::temp_dir().join("PromptShot").join("history");
+        std::fs::create_dir_all(&dir).map_err(|_| Fault::Io)?;
+        let name = crate::editor::output_names::file_name(at, "png").map_err(|_| Fault::Io)?;
+        crate::editor::output_names::write_unique(&dir, &name, &png).map_err(|_| Fault::Io)
+    })
+    .await
+    .map_err(|_| Fault::WorkerStopped)??;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _drag_guard = drag_guard;
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+        // Le bouton a pu être relâché pendant la lecture : jamais de glisser fantôme.
+        if unsafe { GetAsyncKeyState(VK_LBUTTON as i32) } >= 0 {
+            let _ = std::fs::remove_file(&path);
+            let _ = tx.send(Ok(false));
+            return;
+        }
+        let dropped = std::sync::Arc::new(std::sync::Mutex::new(false));
+        let end = dropped.clone();
+        let result = drag::start_drag(
+            &window,
+            drag::DragItem::Files(vec![path]),
+            drag::Image::Raw(thumb),
+            move |res, _| {
+                *end.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+                    matches!(res, drag::DragResult::Dropped);
+            },
+            drag::Options::default(),
+        )
+        .map(|_| *dropped.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+        .map_err(|_| Fault::DragUnavailable);
+        let _ = tx.send(result);
+    })
+    .map_err(|_| Fault::WorkerStopped)?;
+    tauri::async_runtime::spawn_blocking(move || rx.recv().map_err(|_| Fault::WorkerStopped)?)
+        .await
+        .map_err(|_| Fault::WorkerStopped)?
 }

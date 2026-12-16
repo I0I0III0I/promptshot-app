@@ -117,3 +117,19 @@ fn startup_spawn_failure_is_an_explicit_native_status() {
     );
     assert!(!state.status().ready);
 }
+
+#[test]
+fn history_copy_rejects_non_png_without_touching_the_clipboard() {
+    assert_eq!(copy_png(b"not a png"), Err(Fault::InvalidData));
+}
+
+#[test]
+fn new_history_faults_have_stable_ui_codes() {
+    for (fault, code) in [
+        (Fault::ClipboardUnavailable, "clipboard_unavailable"),
+        (Fault::EditorUnavailable, "editor_unavailable"),
+        (Fault::DragUnavailable, "drag_unavailable"),
+    ] {
+        assert_eq!(serde_json::to_value(fault).unwrap(), serde_json::json!(code));
+    }
+}

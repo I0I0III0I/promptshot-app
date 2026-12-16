@@ -3,11 +3,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { PsRoot } from '../ds/components';
 import { defaults } from '../settings/model';
 import { Settings } from '../windows/Settings';
-it('labels the existing configurable shortcut as All-In-One while retaining its compatible settings key', () => {
+it('affiche le raccourci tout-en-un avec des touches dessinées en gardant la clé de réglage compatible', () => {
   const settings = defaults();
   settings.areaShortcut = 'Alt+F9';
-  const html = renderToStaticMarkup(<PsRoot><Settings initialSettings={settings} initialTab="Raccourcis" /></PsRoot>);
-  expect(html).toContain('Raccourci All-In-One');
-  expect(html).toContain('value="Alt+F9"');
+  const html = renderToStaticMarkup(<PsRoot><Settings initialSettings={settings} initialTab="shortcuts" /></PsRoot>);
+  expect(html).toContain('Capture tout-en-un');
+  expect(html).toContain('aria-label="Capture tout-en-un : Alt + F9"');
+  expect(html).toMatch(/ps-kbd[^>]*>Alt</);
   expect(defaults().areaShortcut).toBe('Ctrl+Shift+S');
 });
