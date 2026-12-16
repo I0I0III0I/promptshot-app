@@ -19,7 +19,9 @@ export const TEXT_WEIGHT = 600;
 const BOX_STYLES = new Set<TextAnnotation['style']>(['filled', 'banner', 'speech']);
 export function isBoxStyle(style: TextAnnotation['style']): boolean { return BOX_STYLES.has(style); }
 
-function textFont(annotation: TextAnnotation, size = annotation.fontSize): string {
+/** Police CSS d'une annotation texte : UNIQUE source pour la mesure du cadre (éditeur),
+ * la zone de saisie HTML et le rendu canevas (aperçu et export). Graisse 600 comprise. */
+export function textFont(annotation: Pick<TextAnnotation, 'style' | 'fontFamily' | 'fontSize'>, size = annotation.fontSize): string {
   const family = annotation.style === 'mono' ? 'Geist Mono Variable' : annotation.fontFamily;
   return `${TEXT_WEIGHT} ${size}px ${JSON.stringify(family)}`;
 }
@@ -193,8 +195,10 @@ export function drawText(
       ctx.clip();
     } else {
       // Room for the outline/halo around the glyphs, but never the whole canvas.
+      // Never truncate text vertically: the clip covers every laid-out line.
       const margin = size * 0.6;
-      const { x, y, w, h } = annotation;
+      const { x, y, w } = annotation;
+      const h = Math.max(annotation.h, layout.lines.length * layout.lineHeight);
       ctx.beginPath();
       ctx.rect(x - margin, y - margin, w + margin * 2, h + margin * 2);
       ctx.clip();

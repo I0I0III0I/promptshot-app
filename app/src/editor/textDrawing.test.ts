@@ -87,15 +87,16 @@ describe('drawText', () => {
     expect(background?.state.fillStyle).toBe('#ffffff');
   });
 
-  it('clips overflow without compressing text or truncating the model', () => {
+  it('never truncates lines vertically, never compresses text nor edits the model', () => {
     const { ctx, calls } = canvas();
     const input = annotation({ h: 4, text: 'a\nb\nc', align: 'right' });
     drawText(ctx, input, inks);
     expect(calls.filter(c => c.method === 'fillText').map(c => c.args)).toEqual([
       ['a', 60, 20], ['b', 60, 32], ['c', 60, 44],
     ]);
-    // Clip = box plus room for the halo/outline (0.6 em), never the whole canvas.
-    expect(calls.find(c => c.method === 'rect')?.args).toEqual([4, 14, 62, 16]);
+    // Clip = box grown to every laid-out line, plus room for the halo/outline (0.6 em),
+    // never the whole canvas.
+    expect(calls.find(c => c.method === 'rect')?.args).toEqual([4, 14, 62, 48]);
     expect(input.text).toBe('a\nb\nc');
   });
 

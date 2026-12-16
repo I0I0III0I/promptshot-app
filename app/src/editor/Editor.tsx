@@ -462,7 +462,9 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
     let changed = false;
     const annotations = d.annotations.map(a => {
       if (!selection.includes(a.id) || !(control.types as readonly string[]).includes(a.type)) return a;
-      const next = write(a, value);
+      const written = write(a, value);
+      // Texte : le cadre grandit si la nouvelle taille fait passer des lignes à la ligne.
+      const next = written.type === 'text' && written !== a ? fitTextBox(written, false) : written;
       if (JSON.stringify(next) !== JSON.stringify(a)) changed = true;
       return next;
     });
@@ -912,7 +914,9 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
   const onTransformEnd = (a: Annotation, n: Konva.Node) => {
     if (!doc || !('w' in a)) return;
     clearPrivacyGesture();
-    const next = annotationFromNode(a,n.getTransform().getMatrix() as unknown as import('./model/types').Matrix);
+    const moved = annotationFromNode(a,n.getTransform().getMatrix() as unknown as import('./model/types').Matrix);
+    // Un cadre de texte redimensionné ne tronque jamais : il regagne la hauteur du contenu.
+    const next = moved.type === 'text' ? fitTextBox(moved, false) : moved;
     commit(updateAnnotation(doc, a.id, next));
   };
 
@@ -979,7 +983,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
   };
   const chooseTextStyle=(style:TextStyle)=>{
     setTextStyle(style);
-    if (doc && sel?.type === 'text' && sel.style !== style) commit(updateAnnotation(doc, sel.id, { ...sel, style }));
+    if (doc && sel?.type === 'text' && sel.style !== style) commit(updateAnnotation(doc, sel.id, fitTextBox({ ...sel, style }, false)));
   };
   /** Curseurs de l'inspecteur : aperçu continu, une seule entrée d'historique au relâchement. */
   const renderControl=(c:StyleControl)=>{
@@ -1272,8 +1276,8 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
                 setTextFontFamily(fontFamily);
                 // Only an explicit font edit exits legacy mono; opening is inert.
                 if(textStyle==='mono')setTextStyle('plain');
-                if(doc && sel?.type==='text')commit(updateAnnotation(doc,sel.id,{...sel,fontFamily,
-                  style:sel.style==='mono'?'plain':sel.style}));
+                if(doc && sel?.type==='text')commit(updateAnnotation(doc,sel.id,fitTextBox({...sel,fontFamily,
+                  style:sel.style==='mono'?'plain':sel.style},false)));
               }} />
             {missingLocalFonts(doc.annotations,new Set(localFonts.current?.choices.map(f=>f.family))).length>0&&<span role="alert" className="t-sm ed-warn">Police manquante : réimportez-la pour exporter.</span>}
             <div className="ed-text-styles" role="radiogroup" aria-label="Style de texte" onKeyDown={e=>{
