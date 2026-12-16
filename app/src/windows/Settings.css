@@ -87,3 +87,8 @@ button.ps-shortcut__keys:focus-visible { outline: none; box-shadow: 0 0 0 2px va
 .settings-bg-swatch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .settings-aside { margin: 0; padding: var(--ps-s-2) 0; }
 @media (prefers-reduced-motion: reduce) { .settings-bg-swatch { transition: none; } .settings-bg-swatch:hover { transform: none; } }
+
+/* X3 : entrée et sortie de la fenêtre avec les jetons de mouvement du DS. */
+.settings-window { animation: ps-fade-in var(--ps-move-in) both; }
+.settings-window.ps-anim-pop-out { animation: ps-pop-out var(--ps-move-out) both; }
+@media (prefers-reduced-motion: reduce) { .settings-window, .settings-window.ps-anim-pop-out { animation: none; } }

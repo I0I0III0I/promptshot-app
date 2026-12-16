@@ -8,6 +8,7 @@ import { BACKGROUND_PADDING_MAX, DEFAULT_BACKGROUNDS, EDITOR_TOOLS, SettingsVali
 import { BACKGROUND_PRESET_LABELS, backgroundSwatch } from '../editor/model/backgroundPresetLabels';
 import { ShortcutRecorder } from '../settings/ShortcutRecorder';
 import { settingsError } from '../settings/errors';
+import { animateOut } from '../capture/motion';
 import './Settings.css';
 
 export type SettingsTab = 'general' | 'shortcuts' | 'capture' | 'quick' | 'editor' | 'background' | 'recognition' | 'history' | 'about';
@@ -130,7 +131,12 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
     setError('');
     try { await invoke(name, args); } catch (e) { setError(settingsError(e)); }
   }
-  function close() { getCurrentWindow().close().catch(e => setError(settingsError(e))); }
+  // X3 : sortie animée (jetons DS), immédiate en mouvement réduit.
+  function close() {
+    const el = document.querySelector('.settings-window');
+    void animateOut(el, 'ps-anim-pop-out', 140).then(() => getCurrentWindow().close())
+      .catch(e => { el?.classList.remove('ps-anim-pop-out'); setError(settingsError(e)); });
+  }
   function minimize() { getCurrentWindow().minimize().catch(e => setError(settingsError(e))); }
 
   // L'erreur s'ajoute sous la description (le chemin du dossier, l'aide) sans la remplacer.

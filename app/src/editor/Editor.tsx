@@ -17,6 +17,7 @@ import { Palette } from './Palette';
 import {RecognitionPanel,type RecognitionSnapshot} from './RecognitionPanel';
 import {BackgroundPanel,DEFAULT_BACKGROUND} from './BackgroundPanel';
 import {initialBackground} from './defaultBackground';
+import {animateOut} from '../capture/motion';
 import type {OcrLanguageSetting} from '../settings/model';
 import {BackgroundPreview} from './BackgroundPreview';
 import {readBackgroundAsset} from './backgroundAsset';
@@ -644,8 +645,10 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
         if(choice!=='save'&&choice!=='discard')return;
         if(choice==='save'&&(!await saveProject()||latestDoc.current!==savedDoc.current))return;
       }
+      // X3 : sortie animée (jetons DS), immédiate en mouvement réduit.
+      await animateOut(root.current,'ps-anim-pop-out',140);
       allowClose.current=true;await win.close();
-    }catch(e){allowClose.current=false;setImageError(friendlyError(e,'La fenêtre n’a pas pu être fermée.'));}
+    }catch(e){allowClose.current=false;root.current?.classList.remove('ps-anim-pop-out');setImageError(friendlyError(e,'La fenêtre n’a pas pu être fermée.'));}
     finally{closing.current=false;}
   };
   const closeHandler=useRef(requestClose);closeHandler.current=requestClose;

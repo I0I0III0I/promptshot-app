@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { animateOut } from '../capture/motion';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Button, IconButton, Kbd } from '../ds/components';
@@ -25,7 +26,8 @@ export function Welcome({ shortcut: initial }: { shortcut?: string }) {
     window.addEventListener('keydown', onKey);
     return () => { cancelAnimationFrame(id); window.removeEventListener('keydown', onKey); };
   }, []);
-  function close() { getCurrentWindow().close().catch(() => {}); }
+  // X3 : sortie animée (jetons DS), immédiate en mouvement réduit.
+  function close() { void animateOut(document.querySelector('.welcome'), 'ps-anim-pop-out', 140).then(() => getCurrentWindow().close()).catch(() => {}); }
   async function run(command: string) {
     setError('');
     try {

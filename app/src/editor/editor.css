@@ -139,3 +139,8 @@
 .ed-hex:hover { border-color: var(--line-2); }
 .ed-hex:focus { outline: none; border-color: var(--focus); color: var(--tx); background: var(--s2); text-align: left; }
 .ed-hex[aria-invalid] { border-color: var(--danger); }
+
+/* X3 : entrée et sortie de la fenêtre avec les jetons de mouvement du DS. */
+.ed-root { animation: ps-fade-in var(--ps-move-in) both; }
+.ed-root.ps-anim-pop-out { animation: ps-pop-out var(--ps-move-out) both; }
+@media (prefers-reduced-motion: reduce) { .ed-root, .ed-root.ps-anim-pop-out { animation: none; } }

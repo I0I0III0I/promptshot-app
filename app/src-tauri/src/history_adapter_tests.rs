@@ -70,7 +70,15 @@ fn synthetic_actor_persists_only_under_guard_reserved_history_leaf() {
         .map(|entry| entry.unwrap().file_name())
         .collect();
     children.sort();
-    assert_eq!(children, ["history-data", "webview-data"]);
+    // `prepare` réserve aussi le dossier « diagnostic » (session.witness) dès qu'un garde de
+    // test est fourni : c'est le répertoire de diagnostic QA attendu, jamais créé hors garde
+    // (qa::var_os renvoie None dans un build sans QA, et prepare ne touche alors à rien).
+    assert_eq!(children, ["diagnostic", "history-data", "webview-data"]);
+    let diagnostic: Vec<_> = std::fs::read_dir(trace_path.join("diagnostic"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(diagnostic, ["session.witness"]);
     assert_eq!(
         std::fs::read_dir(root.parent().unwrap()).unwrap().count(),
         1
