@@ -251,11 +251,12 @@ pub fn handle_launch(app: &AppHandle, args: &[String], cwd: &Path) -> bool {
     std::thread::spawn(move || {
         for path in paths {
             if let Err(e) = open_path(&app, &path) {
-                let _ = rfd::MessageDialog::new()
-                    .set_title("Projet PromptShot refusé")
-                    .set_description(format!("{}\n{e}", path.display()))
-                    .set_level(rfd::MessageLevel::Error)
-                    .show();
+                eprintln!("projet {} : {e}", path.display());
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                crate::dialogs::error(
+                    "Impossible d’ouvrir ce projet",
+                    &format!("« {name} » est illisible ou a été créé par une version plus récente de PromptShot."),
+                );
             }
         }
     });
@@ -378,15 +379,32 @@ pub async fn project_save(
 #[tauri::command]
 pub async fn project_confirm_close() -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(||{
-        match rfd::MessageDialog::new().set_title("Modifications non enregistrées").set_description("Enregistrer le projet avant de fermer ?\nOui : enregistrer · Non : abandonner · Annuler : rester dans l’éditeur").set_buttons(rfd::MessageButtons::YesNoCancel).show(){
-            rfd::MessageDialogResult::Yes=>"save",rfd::MessageDialogResult::No=>"discard",_=>"cancel"
-        }.to_owned()
+        close_choice(crate::dialogs::choose(
+            None,
+            crate::dialogs::Level::Warning,
+            "Enregistrer les modifications du projet ?",
+            "Sans enregistrement, les annotations ajoutées depuis la dernière sauvegarde seront perdues.",
+            &["Enregistrer", "Ne pas enregistrer", "Annuler"],
+            2,
+        )).to_owned()
     }).await.map_err(|e|e.to_string())
+}
+
+fn close_choice(index: usize) -> &'static str {
+    match index {
+        0 => "save",
+        1 => "discard",
+        _ => "cancel",
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn close_dialog_buttons_map_to_editor_choices() {
+        assert_eq!((close_choice(0), close_choice(1), close_choice(2), close_choice(9)), ("save", "discard", "cancel", "cancel"));
+    }
     fn dir() -> PathBuf {
         let d = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target/project-tests")

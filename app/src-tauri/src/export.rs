@@ -7,7 +7,7 @@ fn canonical_png(w: u32, h: u32, mut rgba: Vec<u8>) -> Result<Vec<u8>, String> {
         || u64::from(w) * u64::from(h) > 67108864
         || rgba.len() as u64 != u64::from(w) * u64::from(h) * 4
     {
-        return Err("Dimensions/pixels de sortie invalides (64 Mpx maximum)".into());
+        return Err("Image trop grande pour l’export (64 mégapixels au maximum).".into());
     }
     for p in rgba.chunks_exact_mut(4) {
         if p[3] == 0 {
@@ -48,7 +48,7 @@ impl ExportState {
     }
     fn enter(&self, label: &str) -> Result<OperationGuard, String> {
         if !self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(label.to_owned()) {
-            return Err("Sortie déjà en cours".into());
+            return Err("Un export est déjà en cours. Patientez un instant.".into());
         }
         Ok(OperationGuard {
             owners: self.0.clone(),
@@ -69,13 +69,13 @@ fn decode_pixels(w: u32, h: u32, encoded: &str) -> Result<Vec<u8>, String> {
         || count > 67108864 * 4
         || encoded.len() as u64 != count.div_ceil(3) * 4
     {
-        return Err("Pixels de sortie invalides".into());
+        return Err("Image illisible : l’export a été annulé.".into());
     }
     let pixels = base64::prelude::BASE64_STANDARD
         .decode(encoded)
         .map_err(|e| e.to_string())?;
     if pixels.len() as u64 != count {
-        return Err("Longueur RGBA invalide".into());
+        return Err("Image illisible : l’export a été annulé.".into());
     }
     Ok(pixels)
 }
@@ -84,15 +84,15 @@ fn write_png(path: &Path, png: &[u8]) -> Result<(), String> {
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("png"))
     {
-        return Err("Choisissez un fichier .png (nom inchangé)".into());
+        return Err("Choisissez un nom de fichier qui se termine par .png.".into());
     }
-    let parent = path.parent().ok_or("Dossier de sortie absent")?;
-    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-    file.write_all(png).map_err(|e| e.to_string())?;
-    file.as_file().sync_all().map_err(|e| e.to_string())?;
-    file.persist(path).map_err(|e| e.to_string())?;
-    if std::fs::read(path).map_err(|e| e.to_string())? != png {
-        return Err("Vérification du PNG échouée".into());
+    let parent = path.parent().ok_or("Choisissez un dossier valide.")?;
+    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| user("Impossible d’enregistrer l’image à cet emplacement.", e))?;
+    file.write_all(png).map_err(|e| user("Impossible d’enregistrer l’image à cet emplacement.", e))?;
+    file.as_file().sync_all().map_err(|e| user("Impossible d’enregistrer l’image à cet emplacement.", e))?;
+    file.persist(path).map_err(|e| user("Impossible d’enregistrer l’image à cet emplacement.", e))?;
+    if std::fs::read(path).map_err(|e| user("Impossible d’enregistrer l’image à cet emplacement.", e))? != png {
+        return Err("L’image enregistrée ne correspond pas à l’original : réessayez.".into());
     }
     Ok(())
 }
@@ -148,7 +148,7 @@ pub async fn editor_export(
     rgba: String,
 ) -> Result<OutputResult, String> {
     if !window.label().starts_with("editor-") {
-        return Err("Sortie réservée à l’éditeur".into());
+        return Err("Action non autorisée depuis cette fenêtre.".into());
     }
     let guard = window.state::<ExportState>().enter(window.label())?;
     let drag_guard = if matches!(action, OutputAction::Drag) {
@@ -161,12 +161,12 @@ pub async fn editor_export(
         canonical_png(w, h, pixels)
     })
     .await
-    .map_err(|e| e.to_string())??;
+    .map_err(|e| user("L’export a été interrompu. Réessayez.", e))??;
     match action {
         OutputAction::Copy => tauri::async_runtime::spawn_blocking(move || {
             let _guard = guard;
             let image = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
-                .map_err(|e| e.to_string())?
+                .map_err(|e| user("L’export a été interrompu. Réessayez.", e))?
                 .to_rgba8();
             arboard::Clipboard::new()
                 .and_then(|mut c| {
@@ -176,11 +176,11 @@ pub async fn editor_export(
                         bytes: image.into_raw().into(),
                     })
                 })
-                .map_err(|e| format!("Presse-papiers : {e}"))?;
+                .map_err(|e| user("Le presse-papiers est occupé par une autre application. Réessayez.", e))?;
             Ok(OutputResult::status("copied"))
         })
         .await
-        .map_err(|e| e.to_string())?,
+        .map_err(|e| user("L’export a été interrompu. Réessayez.", e))?,
         OutputAction::Save => tauri::async_runtime::spawn_blocking(move || {
             let _guard = guard;
             let Some(path) = rfd::FileDialog::new()
@@ -199,7 +199,7 @@ pub async fn editor_export(
             })
         })
         .await
-        .map_err(|e| e.to_string())?,
+        .map_err(|e| user("L’export a été interrompu. Réessayez.", e))?,
         OutputAction::Drag => {
             // Prepare the actual file and thumbnail before entering OLE's reentrant loop.
             let (path, thumb) = tauri::async_runtime::spawn_blocking(move || {
@@ -207,7 +207,7 @@ pub async fn editor_export(
                 prepare_drag(&png, &dir)
             })
             .await
-            .map_err(|e| e.to_string())??;
+            .map_err(|e| user("L’export a été interrompu. Réessayez.", e))??;
             let (send, receive) = std::sync::mpsc::channel();
             let app = window.app_handle().clone();
             app.run_on_main_thread(move || {
@@ -218,7 +218,7 @@ pub async fn editor_export(
                     WindowsAndMessaging::GetForegroundWindow,
                 };
                 let result = (|| {
-                    let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as _;
+                    let hwnd = window.hwnd().map_err(|e| user("L’export a été interrompu. Réessayez.", e))?.0 as _;
                     if !drag_allowed(unsafe { GetAsyncKeyState(VK_LBUTTON as i32) < 0 }, unsafe {
                         GetForegroundWindow() == hwnd
                     }) {
@@ -237,7 +237,7 @@ pub async fn editor_export(
                         },
                         drag::Options::default(),
                     )
-                    .map_err(|e| format!("Glisser : {e}"))?;
+                    .map_err(|e| user("Glisser impossible pour le moment.", e))?;
                     let dropped = *outcome.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                     Ok(OutputResult::status(if dropped {
                         "dropped"
@@ -247,15 +247,21 @@ pub async fn editor_export(
                 })();
                 let _ = send.send(result);
             })
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| user("L’export a été interrompu. Réessayez.", e))?;
             tauri::async_runtime::spawn_blocking(move || {
-                receive.recv().map_err(|e| e.to_string())?
+                receive.recv().map_err(|e| user("L’export a été interrompu. Réessayez.", e))?
             })
             .await
-            .map_err(|e| e.to_string())?
+            .map_err(|e| user("L’export a été interrompu. Réessayez.", e))?
         }
     }
 }
+/// Message lisible pour l'éditeur ; le détail technique reste dans le journal.
+fn user(message: &str, e: impl std::fmt::Display) -> String {
+    eprintln!("sortie : {message} ({e})");
+    message.to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
