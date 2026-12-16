@@ -15,7 +15,7 @@ export function dither(x:number,y:number):number {
 export function paintBackground(ctx:CanvasRenderingContext2D,w:number,h:number,fill:Background['fill'],bitmap?:CanvasImageSource,angle=135):void {
  outputDimensions(w,h);
  if(fill.type==='image'){
-  if(!bitmap)throw new Error('Image de fond indisponible (background)');
+  if(!bitmap)throw new Error('Image de fond indisponible');
   const scale=(fill.fit==='cover'?Math.max:Math.min)(w/fill.w,h/fill.h),dw=fill.w*scale,dh=fill.h*scale;
   ctx.drawImage(bitmap,(w-dw)/2,(h-dh)/2,dw,dh);return;
  }

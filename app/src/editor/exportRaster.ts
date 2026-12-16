@@ -22,7 +22,7 @@ export function exportRaster(doc:EditorDocument,source:CanvasImageSource,colors:
  if(doc.background?.fill.type==='image'){
   const f=doc.background.fill; backgroundImage=resolve(f.ref);
   const decoded=backgroundImage as {naturalWidth?:number;naturalHeight?:number;width?:number;height?:number}|undefined;
-  if(!decoded||(decoded.naturalWidth??decoded.width)!==f.w||(decoded.naturalHeight??decoded.height)!==f.h)throw new Error('Image de fond indisponible ou dimensions invalides (background)');
+  if(!decoded||(decoded.naturalWidth??decoded.width)!==f.w||(decoded.naturalHeight??decoded.height)!==f.h)throw new Error('Image de fond indisponible ou de dimensions incorrectes');
  }
  const full=create(doc.w,doc.h),ctx=full.getContext('2d');
  if(!ctx)throw new Error('Canevas de sortie indisponible');

@@ -7,7 +7,7 @@ export const BACKGROUND_RATIOS = ['auto','1:1','4:3','16:9','9:16'] as const;
 export function backgroundWithMargin(b:Background,padding:number):Background {
  return {...b,padding,ratio:padding===0?'auto':b.ratio};
 }
-function invalid():never {throw new Error('Invalid .pshot background');}
+function invalid():never {throw new Error('Fond du projet .pshot invalide');}
 function record(v:unknown):Record<string,unknown>{if(v===null||typeof v!=='object'||Array.isArray(v)||Object.getPrototypeOf(v)!==Object.prototype)invalid();return v as Record<string,unknown>;}
 function keys(v:Record<string,unknown>,expected:string[]):void{if(Object.keys(v).length!==expected.length||expected.some(k=>!Object.hasOwn(v,k)))invalid();}
 export function validateBackground(value:unknown):asserts value is Background {
