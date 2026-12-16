@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrowGeometry } from './arrowGeometry';
+import { arrowGeometry, arrowHeadSize } from './arrowGeometry';
 import { transformPoint } from './model/ops';
 import { IDENTITY, type ArrowAnnotation, type Point, type Matrix } from './model/types';
 
@@ -37,8 +37,8 @@ describe('arrowGeometry', () => {
     expect(mapped[0]).toEqual(transformPoint(matrix, input.start));
     expect(mapped.at(-1)).toEqual(transformPoint(matrix, input.end));
     const [tip, left, right] = result.heads[0].points.map(point => transformPoint(matrix, point));
-    const control = transformPoint(matrix, input.control);
-    expectAligned(headDirection([tip, left, right]), { x: tip.x - control.x, y: tip.y - control.y });
+    const base = transformPoint(matrix, result.shaftPoints.at(-1)!);
+    expectAligned(headDirection([tip, left, right]), { x: tip.x - base.x, y: tip.y - base.y });
     expect(JSON.stringify(input)).toBe(before);
   });
 
@@ -48,10 +48,10 @@ describe('arrowGeometry', () => {
     expect(result.heads).toEqual([]);
     expect(() => arrowGeometry(arrow({ thickness: -1 }))).toThrow(RangeError);
   });
-  it('rejects head-coordinate overflow', () => {
-    expect(() => arrowGeometry(arrow({
-      start: { x: 1.6e308, y: 0 }, end: { x: 1.5e308, y: 0 }, thickness: 2e307,
-    }))).toThrow(RangeError);
+  it('keeps heads bounded (no head-coordinate overflow) for huge strokes far from the origin', () => {
+    // Legacy heads were 4x the stroke and overflowed; heads are now bounded (A8).
+    const g = arrowGeometry(arrow({ start: { x: 1.6e308, y: 0 }, end: { x: 1.5e308, y: 0 }, thickness: 2e307 }));
+    for (const p of [...g.outline, ...g.heads.flatMap(h => h.points)]) expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
   });
   it.each([NaN, Infinity, -Infinity])('rejects nonfinite geometry values (%s)', value => {
     expect(() => arrowGeometry(arrow({ start: { x: value, y: 0 } }))).toThrow(RangeError);
@@ -63,7 +63,8 @@ describe('arrowGeometry', () => {
   it('rejects numeric overflow instead of returning nonfinite triangles', () => {
     expect(() => arrowGeometry(arrow({ start: { x: -Number.MAX_VALUE, y: 0 },
       end: { x: Number.MAX_VALUE, y: 0 } }))).toThrow(RangeError);
-    expect(() => arrowGeometry(arrow({ thickness: Number.MAX_VALUE }))).toThrow(RangeError);
+    const huge = arrowGeometry(arrow({ thickness: Number.MAX_VALUE }));
+    for (const p of huge.outline) expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
   });
   it.each(['standard', 'curved', 'double', 'thin'] as const)('omits undefined heads on collapsed %s arrows', style => {
     const point = { x: -40, y: 3 };
@@ -81,14 +82,41 @@ describe('arrowGeometry', () => {
     expect(result.heads).toHaveLength(1);
     expectAligned(headDirection(result.heads[0].points), { x: -50, y: -80 });
   });
-  it('halves thickness for thin arrows and scales their filled head consistently', () => {
+  it('draws thin arrows as a half-width line with an open chevron (not a scaled-down arrow)', () => {
     const standard = arrowGeometry(arrow());
     const thin = arrowGeometry(arrow({ style: 'thin' }));
     expect(thin.strokeWidth).toBe(2);
     expect(thin.points).toEqual(standard.points);
-    expect(thin.heads).toHaveLength(1);
-    expect(Math.hypot(...Object.values(headDirection(thin.heads[0].points))))
-      .toBe(Math.hypot(...Object.values(headDirection(standard.heads[0].points))) / 2);
+    expect(thin.outline).toEqual([]);
+    expect(thin.strokes).toHaveLength(2);
+    const [shaft, chevron] = thin.strokes;
+    expect(shaft.at(-1)).toEqual(thin.points.at(-1));
+    expect(chevron).toHaveLength(3);
+    expect(chevron[1]).toEqual({ x: 110, y: 20 });
+    expect(chevron[0].x).toBeLessThan(110);
+    expect(chevron[0].y).toBeCloseTo(40 - chevron[2].y, 8);
+  });
+  it('sizes heads sub-linearly with bounds, never overshooting a short arrow (A8/A9)', () => {
+    const length = (t: number) => arrowHeadSize(t).length;
+    expect(length(2)).toBeGreaterThanOrEqual(12);
+    expect(length(2) / 2).toBeGreaterThan(length(32) / 32 * 3);
+    expect(length(32)).toBeLessThan(4 * 32);
+    expect(length(500)).toBe(110);
+    for (const t of [1, 2, 4, 8, 16, 32, 48]) expect(arrowHeadSize(t).halfWidth * 2).toBeGreaterThanOrEqual(t * 1.9);
+    const short = arrowGeometry(arrow({ thickness: 6, end: { x: 22, y: 20 } }));
+    const [tip, left, right] = short.heads[0].points;
+    expect(tip.x - (left.x + right.x) / 2).toBeLessThanOrEqual(12 * 0.55 + 1e-9);
+    expect(Math.min(...short.outline.map(p => p.x))).toBeGreaterThanOrEqual(10 - 3);
+  });
+  it('tapers standard arrows from a thin tail and keeps double arrows uniform', () => {
+    const g = arrowGeometry(arrow({ thickness: 10, style: 'curved', control: { x: 160, y: 20 }, end: { x: 310, y: 20 } }));
+    const widthAt = (x: number, outline: readonly { x: number; y: number }[]) => {
+      const ys = outline.filter(p => Math.abs(p.x - x) < 6).map(p => p.y);
+      return Math.max(...ys) - Math.min(...ys);
+    };
+    expect(widthAt(40, g.outline)).toBeLessThan(widthAt(200, g.outline));
+    const d = arrowGeometry(arrow({ thickness: 10, style: 'double', curved: true, control: { x: 160, y: 20 }, end: { x: 310, y: 20 } }));
+    expect(widthAt(120, d.outline)).toBeCloseTo(widthAt(200, d.outline), 6);
   });
   it('gives double arrows two filled heads pointing outwards', () => {
     const input = arrow({ style: 'double', end: { x: 70, y: 100 } });
@@ -110,7 +138,11 @@ describe('arrowGeometry', () => {
     expect(result.points[0]).toEqual(input.start);
     expect(result.points.at(-1)).toEqual(input.end);
     expect(result.points[(result.points.length - 1) / 2]).toEqual({ x: 60, y: 60 });
-    expectAligned(headDirection(result.heads[0].points), { x: 50, y: -80 });
+    const base = result.shaftPoints.at(-1)!;
+    expectAligned(headDirection(result.heads[0].points), { x: input.end.x - base.x, y: input.end.y - base.y });
+    // Close to (not exactly on) the terminal tangent: the head follows the visible shaft.
+    const [dx, dy] = [headDirection(result.heads[0].points).x, headDirection(result.heads[0].points).y];
+    expect(Math.abs(Math.atan2(dy, dx) - Math.atan2(-80, 50))).toBeLessThan(0.35);
   });
   it('returns a straight shaft with exact endpoints and annotation paint', () => {
     const input = arrow();
