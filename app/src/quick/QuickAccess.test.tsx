@@ -37,12 +37,17 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('Quick Access — composants réels, frontière Tauri simulée', () => {
-  it('labels shadow metadata as Annoter-only while preview/copy/save remain the immutable original', async () => {
+  // C15 : la mention technique permanente (« Original sans effet… ») a quitté la carte ; l'ombre n'est citée
+  // que dans le panneau Infos, en surimpression (la carte garde sa hauteur : la pile ne saute pas).
+  it('ombre de présentation : aucune mention sur la carte, citée dans Infos ; aperçu/copie/enregistrement sur l’original', async () => {
     const original=native.invoke.getMockImplementation()!;
     native.invoke.mockImplementation((cmd,args)=>cmd==='quick_list'?Promise.resolve([{...item,presentationShadow:true}]):original(cmd,args));
     await mount();
-    expect(host.textContent).toContain('Original sans effet');
-    expect(host.textContent).toContain('Ombre dans Annoter');
+    expect(host.textContent).not.toMatch(/Original sans effet|Arrière-plan/);
+    await click('Infos');
+    expect(host.querySelector('[data-testid="qa-info"]')?.textContent).toContain('Ombre ajoutée dans Annoter');
+    expect(host.querySelector('[data-testid="qa-info"]')?.closest('.qa-card')).not.toBeNull();
+    await click('Infos');
     expect(host.querySelector('img')?.getAttribute('src')).toBe('http://quick.localhost/1');
     await click('Copier');await click('Enregistrer');await click('Annoter');
     expect(calls('quick_copy')[0][1]).toEqual({id:1});expect(calls('quick_save')[0][1]).toEqual({id:1});expect(calls('quick_annotate')[0][1]).toEqual({id:1});
@@ -108,7 +113,9 @@ describe('Quick Access — composants réels, frontière Tauri simulée', () => 
     await click('Réessayer');
     expect(calls('quick_copy')).toHaveLength(2);
     expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain('SYNTH presse-papiers occupé');
+    // X1 : phrase actionnable au lieu du message brut.
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('Le presse-papiers est utilisé par une autre application');
+    expect(host.textContent).not.toContain('SYNTH');
     await tick(10000);
     expect(calls('quick_close')).toHaveLength(0);
   });
@@ -187,7 +194,9 @@ describe('Quick Access — composants réels, frontière Tauri simulée', () => 
     } else await click(label);
     const alert = host.querySelector('[role="alert"]');
     expect(alert?.classList.contains('ps-toast--danger')).toBe(true);
-    expect(alert?.textContent).toContain('SYNTH accès refusé');
+    // X1 : plus de message brut ; copie/enregistrement expliquent la cause connue, les autres disent quoi faire.
+    expect(alert?.textContent).not.toContain('SYNTH');
+    expect(alert?.textContent).toContain(({ Copier: 'Accès refusé', Enregistrer: 'Accès refusé', Annoter: 'L’éditeur', Épingler: 'épinglée', Fermer: 'pas fermée', Minuteur: 'pas fermée', Glisser: 'glisser-déposer' } as Record<string, string>)[label]);
     expect(alert?.closest('.qa-hover')).toBeNull();
     expect(host.querySelector('.ps-badge')).toBeNull();
     await tick(10000);
