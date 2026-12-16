@@ -26,7 +26,7 @@ it('la palette recolore la sélection avec une entrée annuler/rétablir et devi
   const report=() => boundary.invoke.mock.calls.filter(([c])=>c==='editor_report').at(-1)![1].data;
   const click=async(label:string)=> { const button=host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`); expect(button,label).not.toBeNull(); await act(async()=>button!.click()); };
   const draw=async()=>{
-    const event={target:{getAttr:()=>undefined,getParent:()=>null,getStage:()=>({getPointerPosition:()=>boundary.point})}};
+    const event={evt:{button:0,shiftKey:false},target:{getAttr:()=>undefined,getParent:()=>null,getStage:()=>({getPointerPosition:()=>boundary.point})}};
     await act(async()=>{boundary.point={x:100,y:100};boundary.stage.onMouseDown(event);});
     await act(async()=>{boundary.point={x:200,y:200};boundary.stage.onMouseUp(event);});
   };
@@ -34,8 +34,8 @@ it('la palette recolore la sélection avec une entrée annuler/rétablir et devi
     await act(async()=>root.render(<Editor id={1}/>));
     await draw(); expect(report().annotations[0].color).toBe('#FF4B3E');
     await click('Bleu'); expect(report().annotations[0].color).toBe('#3D7BFF');
-    await click('Annuler (Ctrl+Z)'); expect(report().annotations[0].color).toBe('#FF4B3E');
-    await click('Rétablir (Ctrl+Y)'); expect(report().annotations[0].color).toBe('#3D7BFF');
+    await click('Annuler'); expect(report().annotations[0].color).toBe('#FF4B3E');
+    await click('Rétablir'); expect(report().annotations[0].color).toBe('#3D7BFF');
     await draw(); expect(report().annotations[1].color).toBe('#3D7BFF');
   } finally { await act(async()=>root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); }
 });

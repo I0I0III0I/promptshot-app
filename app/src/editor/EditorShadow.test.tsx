@@ -39,21 +39,21 @@ it.each(['project','quick-on','quick-off','legacy-quick','admission-shadow','adm
  const button=(label:string)=>host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)??Array.from(host.querySelectorAll('button')).find(b=>b.textContent===label)!;
  const click=async(label:string)=>{expect(button(label),label).toBeTruthy();await act(async()=>button(label).click());};
  const preview=()=>host.querySelector<HTMLCanvasElement>('[aria-label="Aperçu de sortie confidentiel"]');
- const save=async()=>{await click('Enregistrer le projet (Ctrl+S)');return parse(native.invoke.mock.calls.filter(c=>c[0]==='project_save').at(-1)![1].json);};
+ const save=async()=>{await click('Projet');const item=Array.from(host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(b=>b.textContent?.startsWith('Enregistrer le projet'));expect(item,'Enregistrer le projet').toBeDefined();await act(async()=>item!.click());return parse(native.invoke.mock.calls.filter(c=>c[0]==='project_save').at(-1)![1].json);};
  try{
  await act(async()=>root.render(<Editor id={7} project={assignment==='project'||admission?project:undefined}/>));
  if(admission){
    await click('Arrière-plan');
    if(assignment==='admission-shadow'){
      expect(button('Ombre de présentation').disabled).toBe(true);
-     expect(host.textContent).toContain('Augmentez la marge pour activer l’ombre');
+     expect(host.textContent).toContain('Ajoutez une marge pour afficher l’ombre.');
      await click('Ombre de présentation');
-     expect(button('Annuler (Ctrl+Z)').disabled).toBe(true);
+     expect(button('Annuler').disabled).toBe(true);
      const unchanged=await save();expect(unchanged.document).toEqual(doc);expect(unchanged.image.png).toBe(png);return;
    }
    else await setNumber(numberInput(host,'Marge')!,'2');
    expect(host.textContent).toContain(assignment==='admission-shadow'?'Ombre refusée':'Fond refusé');
-   expect(button('Annuler (Ctrl+Z)').disabled).toBe(true);
+   expect(button('Annuler').disabled).toBe(true);
    const refused=await save();expect(refused.document).toEqual(doc);expect(refused.image.png).toBe(png);return;
  }
  if(assignment==='quick-on'){
@@ -63,14 +63,14 @@ it.each(['project','quick-on','quick-off','legacy-quick','admission-shadow','adm
    await act(async()=>root.render(<Editor key="reopened" id={0} project={{path:'REOPENED.pshot',json:serialize(initial)}}/>));
    expect([preview()!.width,preview()!.height]).toEqual([122,117]);expect((await save()).image.png).toBe(png);
    await click('Arrière-plan');await click('Ombre de présentation');expect((await save()).document.presentationShadow).toBe(false);
-   await click('Annuler (Ctrl+Z)');expect((await save()).document.presentationShadow).toBe(true);return;
+   await click('Annuler');expect((await save()).document.presentationShadow).toBe(true);return;
  }
  if(assignment!=='project')expect((await save()).document.presentationShadow??false).toBe(false);
  await click('Arrière-plan');await click('Ombre de présentation');
  expect([preview()!.width,preview()!.height]).toEqual([122,117]);
  let saved=await save();expect(saved.document.presentationShadow).toBe(true);expect(saved.document.background).toBeUndefined();expect(saved.image.png).toBe(png);expect(saved.document.image).toEqual(doc.image);expect(saved.document.annotations).toEqual(doc.annotations);
- await click('Annuler (Ctrl+Z)');expect((await save()).document.presentationShadow??false).toBe(false);expect([preview()!.width,preview()!.height]).toEqual([20,15]);
- await click('Rétablir (Ctrl+Y)');await act(async()=>document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));expect([preview()!.width,preview()!.height]).toEqual([122,117]);
+ await click('Annuler');expect((await save()).document.presentationShadow??false).toBe(false);expect([preview()!.width,preview()!.height]).toEqual([20,15]);
+ await click('Rétablir');await act(async()=>document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));expect([preview()!.width,preview()!.height]).toEqual([122,117]);
  await click('Copier');const exported=native.invoke.mock.calls.find(c=>c[0]==='editor_export')![1];expect([exported.w,exported.h]).toEqual([122,117]);
  const pixels=backing.get(preview()!)!.getContext('2d').getImageData(0,0,122,117).data;expect(Array.from(atob(exported.rgba),(c:string)=>c.charCodeAt(0))).toEqual(Array.from(pixels));expect(Array.from(pixels).some((v,i)=>i%4===3&&v>0&&v<255)).toBe(true);
  await click('Arrière-plan');await click('Ombre de présentation');saved=await save();expect(saved.document.presentationShadow).toBe(false);expect(saved.image.png).toBe(png);

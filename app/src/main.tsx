@@ -31,7 +31,8 @@ createRoot(document.getElementById('root')!).render(
   ) : route.kind === 'editor' ? (
     <PsRoot initial="system">
       <SettingsThemeSync />
-      <Suspense fallback={null}><EditorWindow /></Suspense>
+      {/* Confirmations Copier / Exporter / Supprimer (avec Annuler) : toast du design system. */}
+      <ToastProvider><Suspense fallback={null}><EditorWindow /></Suspense></ToastProvider>
     </PsRoot>
   ) : route.kind === 'quick' ? (
     // Pile d'accès rapide : fenêtre transparente, thème des réglages.

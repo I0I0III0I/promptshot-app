@@ -3,7 +3,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getSettings } from '../settings/api';
 import { migrateSettings } from '../settings/model';
-import { Button, Input, IconButton, PanelSection, Swatch } from '../ds/components';
+import { IconButton, PanelSection, Swatch } from '../ds/components';
+import { friendlyError } from './editorGestures';
 const SPECTRUM = [
   ['red', 'Rouge'], ['orange', 'Orange'], ['yellow', 'Jaune'], ['lime', 'Lime'],
   ['cyan', 'Cyan'], ['blue', 'Bleu'], ['violet', 'Violet'], ['pink', 'Rose'],
@@ -16,8 +17,10 @@ export function Palette({ color, onChange }: { color: string; onChange: (color: 
   const [customError,setCustomError]=useState('');
   useEffect(()=>{setCustom(color);setCustomError('');},[color]);
   const applyCustom=()=>{
-    if(!/^#[0-9a-f]{6}$/i.test(custom)){setCustomError('Format attendu : #RRGGBB');return;}
-    setCustomError('');onChange(custom.toUpperCase());
+    const value=custom.trim().startsWith('#')?custom.trim():`#${custom.trim()}`;
+    if(value.toUpperCase()===color)return;
+    if(!/^#[0-9a-f]{6}$/i.test(value)){setCustomError('Format attendu : #RRGGBB');return;}
+    setCustomError('');onChange(value.toUpperCase());
   };
   useEffect(() => {
     const styles = getComputedStyle(root.current!);
@@ -39,7 +42,7 @@ export function Palette({ color, onChange }: { color: string; onChange: (color: 
         if (!/^#[0-9A-F]{6}$/.test(value)) throw new Error('Couleur de pipette invalide');
         latestChange.current(value);
       }
-    } catch (e) { if (live.current && request.current === token) setError(String(e)); }
+    } catch (e) { if (live.current && request.current === token) setError(friendlyError(e, 'Pipette indisponible pour le moment.')); }
     finally { if (live.current && request.current === token) { request.current = null; setPicking(false); } }
   };
   const [error, setError] = useState('');
@@ -51,14 +54,14 @@ export function Palette({ color, onChange }: { color: string; onChange: (color: 
     const unlisten = listen<unknown>('settings-changed', e => {
       if (!alive) return;
       try { const s = migrateSettings(e.payload); revision.current++; setFavorites(s.favoriteColors); setLoaded(true); }
-      catch (e) { setError(String(e)); }
+      catch (e) { setError(friendlyError(e, 'Favoris illisibles.')); }
     });
     unlisten.then(async () => {
       if (!alive) return;
       const before = revision.current;
       const settings = await getSettings();
       if (alive && revision.current === before) { setFavorites(settings.favoriteColors); setLoaded(true); }
-    }).catch(e => { if (alive) setError(String(e)); });
+    }).catch(e => { if (alive) setError(friendlyError(e, 'Favoris indisponibles pour le moment.')); });
     return () => { alive = false; live.current = false; unlisten.then(un => un()).catch(() => {}); };
   }, []);
   useEffect(() => () => {
@@ -73,12 +76,16 @@ export function Palette({ color, onChange }: { color: string; onChange: (color: 
     try {
       const saved = await invoke<string[]>('set_favorite_color', { color, present: !favorite });
       if (live.current && revision.current === before) setFavorites(saved);
-    } catch (e) { if (live.current) setError(String(e)); }
+    } catch (e) { if (live.current) setError(friendlyError(e, 'Le favori n’a pas pu être enregistré.')); }
     finally { if (live.current) setSaving(false); }
   };
   return <div ref={root}>
-    <PanelSection title="Couleur" aside={<span className="t-mono t-3">{color}</span>}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--ps-s-2)' }}>
+    <PanelSection title="Couleur" aside={
+      // E8 : valeur hexadécimale éditable sur place (Entrée ou sortie du champ), sans bouton dédié.
+      <input className="ed-hex t-mono" aria-label="Couleur personnalisée" aria-invalid={customError?true:undefined} spellCheck={false} maxLength={9}
+        value={custom} onChange={e=>{setCustom(e.target.value);setCustomError('');}} onBlur={()=>{if(custom!==color)applyCustom();}}
+        onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();applyCustom();}if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setCustom(color);setCustomError('');}}}/>}>
+      <div className="ed-swatches">
         {SPECTRUM.map(([token, name]) => <Swatch key={token} color={`var(--ps-${token})`} name={name} selected={spectrum[token] === color}
           onClick={() => { const value = getComputedStyle(root.current!).getPropertyValue(`--ps-${token}`).trim().toUpperCase(); if (/^#[0-9A-F]{6}$/.test(value)) onChange(value); }} />)}
       </div>
@@ -90,9 +97,7 @@ export function Palette({ color, onChange }: { color: string; onChange: (color: 
         <IconButton icon="eyedropper" label="Pipette écran" active={picking} disabled={picking} onClick={pick} />
 
       </div>
-      <Input label="Couleur personnalisée" mono value={custom} maxLength={9} placeholder="#RRGGBB" error={customError||undefined}
-        onChange={e=>{setCustom(e.target.value);setCustomError('');}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();applyCustom();}}}/>
-      <Button size="sm" variant="ghost" onClick={applyCustom}>Appliquer la couleur</Button>
+      {customError && <p role="alert" className="t-sm ed-warn">{customError}</p>}
       {picking && <p role="status" className="t-sm t-3">Cliquez un pixel de l’écran · Échap pour annuler</p>}
       {error && <p role="alert" className="t-sm t-3">{error}</p>}
     </PanelSection>

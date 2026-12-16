@@ -21,6 +21,10 @@ export interface AnnotationBase {
   readonly id: string;
   /** Optional user-facing name, bounded to 128 UTF-16 units; identity is unchanged. */
   readonly name?: string;
+  /** Optional layer flags (absent = visible / unlocked). Hidden layers are left out of the
+   * canvas and of every output; locked layers cannot be selected on the canvas. */
+  readonly hidden?: boolean;
+  readonly locked?: boolean;
   readonly transform: Matrix;
   readonly color: HexColor;
   readonly thickness: number;

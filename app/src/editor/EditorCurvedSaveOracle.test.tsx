@@ -29,7 +29,8 @@ async function run(focusUndo:boolean,userPath?:UserPath){
  vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(function(this:HTMLCanvasElement){const ctx=surface(this).getContext('2d');return new Proxy(ctx,{get(target,key){if(key==='drawImage')return (source:any,...args:any[])=>{const native=source instanceof HTMLCanvasElement?surface(source):source instanceof HTMLImageElement?images.get(source):source;return (target.drawImage as any)(native,...args);};const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;},set(target,key,value){return Reflect.set(target,key,value,target);}}) as any;} as any);
  vi.spyOn(window,'getComputedStyle').mockReturnValue({getPropertyValue:()=>'#FF4B3E'} as any);
  b.invoke.mockReset();b.invoke.mockImplementation(async c=>c==='get_settings'?defaults():c==='project_save'?'SYNTH.pshot':c==='editor_pending'?{json,path:'SYNTH.pshot'}:null);
- const button=(name:string)=>host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
+ // Boutons nommés par aria-label, ou élément du menu DS « Projet » (role="menuitem") par son texte.
+ const button=(name:string)=>(host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)??Array.from(host.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')).find(x=>x.textContent?.includes(name)))!;
  const events:string[]=[];
  for(const type of ['mousedown','focusin','focusout','mouseup','click','keydown','keyup','input'])host.addEventListener(type,e=>{
   const el=e.target as HTMLElement,name=el.getAttribute('aria-label')??(el instanceof HTMLInputElement?el.labels?.[0]?.textContent:undefined)??el.tagName;
@@ -69,7 +70,7 @@ async function run(focusUndo:boolean,userPath?:UserPath){
     // Browser text-history default is not implemented by jsdom: do not fake a document Undo.
     expect((await report()).background).toBeUndefined();expect(field.value).toBe('72');
     await key('Enter');expect((await report()).background.padding).toBe(72);
-    await mouse('Annuler (Ctrl+Z)');expect((await report()).background).toBeUndefined();
+    await mouse('Annuler');expect((await report()).background).toBeUndefined();
    }else{
     await key('Escape');expect((await report()).background).toBeUndefined();
     expect(numberInput(host,'Marge')!.value).toBe('64');
@@ -83,22 +84,23 @@ async function run(focusUndo:boolean,userPath?:UserPath){
     expect((await key('z',true)).defaultPrevented).toBe(false);
     expect((await report()).background.padding).toBe(65);expect(document.activeElement).toBe(field);
    }
-   await mouse('Annuler (Ctrl+Z)');expect((await report()).background).toBeUndefined();
+   await mouse('Annuler');expect((await report()).background).toBeUndefined();
    if(userPath==='keyboard'){
     expect((await key('y',true)).defaultPrevented).toBe(true);expect((await report()).background.padding).toBe(65);
     expect((await key('z',true)).defaultPrevented).toBe(true);
-   }else{await mouse('Rétablir (Ctrl+Y)');await mouse('Annuler (Ctrl+Z)');}
+   }else{await mouse('Rétablir');await mouse('Annuler');}
   }else{
-   await click('Annuler (Ctrl+Z)');await click('Rétablir (Ctrl+Y)');
-   if(focusUndo)await act(async()=>button('Annuler (Ctrl+Z)').focus());
-   await click('Annuler (Ctrl+Z)');
+   await click('Annuler');await click('Rétablir');
+   if(focusUndo)await act(async()=>button('Annuler').focus());
+   await click('Annuler');
   }
   const restored=await report();expect(restored.background).toBeUndefined();
   if(userPath)await mouse('Arrière-plan');else await click('Arrière-plan');const postHook=await report();
-  if(userPath)await mouse('Enregistrer le projet (Ctrl+S)');else await click('Enregistrer le projet (Ctrl+S)');
+  // Enregistrer passe désormais par le menu « Projet » de la barre de titre.
+  if(userPath){await mouse('Projet');await mouse('Enregistrer le projet');}else{await click('Projet');await click('Enregistrer le projet');}
   const saved=parse(b.invoke.mock.calls.filter(([c])=>c==='project_save').at(-1)![1].json);
   if(userPath){
-   const down=events.indexOf('mousedown:Annuler (Ctrl+Z)'),blur=events.indexOf('focusout:Marge'),clicked=events.indexOf('click:Annuler (Ctrl+Z)');
+   const down=events.indexOf('mousedown:Annuler'),blur=events.indexOf('focusout:Marge'),clicked=events.indexOf('click:Annuler');
    if(userPath==='mouse'||userPath==='input-shortcut'||userPath==='keyboard'){expect(blur).toBeGreaterThan(down);expect(clicked).toBeGreaterThan(blur);}
    console.info('USER_EXPOSURE '+JSON.stringify({path:userPath,events,restoredBackground:restored.background??null}));
   }
