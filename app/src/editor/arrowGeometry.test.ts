@@ -103,10 +103,15 @@ describe('arrowGeometry', () => {
     expect(length(32)).toBeLessThan(4 * 32);
     expect(length(500)).toBe(110);
     for (const t of [1, 2, 4, 8, 16, 32, 48]) expect(arrowHeadSize(t).halfWidth * 2).toBeGreaterThanOrEqual(t * 1.9);
+    // A9 : un tracé de 12 px est peint sur la longueur minimale lisible (max(16, 3.2 × épaisseur)),
+    // pointe conservée au point posé, tête jamais plus longue que 72 % de cette longueur.
     const short = arrowGeometry(arrow({ thickness: 6, end: { x: 22, y: 20 } }));
+    const minimum = Math.max(16, 6 * 3.2);
     const [tip, left, right] = short.heads[0].points;
-    expect(tip.x - (left.x + right.x) / 2).toBeLessThanOrEqual(12 * 0.55 + 1e-9);
-    expect(Math.min(...short.outline.map(p => p.x))).toBeGreaterThanOrEqual(10 - 3);
+    expect(tip).toEqual({ x: 22, y: 20 });
+    expect(tip.x - (left.x + right.x) / 2).toBeLessThanOrEqual(minimum * 0.72 + 1e-9);
+    expect(Math.min(...short.outline.map(p => p.x))).toBeGreaterThanOrEqual(22 - minimum - 3);
+    expect(short.points).toEqual([{ x: 10, y: 20 }, { x: 22, y: 20 }]);
   });
   it('tapers standard arrows from a thin tail and keeps double arrows uniform', () => {
     const g = arrowGeometry(arrow({ thickness: 10, style: 'curved', control: { x: 160, y: 20 }, end: { x: 310, y: 20 } }));

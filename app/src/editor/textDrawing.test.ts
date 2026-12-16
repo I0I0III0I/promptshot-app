@@ -22,7 +22,7 @@ function canvas() {
   const stack: State[] = [];
   const calls: { method: string; args: unknown[]; state: State }[] = [];
   const methods: Record<string, (...args: unknown[]) => unknown> = {};
-  for (const method of ['save', 'restore', 'beginPath', 'rect', 'roundRect', 'quadraticCurveTo', 'clip', 'fillRect', 'moveTo', 'lineTo', 'closePath', 'fill', 'stroke', 'fillText', 'strokeText', 'measureText']) {
+  for (const method of ['save', 'restore', 'beginPath', 'rect', 'roundRect', 'quadraticCurveTo', 'arcTo', 'clip', 'fillRect', 'moveTo', 'lineTo', 'closePath', 'fill', 'stroke', 'fillText', 'strokeText', 'measureText']) {
     methods[method] = (...args) => {
       calls.push({ method, args, state: { ...state } });
       if (method === 'save') stack.push({ ...state });
@@ -55,7 +55,13 @@ describe('drawText', () => {
     // Box styles: ONE fitted rounded silhouette (one fill, one shadow), no fillRect.
     expect(calls.filter(c => c.method === 'fillRect')).toHaveLength(0);
     expect(calls.filter(c => c.method === 'fill')).toHaveLength(['filled', 'banner', 'speech'].includes(style) ? 1 : 0);
-    expect(calls.filter(c => c.method === 'roundRect')).toHaveLength(['filled', 'banner', 'speech'].includes(style) ? 1 : 0);
+    expect(calls.filter(c => c.method === 'roundRect')).toHaveLength(['filled', 'banner'].includes(style) ? 1 : 0);
+    // A5 : la bulle est UN seul contour fermé (corps + queue), sans couture entre deux sous-chemins.
+    if (style === 'speech') {
+      expect(calls.filter(c => c.method === 'moveTo')).toHaveLength(1);
+      expect(calls.filter(c => c.method === 'closePath')).toHaveLength(1);
+      expect(calls.filter(c => c.method === 'arcTo')).toHaveLength(4);
+    }
     expect(glyphs[0].state.font).toBe(style === 'mono' ? '600 10px "Geist Mono Variable"' : '600 10px "Geist Variable"');
     if (style === 'shadow' || style === 'plain' || style === 'mono') {
       // Soft shadow / legibility halo (A7), never the caller's stale shadow.
