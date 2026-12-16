@@ -25,6 +25,6 @@ it('keeps legacy/custom families byte-stable and renders both bundled choices th
   const a:TextAnnotation={id:'old',type:'text',transform:IDENTITY,color:'#000000',thickness:2,opacity:1,x:0,y:0,w:400,h:100,text:'ancien',style:'plain',fontSize:24,fontFamily:family,align:'left'};
   const file={format:'pshot' as const,version:1 as const,image:{w:400,h:120,png},document:{...base,annotations:[a]}};
   expect(serialize(parse(serialize(file)))).toBe(serialize(file));
-  expect(layoutText({...a,style:'mono'},()=>1).font).toBe('24px "Geist Mono Variable"');
+  expect(layoutText({...a,style:'mono'},()=>1).font).toBe('600 24px "Geist Mono Variable"');
  }
 });

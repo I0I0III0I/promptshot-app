@@ -11,7 +11,9 @@ const base={id:'synth',transform:IDENTITY,color:'#F6C945' as const,thickness:2,o
 const text=(patch:Partial<TextAnnotation>={}):TextAnnotation=>({...base,type:'text',x:20,y:20,w:240,h:90,text:'Été 2026',fontSize:32,fontFamily:'Geist Variable',style:'banner',align:'left',...patch});
 const inks={light:'#FFFFFF',dark:'#000000'};
 describe('counter contrast contract',()=>{
- it.each(['#FFD900','#F6C945','#fff','#ffffff','#aaa','#12AB89','#FF4B3E'])('%s chooses black for light palette/custom',color=>expect(counterInk(color,1)).toBe('#000000'));
+ it.each(['#FFD900','#F6C945','#fff','#ffffff','#aaa'])('%s chooses black for light palette/custom',color=>expect(counterInk(color,1)).toBe('#000000'));
+ // A6/A2: one rule shared with text boxes — saturated colors keep a white numeral.
+ it.each(['#12AB89','#FF4B3E','#FF8A3D','#3D7BFF','#8B6CFF','#FF5EA8'])('%s keeps white on a saturated color',color=>expect(counterInk(color,1)).toBe('#FFFFFF'));
  it.each(['#000','#000000','#123456','#111111','#3D3D3D'])('%s chooses white for dark custom',color=>expect(counterInk(color,1)).toBe('#FFFFFF'));
  it('switches around the WCAG crossover, not naive RGB mean',()=>{expect(counterInk('#757575',1)).toBe('#FFFFFF');expect(counterInk('#767676',1)).toBe('#000000');expect(counterInk('#00FF00',1)).toBe('#000000');expect(counterInk('#0000FF',1)).toBe('#FFFFFF');});
  it.each(['#0000','#00000000','#00000080','#0008'])('composes %s alpha and annotation opacity on actual opposite pixels',color=>{expect(counterInk(color,0.5,[255,255,255,255])).toBe('#000000');expect(counterInk(color,0.5,[0,0,0,255])).toBe('#FFFFFF');});
@@ -20,6 +22,8 @@ describe('counter contrast contract',()=>{
    const c=createCanvas(150,150),ctx=c.getContext('2d');ctx.fillStyle=background;ctx.fillRect(0,0,150,150);ctx.translate(5,7);
    const a:CounterAnnotation={...base,type:'counter',x:65,y:65,radius:35,number:8,color:'#00000040',opacity:0.5};
    ctx.globalAlpha=0.37;drawCounter(ctx as unknown as CanvasRenderingContext2D,a);expect(ctx.globalAlpha).toBeCloseTo(0.37);
+   // The caller's alpha now applies to the whole badge (a hidden Konva group stays hidden): check pixels at alpha 1.
+   ctx.globalAlpha=1;drawCounter(ctx as unknown as CanvasRenderingContext2D,a);
    const pixels=ctx.getImageData(58,59,25,30).data,expected=background==='#FFFFFF'?0:255;
    expect(Array.from({length:pixels.length/4},(_,i)=>pixels[i*4]).some(x=>x===expected)).toBe(true);
   }
@@ -29,10 +33,10 @@ describe('decorated text and compatibility',()=>{
  it.each(['banner','speech'] as const)('%s fits representative short/long/multiline sizes and imported face without glyph squeeze',style=>{
   expect(GlobalFonts.registerFromPath('node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2','SYNTH Imported')).not.toBeNull();
   for(const family of ['Geist Variable','SYNTH Imported'])for(const size of [12,32,64])for(const value of ['Été 2026','Une phrase longue pour vérifier la zone intérieure sans perdre le contenu.','Été 2026\nDeuxième ligne']){
-   const a=text({style,fontFamily:family,fontSize:size,text:value}),c=createCanvas(300,150),ctx=c.getContext('2d');ctx.font=`${size}px "${family}"`;
+   const a=text({style,fontFamily:family,fontSize:size,text:value}),c=createCanvas(300,150),ctx=c.getContext('2d');ctx.font=`600 ${size}px "${family}"`;
    const l=layoutText(a,t=>ctx.measureText(t).width);expect(l.lines.map(x=>x.text).join('')).toBe(value.replace(/\n/g,''));
    expect(l.lines.at(-1)!.y+l.lineHeight).toBeLessThanOrEqual(l.clip.y+l.clip.h+0.01);
-   ctx.font=l.font;for(const line of l.lines)expect(ctx.measureText(line.text).width).toBeLessThanOrEqual(l.clip.w+0.1);
+   ctx.font=l.font;for(const line of l.lines)expect(ctx.measureText(line.text.trimEnd()).width).toBeLessThanOrEqual(l.clip.w+0.1);
    drawText(ctx as unknown as CanvasRenderingContext2D,a,inks);expect(a.fontSize).toBe(size);expect(a.fontFamily).toBe(family);
   }
  });

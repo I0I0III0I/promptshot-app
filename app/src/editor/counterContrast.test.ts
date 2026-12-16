@@ -33,7 +33,9 @@ const raster = (doc: EditorDocument, source: Canvas) => {
 
 describe('automatic counter contrast on the official palette', () => {
   it.each(palette)('%s keeps the official color and chooses the strongest ink', (token, color) => {
-    expect(counterInk(color, 1)).toBe(token === 'black' ? '#FFFFFF' : '#000000');
+    // A2/A6: one ink rule shared with text boxes — white on saturated and dark colors,
+    // black on light ones (yellow, lime, cyan, white).
+    expect(counterInk(color, 1)).toBe(['yellow', 'lime', 'cyan', 'white'].includes(token) ? '#000000' : '#FFFFFF');
     const canvas = createCanvas(120, 120), ctx = canvas.getContext('2d');
     const a = { ...badge, color: color as CounterAnnotation['color'] };
     drawCounter(ctx as unknown as CanvasRenderingContext2D, a);
@@ -72,7 +74,16 @@ describe('automatic counter contrast on the official palette', () => {
     ctx.fillStyle = '#000000'; ctx.fillRect(130, 0, 130, 140);
     ctx.translate(130, 0); ctx.globalAlpha = 0.4;
     drawCounter(ctx as unknown as CanvasRenderingContext2D, { ...badge, color: '#FFFFFF', opacity: 0.1 });
-    const pixels = ctx.getImageData(175, 40, 30, 40).data;
+    expect(ctx.globalAlpha).toBeCloseTo(0.4);
+    // The caller's alpha applies to the whole badge (hidden Konva groups stay hidden);
+    // at alpha 1 the numeral itself stays opaque whatever the badge opacity.
+    expect(ctx.getTransform().e).toBe(130);
+    const fresh = createCanvas(260, 140), fctx = fresh.getContext('2d');
+    fctx.fillStyle = '#FFFFFF'; fctx.fillRect(0, 0, 260, 140);
+    fctx.fillStyle = '#000000'; fctx.fillRect(130, 0, 130, 140);
+    fctx.translate(130, 0);
+    drawCounter(fctx as unknown as CanvasRenderingContext2D, { ...badge, color: '#FFFFFF', opacity: 0.1 });
+    const pixels = fctx.getImageData(175, 40, 30, 40).data;
     expect(Array.from({ length: pixels.length / 4 }, (_, i) => pixels[i * 4]).some(v => v === 255)).toBe(true);
     expect(ctx.globalAlpha).toBeCloseTo(0.4);
     expect(ctx.getTransform().e).toBe(130);

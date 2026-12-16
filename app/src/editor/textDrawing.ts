@@ -1,88 +1,145 @@
-import type { Rect, TextAnnotation } from './model/types';
+import type { Point, Rect, TextAnnotation } from './model/types';
+import { applyShadow, clearShadow, deviceScale, hasShadow, inkOn, isDarkColor, isLightColor, softShadow } from './annotationStyle';
 
 export interface TextLine { readonly text: string; readonly x: number; readonly y: number }
 export interface TextLayout {
   readonly font: string;
   readonly lineHeight: number;
   readonly lines: readonly TextLine[];
+  /** Glyph clip (the annotation box, or the fitted background box for box styles). */
   readonly clip: Rect;
+  /** Box styles only: background box fitted to the text (never larger than the annotation). */
+  readonly box?: Rect;
+  /** Font size actually used (box styles shrink to fit; never above the stored size). */
+  readonly fontSize: number;
 }
 
-function textFont(annotation: TextAnnotation): string {
+/** Text weight of every preset (design system .ann-text: 600). */
+export const TEXT_WEIGHT = 600;
+const BOX_STYLES = new Set<TextAnnotation['style']>(['filled', 'banner', 'speech']);
+export function isBoxStyle(style: TextAnnotation['style']): boolean { return BOX_STYLES.has(style); }
+
+function textFont(annotation: TextAnnotation, size = annotation.fontSize): string {
   const family = annotation.style === 'mono' ? 'Geist Mono Variable' : annotation.fontFamily;
-  return `${annotation.fontSize}px ${JSON.stringify(family)}`;
+  return `${TEXT_WEIGHT} ${size}px ${JSON.stringify(family)}`;
 }
 
-/** Pure local-document layout. Measure using the returned font (no DOM required).
- * Whitespace is retained; newline delimiters become line breaks, not glyphs.
- * All overflowing lines remain available: clipping never edits the source text.
- */
-export function layoutText(annotation: TextAnnotation, measureText: (text: string) => number): TextLayout {
-  if (annotation.style === 'banner' || annotation.style === 'speech') {
-    // Reserve the silhouette's diagonal corners/tail, not just its outer bounds.
-    const pad = Math.min(annotation.fontSize * 0.2, annotation.w / 8, annotation.h / 8);
-    const notch = Math.min(annotation.fontSize * 0.4, annotation.w / 4, annotation.h / 4);
-    const tail = annotation.style === 'speech' ? Math.min(annotation.fontSize * 0.6, annotation.w / 4, annotation.h / 4) : 0;
-    const side = annotation.style === 'banner' ? notch + pad : pad;
-    const inner = { x: annotation.x + side, y: annotation.y + pad, w: Math.max(0, annotation.w - side * 2), h: Math.max(0, annotation.h - pad * 2 - tail) };
-    // Uniform font fitting, never Canvas maxWidth glyph distortion. The stored
-    // size remains the user's maximum; source text and local family are intact.
-    let size = annotation.fontSize;
-    let result: TextLayout;
-    for (let attempt = 0; ; attempt++) {
-      result = layoutText({ ...annotation, ...inner, style: 'plain', fontSize: size }, text => measureText(text) * size / annotation.fontSize);
-      const height = result.lines.length * result.lineHeight;
-      if (height <= inner.h || size <= 1 || attempt >= 30) break;
-      size = Math.max(1, size * Math.min(0.95, inner.h / height));
-    }
-    return result;
-  }
-  const lineHeight = annotation.fontSize * 1.2;
-  const clip = { x: annotation.x, y: annotation.y, w: Math.max(0, annotation.w), h: Math.max(0, annotation.h) };
-  const x = clip.x + (annotation.align === 'center' ? clip.w / 2 : annotation.align === 'right' ? clip.w : 0);
+/** Box metrics, proportional to the font (design system: 5/9 px padding, 6 px radius
+ * at 14 px). Banner is a pill; speech keeps room for its tail below the box. */
+export function textBoxMetrics(style: TextAnnotation['style'], fontSize: number): { padX: number; padY: number; radius: number; tail: number } {
+  const padY = fontSize * 0.34, padX = fontSize * (style === 'banner' ? 0.78 : 0.62);
+  return { padX, padY, radius: style === 'banner' ? Infinity : fontSize * (style === 'speech' ? 0.55 : 0.42), tail: style === 'speech' ? fontSize * 0.55 : 0 };
+}
+
+function wrap(annotation: TextAnnotation, measureText: (text: string) => number, width: number, origin: Point, lineHeight: number, top: number): TextLine[] {
+  const x = origin.x + (annotation.align === 'center' ? width / 2 : annotation.align === 'right' ? width : 0);
   const lines: TextLine[] = [];
   const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
   let text = '';
   const emit = () => {
-    lines.push({ text, x, y: clip.y + lines.length * lineHeight });
+    lines.push({ text, x, y: origin.y + top + lines.length * lineHeight });
     text = '';
   };
   for (const paragraph of annotation.text.split(/\r\n|[\r\n]/u)) {
     for (const token of paragraph.match(/\s+|\S+/gu) ?? []) {
-      if (text && measureText(text + token) > clip.w) emit();
-      if (measureText(token) <= clip.w) {
+      if (text && measureText(text + token) > width) emit();
+      if (measureText(token) <= width) {
         text += token;
       } else {
         for (const { segment } of segmenter.segment(token)) {
-          if (text && measureText(text + segment) > clip.w) emit();
+          if (text && measureText(text + segment) > width) emit();
           text += segment;
         }
       }
     }
     emit();
   }
-  return { font: textFont(annotation), lineHeight, lines, clip };
+  return lines;
 }
 
-function backgroundInk(color: string, inks: { light: string; dark: string }): string {
-  const hex = color.slice(1);
-  const rgb = hex.length === 3 || hex.length === 4
-    ? hex.slice(0, 3).split('').map(value => value + value).join('')
-    : hex.slice(0, 6);
-  const channels = [0, 2, 4].map(offset => {
-    const value = parseInt(rgb.slice(offset, offset + 2), 16) / 255;
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  });
-  const luminance = channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
-  return luminance > 0.179 ? inks.dark : inks.light;
+/** Pure local-document layout. Measure using the returned font (no DOM required).
+ * Whitespace is retained; newline delimiters become line breaks, not glyphs.
+ * All overflowing lines remain available: clipping never edits the source text.
+ * Box styles (filled, banner, speech) wrap inside proportional padding, shrink the
+ * font uniformly if needed, and return a background box FITTED to the text,
+ * anchored on the annotation's top edge and horizontal alignment.
+ */
+export function layoutText(annotation: TextAnnotation, measureText: (text: string) => number): TextLayout {
+  if (!isBoxStyle(annotation.style)) {
+    const lineHeight = annotation.fontSize * 1.2;
+    const clip = { x: annotation.x, y: annotation.y, w: Math.max(0, annotation.w), h: Math.max(0, annotation.h) };
+    return { font: textFont(annotation), lineHeight, lines: wrap(annotation, measureText, clip.w, clip, lineHeight, 0), clip, fontSize: annotation.fontSize };
+  }
+  const w = Math.max(0, annotation.w), h = Math.max(0, annotation.h);
+  let size = annotation.fontSize;
+  for (let attempt = 0; ; attempt++) {
+    const m = textBoxMetrics(annotation.style, size);
+    const padX = Math.min(m.padX, w / 4), padY = Math.min(m.padY, h / 4), tail = Math.min(m.tail, h / 4);
+    const innerW = Math.max(0, w - padX * 2), innerH = Math.max(0, h - padY * 2 - tail);
+    const lineHeight = size * 1.2;
+    // Measurements are made with the stored size: scale them uniformly.
+    const measure = (text: string) => measureText(text) * size / annotation.fontSize;
+    const lines = wrap(annotation, measure, innerW, { x: 0, y: 0 }, lineHeight, 0);
+    const contentH = lines.length * lineHeight;
+    if (contentH <= innerH || size <= 1 || attempt >= 30) {
+      const contentW = Math.min(innerW, Math.max(0, ...lines.map(l => measure(l.text.replace(/\s+$/u, '')))));
+      const boxW = Math.min(w, contentW + padX * 2), boxH = Math.min(h - tail, contentH + padY * 2);
+      const bx = annotation.x + (annotation.align === 'center' ? (w - boxW) / 2 : annotation.align === 'right' ? w - boxW : 0);
+      const by = annotation.y;
+      const box = { x: bx, y: by, w: boxW, h: Math.max(0, boxH) };
+      const ax = annotation.align === 'center' ? bx + boxW / 2 : annotation.align === 'right' ? bx + boxW - padX : bx + padX;
+      // Half-leading on top so the glyphs sit optically centred in the box.
+      const top = by + padY + (lineHeight - size) / 2;
+      return {
+        font: textFont(annotation, size), lineHeight, fontSize: size, box,
+        lines: lines.map((l, i) => ({ text: l.text, x: ax, y: top + i * lineHeight })),
+        clip: box,
+      };
+    }
+    size = Math.max(1, size * Math.min(0.95, innerH / contentH));
+  }
 }
 
-/** Reusable Canvas2D renderer, with no React/DOM/font-loading side effects.
- * The caller loads local fonts and applies annotation.transform before calling.
- * Presets use only the annotation color and caller-resolved design-system inks.
- * Geometry is in physical local pixels; native shadows follow Canvas2D semantics.
- * Like other immediate-mode Canvas helpers, this consumes the current path;
- * drawing state (including the caller's transform/clip/alpha) is saved/restored.
+/** Natural size of a text annotation at its stored font size, wrapping only at
+ * `maxWidth` (default: unbounded) — for an editor that fits the frame to the text. */
+export function fitTextBox(annotation: TextAnnotation, measureText: (text: string) => number, maxWidth = Infinity): { w: number; h: number } {
+  const box = isBoxStyle(annotation.style);
+  const m = box ? textBoxMetrics(annotation.style, annotation.fontSize) : { padX: annotation.fontSize * 0.1, padY: 0, tail: 0 };
+  const lines = wrap(annotation, measureText, Math.max(0, maxWidth - m.padX * 2), { x: 0, y: 0 }, 1, 0);
+  const contentW = Math.max(0, ...lines.map(l => measureText(l.text.replace(/\s+$/u, ''))));
+  return { w: Math.ceil(contentW + m.padX * 2), h: Math.ceil(lines.length * annotation.fontSize * 1.2 + m.padY * 2 + m.tail) };
+}
+
+/** Background silhouette of a box style, as ONE path (one fill, one shadow). */
+function boxPath(ctx: CanvasRenderingContext2D, style: TextAnnotation['style'], box: Rect, fontSize: number): void {
+  const m = textBoxMetrics(style, fontSize);
+  const r = Math.max(0, Math.min(m.radius, box.w / 2, box.h / 2));
+  ctx.beginPath();
+  ctx.roundRect(box.x, box.y, box.w, box.h, r);
+  if (style === 'speech' && box.w > 0 && box.h > 0) {
+    // Soft tail under the bottom-left corner, wound like roundRect (positive area).
+    const tail = m.tail, bottom = box.y + box.h - 0.5;
+    const a = Math.min(box.x + r + fontSize * 0.15, box.x + box.w / 2), b = Math.min(a + fontSize * 0.75, box.x + box.w - r);
+    const tip = { x: a - fontSize * 0.12, y: bottom + tail };
+    ctx.moveTo(b, bottom);
+    ctx.lineTo(a, bottom);
+    ctx.quadraticCurveTo(a + fontSize * 0.02, bottom + tail * 0.55, tip.x, tip.y);
+    ctx.quadraticCurveTo(a + fontSize * 0.45, bottom + tail * 0.75, b, bottom);
+    ctx.closePath();
+  }
+}
+
+/** Reusable Canvas2D renderer shared by the Konva preview and the export, with no
+ * React/DOM/font-loading side effects. The caller loads local fonts and applies
+ * annotation.transform before calling. Presets use only the annotation color and
+ * caller-resolved design-system inks. Shadows/halos are given in local pixels and
+ * compensated for the current transform. Consumes the current path; drawing state
+ * (including the caller's transform/clip/alpha) is saved/restored.
+ *  - filled / banner / speech: fitted rounded box (speech: with tail), soft shadow,
+ *    ink from the shared inkOn rule (white on saturated colors).
+ *  - outlined: round-joined contrasting outline drawn BEHIND the colored glyphs.
+ *  - shadow: soft drop shadow (a light glow for very dark text).
+ *  - plain / mono: discreet legibility halo.
  */
 export function drawText(
   ctx: CanvasRenderingContext2D,
@@ -99,74 +156,67 @@ export function drawText(
     ctx.fillStyle = annotation.color;
     ctx.strokeStyle = annotation.color;
     ctx.lineWidth = annotation.thickness;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
     // Do not inherit a previous annotation's shadow.
-    ctx.shadowColor = inks.dark;
-    ctx.shadowBlur = 0;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 0;
+    clearShadow(ctx);
     const layout = layoutText(annotation, text => ctx.measureText(text).width);
     ctx.font = layout.font;
-    const { x, y, w, h } = annotation;
-    ctx.beginPath();
-    ctx.rect(x, y, w, h);
-    ctx.clip();
-
+    const size = layout.fontSize;
+    const light = isLightColor(annotation.color), dark = isDarkColor(annotation.color);
+    const halo = (alpha: number, blur: number, offsetY = 0) => {
+      const k = deviceScale(ctx);
+      ctx.shadowColor = dark ? `rgba(255,255,255,${alpha})` : `rgba(0,0,0,${light ? alpha : alpha * 0.8})`;
+      ctx.shadowBlur = blur * k;
+      ctx.shadowOffsetY = offsetY * k;
+    };
+    if (layout.box) {
+      if (hasShadow(annotation)) applyShadow(ctx, softShadow(size * 0.2, annotation.color));
+      boxPath(ctx, annotation.style, layout.box, size);
+      ctx.fill();
+      clearShadow(ctx);
+      ctx.fillStyle = inkOn(annotation.color, inks);
+      const { x, y, w, h } = layout.box;
+      ctx.beginPath();
+      ctx.rect(x, y, w, h);
+      ctx.clip();
+    } else {
+      // Room for the outline/halo around the glyphs, but never the whole canvas.
+      const margin = size * 0.6;
+      const { x, y, w, h } = annotation;
+      ctx.beginPath();
+      ctx.rect(x - margin, y - margin, w + margin * 2, h + margin * 2);
+      ctx.clip();
+    }
     switch (annotation.style) {
-      case 'filled':
-        ctx.fillRect(x, y, w, h);
-        ctx.fillStyle = backgroundInk(annotation.color, inks);
-        break;
-      case 'banner': {
-        // Label silhouette with clipped diagonal corners; stays inside the box.
-        const notch = Math.min(annotation.fontSize * 0.4, w / 4, h / 4);
-        ctx.beginPath();
-        ctx.moveTo(x + notch, y);
-        ctx.lineTo(x + w, y);
-        ctx.lineTo(x + w - notch, y + h);
-        ctx.lineTo(x, y + h);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = backgroundInk(annotation.color, inks);
+      case 'outlined': {
+        ctx.strokeStyle = inkOn(annotation.color, inks);
+        ctx.lineWidth = Math.max(2, size * 0.16);
+        if (hasShadow(annotation)) applyShadow(ctx, softShadow(size * 0.12, ctx.strokeStyle));
+        for (const line of layout.lines) ctx.strokeText(line.text, line.x, line.y);
+        clearShadow(ctx);
         break;
       }
-      case 'speech': {
-        // A speech bubble with a bottom-left tail, wholly within local bounds.
-        const tail = Math.min(annotation.fontSize * 0.6, w / 4, h / 4);
-        const bottom = y + h - tail;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + w, y);
-        ctx.lineTo(x + w, bottom);
-        ctx.lineTo(x + tail * 2, bottom);
-        ctx.lineTo(x + tail, y + h);
-        ctx.lineTo(x + tail, bottom);
-        ctx.lineTo(x, bottom);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = backgroundInk(annotation.color, inks);
-        break;
-      }
-      case 'outlined':
-        ctx.fillStyle = inks.light;
-        break;
       case 'shadow':
-        ctx.shadowBlur = annotation.fontSize * 0.2;
-        ctx.shadowOffsetX = annotation.fontSize * 0.1;
-        ctx.shadowOffsetY = annotation.fontSize * 0.1;
+        halo(0.55, Math.max(3, size * 0.3), dark ? 0 : Math.max(1, size * 0.07));
         break;
       case 'plain':
       case 'mono':
+        // Legibility halo (switchable with the annotation shadow); stronger behind light
+        // text, which would otherwise vanish on a light capture.
+        if (hasShadow(annotation)) halo(light ? 0.6 : 0.38, Math.max(2, size * 0.14));
+        break;
+      case 'filled':
+      case 'banner':
+      case 'speech':
         break;
       default: {
         const unsupported: never = annotation.style;
         throw new Error(`Unsupported text style: ${unsupported}`);
       }
     }
-    for (const line of layout.lines) {
-      if (annotation.style === 'outlined') ctx.strokeText(line.text, line.x, line.y);
-      // No maxWidth argument: wrapping/clipping, never horizontal glyph squeezing.
-      ctx.fillText(line.text, line.x, line.y);
-    }
+    // No maxWidth argument: wrapping/clipping, never horizontal glyph squeezing.
+    for (const line of layout.lines) ctx.fillText(line.text, line.x, line.y);
   } finally {
     ctx.restore();
   }
