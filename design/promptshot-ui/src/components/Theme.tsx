@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { cx } from './cx';
+import { TipLayer } from './Display';
 
 export type ThemePref = 'dark' | 'light' | 'system';
 export type ResolvedTheme = 'dark' | 'light';
@@ -36,6 +37,7 @@ export function PsRoot({ initial = 'dark', className, children }: { initial?: Th
       <div className={cx('ps', 'ps-root', theme === 'light' && 'ps-light', className)} data-theme={theme}>
         <PsDefs />
         {children}
+        <TipLayer />
       </div>
     </Ctx.Provider>
   );

@@ -52,6 +52,15 @@ export function GooeyScroll({ children, orientation = 'vertical', ariaLabel = 'D
   const last = useRef(0);
   const drag = useRef<{ rect: DOMRect; scale: number } | null>(null);
   const [, redraw] = useReducer((x: number) => (x + 1) % 1e9, 0);
+  /* La barre n'apparaît qu'au survol ou pendant un défilement, puis s'efface. */
+  const [active, setActive] = useState(false);
+  const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wake = () => {
+    setActive(true);
+    if (idle.current) clearTimeout(idle.current);
+    idle.current = setTimeout(() => setActive(false), 900);
+  };
+  useEffect(() => () => { if (idle.current) clearTimeout(idle.current); }, []);
 
   const measure = useCallback(() => {
     const el = vp.current;
@@ -101,6 +110,7 @@ export function GooeyScroll({ children, orientation = 'vertical', ariaLabel = 'D
     const oldPos = thumbPos(g, scrollRef.current), newPos = thumbPos(g, s);
     scrollRef.current = s;
     if (!reduced && !drag.current) shed(st.current, g, oldPos, newPos);
+    if (g.max > 0) wake();
     redraw();
     loop();
   };
@@ -172,11 +182,11 @@ export function GooeyScroll({ children, orientation = 'vertical', ariaLabel = 'D
     tW = s.rfD + (baseW - s.rfD) * k;
     tA = center - tLen / 2;
   }
-  const idle = !s.held && s.reform >= 1 && !drag.current;
+  const resting = !s.held && s.reform >= 1 && !drag.current;
   const ease = 'cubic-bezier(.2,.8,.2,1)';
   const thumbStyle: CSSProperties = V
-    ? { top: tA, height: tLen, width: tW, left: (T - tW) / 2, transition: idle ? `width 140ms ${ease}, left 140ms ${ease}` : 'none' }
-    : { left: tA, width: tLen, height: tW, top: (T - tW) / 2, transition: idle ? `height 140ms ${ease}, top 140ms ${ease}` : 'none' };
+    ? { top: tA, height: tLen, width: tW, left: (T - tW) / 2, transition: resting ? `width 140ms ${ease}, left 140ms ${ease}` : 'none' }
+    : { left: tA, width: tLen, height: tW, top: (T - tW) / 2, transition: resting ? `height 140ms ${ease}, top 140ms ${ease}` : 'none' };
   const stretch = 1 + Math.min(0.45, Math.abs(s.vb) / 1200), cross = 1 / Math.sqrt(stretch);
   const pct = g.max ? Math.round((scrollRef.current / g.max) * 100) : 0;
   const fits = g.max <= 0;
@@ -187,7 +197,7 @@ export function GooeyScroll({ children, orientation = 'vertical', ariaLabel = 'D
         {children}
       </div>
       <div
-        className={['ps-lscroll__bar', s.held && 'is-held', fits && hideWhenFits && 'is-hidden'].filter(Boolean).join(' ')}
+        className={['ps-lscroll__bar', s.held && 'is-held', active && 'is-active', fits && hideWhenFits && 'is-hidden'].filter(Boolean).join(' ')}
         role="scrollbar"
         aria-orientation={orientation}
         aria-controls={vpId}

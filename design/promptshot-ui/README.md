@@ -76,3 +76,11 @@ Tests : `npx tsx tests/appFlow.test.ts`
 
 - Positionnement des infobulles et des menus contextuels : `@floating-ui/react` (`Tip` et `Menu` fournissent le visuel et le clavier).
 - Canevas d'annotation : Konva. Les couleurs viennent du Spectrum, la sélection de `--sel`.
+
+## Évolutions (passe « premium », lot B)
+
+- **Infobulles** : `IconButton` n'utilise plus l'infobulle native `title`. Il porte `data-tip` (et `data-tip-keys` via la prop `shortcut`, ex. `shortcut={['Ctrl','Z']}`). `PsRoot` monte `TipLayer`, qui affiche la bulle `.ps-tip` (avec `Kbd`) sous l'élément, au-dessus s'il manque de place, jamais coupée par un conteneur défilant. Tout élément peut porter `data-tip`.
+- **Scrollbar liquide** : barre fine (4 px, 8 px au survol), neutre (`--tx-3`), superposée au contenu (plus de colonne de 32 px), visible seulement au survol, pendant le défilement ou la saisie. `PARAMS.thickness` passe à 12.
+- **Toast** : `useOptionalToast()` renvoie `null` hors d'un `ToastProvider` (composants montés seuls, tests).
+- **Icônes** : `eye`, `eye-off`, `unlock`, `sidebar`.
+- **Thème clair** : les pastilles (`.ps-swatch`) ont un liseré, la blanche reste visible.
