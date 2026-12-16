@@ -23,7 +23,7 @@ static THREAD: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync
 // Joining here observes the worker's real exit before releasing its permit;
 // workers never await GUI execution (run_on_main_thread is dispatch-only).
 fn join_worker() {
-    let handle = THREAD.lock().unwrap().take();
+    let handle = THREAD.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
     if let Some(handle) = handle {
         let _ = handle.join();
     }
@@ -89,12 +89,12 @@ pub(super) fn start(
 ) -> Result<(), String> {
     let st = app.state::<CaptureState>();
     let thread = gui(&st)?;
-    if worker_busy() || st.scroll.lock().unwrap().is_some() || st.transparent.lock().unwrap().busy()
+    if worker_busy() || st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some() || st.transparent.lock().unwrap_or_else(std::sync::PoisonError::into_inner).busy()
     {
         return Err("Capture défilante occupée".into());
     }
     let monitor = {
-        let guard = st.session.lock().unwrap();
+        let guard = st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let s = guard.as_ref().ok_or("Sélection périmée")?;
         if !s.all_in_one
             || id != s.ocr_generation.to_string()
@@ -125,7 +125,7 @@ pub(super) fn start(
         return Err(format!("Placement des commandes impossible : {e}"));
     }
     super::end_session(app); // frozen pixels discarded; never fed into the stitcher
-    *st.scroll.lock().unwrap() = Some(Live {
+    *st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Live {
         id: id.clone(),
         owner: window.label().into(),
         rect,
@@ -150,7 +150,7 @@ pub(super) fn start(
         "scroll-started",
         json!({"sessionId":id,"initiator":window.label(),"axis":axis}),
     ) {
-        st.scroll.lock().unwrap().take();
+        st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         return Err(format!("Transition défilante impossible : {e}"));
     }
     // Restore only this compact HUD. Siblings and frozen desktop stay hidden.
@@ -167,7 +167,7 @@ pub(super) fn begin(app: &AppHandle, window: &WebviewWindow, id: String) -> Resu
     let st = app.state::<CaptureState>();
     gui(&st)?;
     {
-        let mut guard = st.scroll.lock().unwrap();
+        let mut guard = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let s = guard.as_mut().filter(|s| is_current(s, &id, window.label()))
             .ok_or("Session défilante périmée")?;
         if s.failed || s.cancelled.load(Ordering::SeqCst) {
@@ -197,7 +197,7 @@ fn fail(app: &AppHandle, s: &mut Live, error: String) {
 fn arm_timer(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<(), String> {
     let st = app.state::<CaptureState>();
     let (clock, started) = {
-        let guard = st.scroll.lock().unwrap();
+        let guard = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let s = guard
             .as_ref()
             .filter(|s| is_current(s, &id, window.label()))
@@ -243,7 +243,7 @@ fn arm_timer(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<(), 
             }
         });
     if let Err(e) = spawn {
-        let mut guard = st.scroll.lock().unwrap();
+        let mut guard = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(s) = guard.as_mut() {
             fail(app, s, format!("Timer indisponible : {e}"));
         }
@@ -255,7 +255,7 @@ fn arm_timer(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<(), 
 pub(super) fn step(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<(), String> {
     let st = app.state::<CaptureState>();
     gui(&st)?;
-    let guard = st.scroll.lock().unwrap();
+    let guard = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let s = guard
         .as_ref()
         .filter(|s| is_current(s, &id, window.label()))
@@ -311,7 +311,7 @@ fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
         return;
     }
     let (bytes, mut core, cancel, at, stop_at) = {
-        let mut guard = st.scroll.lock().unwrap();
+        let mut guard = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(s) = guard.as_mut().filter(|s| is_current(s, id, owner)) else {
             clock.release();
             return;
@@ -389,7 +389,7 @@ fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
             if a.run_on_main_thread(move || {
                 join_worker();
                 let st = b.state::<CaptureState>();
-                let mut guard = st.scroll.lock().unwrap();
+                let mut guard = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 let mut publish = false;
                 if let Some(s) = guard.as_mut().filter(|s| is_current(s, &id, &owner)) {
                     s.busy = false;
@@ -441,11 +441,11 @@ fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
             }
         });
     if let Ok(handle) = spawn {
-        *THREAD.lock().unwrap() = Some(handle);
+        *THREAD.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(handle);
     } else if let Err(e) = spawn {
         WORKER.store(false, Ordering::SeqCst);
         clock.release();
-        if let Some(s) = st.scroll.lock().unwrap().as_mut() {
+        if let Some(s) = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
             fail(app, s, format!("Worker indisponible : {e}"));
         }
     }
@@ -453,7 +453,7 @@ fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
 pub(super) fn stop(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<(), String> {
     let st = app.state::<CaptureState>();
     gui(&st)?;
-    let mut guard = st.scroll.lock().unwrap();
+    let mut guard = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let s = guard
         .as_mut()
         .filter(|s| is_current(s, &id, window.label()))
@@ -472,7 +472,7 @@ fn publish_ready(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<
     let st = app.state::<CaptureState>();
     gui(&st)?;
     let (core, cancel, origin) = {
-        let mut guard = st.scroll.lock().unwrap();
+        let mut guard = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let s = guard
             .as_mut()
             .filter(|s| is_current(s, &id, window.label()))
@@ -537,7 +537,7 @@ fn publish_ready(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<
             let queued = a.run_on_main_thread(move || {
                 join_worker();
                 let st = b.state::<CaptureState>();
-                let mut guard = st.scroll.lock().unwrap();
+                let mut guard = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 let Some(s) = guard.as_mut().filter(|s| is_current(s, &id, &owner)) else {
                     WORKER.store(false, Ordering::SeqCst);
                     return;
@@ -583,10 +583,10 @@ fn publish_ready(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<
             }
         });
     if let Ok(handle) = spawn {
-        *THREAD.lock().unwrap() = Some(handle);
+        *THREAD.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(handle);
     } else if let Err(e) = spawn {
         WORKER.store(false, Ordering::SeqCst);
-        let mut guard = st.scroll.lock().unwrap();
+        let mut guard = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(s) = guard.as_mut() {
             s.busy = false;
             fail(app, s, format!("Worker indisponible : {e}"));
@@ -607,7 +607,7 @@ fn hide_hud(window: &WebviewWindow) {
 pub(super) fn cancel(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<(), String> {
     let st = app.state::<CaptureState>();
     gui(&st)?;
-    let mut guard = st.scroll.lock().unwrap();
+    let mut guard = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if !guard
         .as_ref()
         .is_some_and(|s| is_current(s, &id, window.label()))

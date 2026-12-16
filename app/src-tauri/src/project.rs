@@ -233,7 +233,7 @@ fn open_path(app: &AppHandle, path: &Path) -> Result<(), String> {
         // In-memory only, serialized with generation invalidation in forget.
         // pending() must never expose a document before ready can show it.
         crate::editor::prepare_project(app, label);
-        app.state::<ProjectState>().windows.lock().unwrap().insert(
+        app.state::<ProjectState>().windows.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(
             label.into(),
             Project { assignment: assignment.clone(), accepted: false },
         );
@@ -278,7 +278,7 @@ pub async fn project_open(app: AppHandle) -> Result<bool, String> {
 #[tauri::command]
 pub fn project_accept(app: AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
     let st = app.state::<ProjectState>();
-    let mut windows = st.windows.lock().unwrap();
+    let mut windows = st.windows.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     windows
         .get_mut(window.label())
         .ok_or("Projet absent")?
@@ -288,7 +288,7 @@ pub fn project_accept(app: AppHandle, window: tauri::WebviewWindow) -> Result<()
 #[tauri::command]
 pub fn project_reject(app: AppHandle, window: tauri::WebviewWindow) {
     let st = app.state::<ProjectState>();
-    if let Some(p) = st.windows.lock().unwrap().remove(window.label()) {
+    if let Some(p) = st.windows.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(window.label()) {
         st.rejected
             .lock()
             .unwrap()
@@ -345,7 +345,7 @@ pub async fn project_save(
         {
             return Err("Choisissez un nom portant l’extension .pshot".into());
         }
-        if st.rejected.lock().unwrap().contains(&path) {
+        if st.rejected.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&path) {
             return Err("Ce projet a été refusé ; choisissez un autre fichier".into());
         }
         if let Some(p) = current.as_ref().filter(|p| Path::new(&p.path) == path) {
@@ -360,7 +360,7 @@ pub async fn project_save(
             return Err("Vérification de l’écriture échouée".into());
         }
         let path = path.to_string_lossy().into_owned();
-        st.windows.lock().unwrap().insert(
+        st.windows.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(
             label,
             Project {
                 assignment: Assignment {

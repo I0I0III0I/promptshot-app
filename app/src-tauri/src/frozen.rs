@@ -24,7 +24,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_PAINT => {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let hdc = BeginPaint(h, &mut ps);
-            let found = WINDOWS.lock().unwrap().iter().find(|e| e.0 == h as isize).copied();
+            let found = WINDOWS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().find(|e| e.0 == h as isize).copied();
             if let Some((_, src, w, hh)) = found { BitBlt(hdc, 0, 0, w, hh, src as HDC, 0, 0, SRCCOPY); }
             EndPaint(h, &ps);
             0
@@ -54,7 +54,7 @@ pub fn show(frames: &[Frame]) {
                 m.x, m.y, m.w, m.h, null_mut(), null_mut(), inst, null_mut(),
             );
             // Enregistrer avant d'afficher : WM_PAINT lit cette table (pas de verrou tenu pendant l'affichage).
-            WINDOWS.lock().unwrap().push((h as isize, f.dc() as isize, m.w, m.h));
+            WINDOWS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((h as isize, f.dc() as isize, m.w, m.h));
             SetWindowPos(h, HWND_TOPMOST, m.x, m.y, m.w, m.h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
             UpdateWindow(h);
         }
@@ -63,8 +63,8 @@ pub fn show(frames: &[Frame]) {
 
 /// Détruit les fenêtres figées. À appeler AVANT de libérer les images (Frame).
 pub fn close_all() {
-    let list: Vec<_> = std::mem::take(&mut *WINDOWS.lock().unwrap());
+    let list: Vec<_> = std::mem::take(&mut *WINDOWS.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
     for (h, ..) in list { unsafe { DestroyWindow(h as HWND) }; }
 }
 
-pub fn handles() -> Vec<isize> { WINDOWS.lock().unwrap().iter().map(|e| e.0).collect() }
+pub fn handles() -> Vec<isize> { WINDOWS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().map(|e| e.0).collect() }

@@ -17,7 +17,7 @@ pub(crate) fn failed() -> bool {
 /// Void callback boundary: diagnostic IO/serialization errors must not unwind COM.
 /// Disabled calls return before serialization, locking or filesystem access.
 pub(crate) fn callback(name: &str, bytes: impl FnOnce() -> io::Result<Vec<u8>>) {
-    if std::env::var_os("PROMPTSHOT_TEST_OUT").is_none() || failed() {
+    if crate::qa::var_os("PROMPTSHOT_TEST_OUT").is_none() || failed() {
         return;
     }
     if let Err(error) = bytes().and_then(|bytes| publish(name, &bytes)) {
@@ -28,7 +28,7 @@ pub(crate) fn callback(name: &str, bytes: impl FnOnce() -> io::Result<Vec<u8>>) 
 /// One bounded best-effort failure receipt, never a recursive publication/retry.
 /// Raw stderr uses fallible Write rather than eprintln!, which can itself panic.
 pub(crate) fn record_failure(name: &str, error: &io::Error) {
-    if std::env::var_os("PROMPTSHOT_TEST_OUT").is_none()
+    if crate::qa::var_os("PROMPTSHOT_TEST_OUT").is_none()
         || FAILED.swap(true, Ordering::AcqRel)
     {
         return;
@@ -65,7 +65,7 @@ pub(crate) fn reserve(trace: &Path) -> io::Result<()> {
     f.sync_all()?;
     // Configuration-only unit probes may prepare multiple independent contexts
     // without enabling runtime hooks. Bind only an explicitly enabled process.
-    if std::env::var_os("PROMPTSHOT_TEST_OUT").is_none() {
+    if crate::qa::var_os("PROMPTSHOT_TEST_OUT").is_none() {
         return Ok(());
     }
     DIRECTORY
@@ -76,11 +76,11 @@ pub(crate) fn reserve(trace: &Path) -> io::Result<()> {
 // No IO or mutex: phase hooks may enqueue only after the validated reservation.
 // Actual publication revalidates the witness/path on its independent writer.
 pub(crate) fn phase_enabled() -> bool {
-    DIRECTORY.get().is_some() && std::env::var_os("PROMPTSHOT_TEST_OUT").is_some()
+    DIRECTORY.get().is_some() && crate::qa::var_os("PROMPTSHOT_TEST_OUT").is_some()
 }
 
 fn validated_child() -> io::Result<&'static PathBuf> {
-    let trace = std::env::var_os("PROMPTSHOT_TEST_OUT")
+    let trace = crate::qa::var_os("PROMPTSHOT_TEST_OUT")
         .ok_or_else(|| io::Error::other("diagnostic guard absent"))?;
     let child = DIRECTORY
         .get()
@@ -110,7 +110,7 @@ fn validated_child() -> io::Result<&'static PathBuf> {
 
 pub(crate) fn publish(name: &str, bytes: &[u8]) -> io::Result<()> {
     // Ordinary non-test calls have no filesystem mutation or fallback.
-    if std::env::var_os("PROMPTSHOT_TEST_OUT").is_none() {
+    if crate::qa::var_os("PROMPTSHOT_TEST_OUT").is_none() {
         return Ok(());
     }
     let child = validated_child()?;

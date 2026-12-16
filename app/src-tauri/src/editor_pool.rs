@@ -33,21 +33,21 @@ impl<R> Default for Pool<R> {
 }
 impl<R> Pool<R> {
     pub fn ready(&self) -> Option<String> {
-        self.state.lock().unwrap().ready.clone()
+        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).ready.clone()
     }
     pub fn enqueue(&self, r: R) {
-        self.state.lock().unwrap().queue.push_back(r);
+        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).queue.push_back(r);
     }
     pub fn warm(&self) {
-        self.state.lock().unwrap().warm = true;
+        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).warm = true;
     }
     pub fn release(&self) -> Option<String> {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.warm = false;
         s.ready.take()
     }
     pub fn forget(&self, label: &str) {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((generation, cancelled)) = &mut s.external {
             if generation == label {
                 *cancelled = true;
@@ -61,7 +61,7 @@ impl<R> Pool<R> {
         }
     }
     pub fn begin_external(&self, label: String) -> bool {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if s.busy || s.external.is_some() {
             return false;
         }
@@ -72,7 +72,7 @@ impl<R> Pool<R> {
         true
     }
     pub fn release_external_builder(&self, label: &str) {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if s.building.as_deref() == Some(label) {
             s.busy = false;
             s.building = None;
@@ -81,7 +81,7 @@ impl<R> Pool<R> {
     /// Only in-memory publication is allowed here: no native call, dispatch,
     /// emit, or other callback which can pump/reenter forget.
     pub fn admit_external(&self, label: &str, publish: impl FnOnce()) -> bool {
-        let s = self.state.lock().unwrap();
+        let s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !matches!(&s.external, Some((l, false)) if l == label) {
             return false;
         }
@@ -90,7 +90,7 @@ impl<R> Pool<R> {
     }
     /// Linearize completion after all potentially reentrant notification work.
     pub fn finish_external(&self, label: &str) -> bool {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if s.external.as_ref().map(|(l, _)| l.as_str()) != Some(label) {
             return false;
         }
@@ -112,23 +112,23 @@ impl<R> Pool<R> {
         existing: impl Fn(&R) -> bool,
     ) {
         {
-            let mut s = self.state.lock().unwrap();
+            let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if s.busy {
                 return;
             }
             s.busy = true;
         }
         loop {
-            let front = self.state.lock().unwrap().queue.pop_front();
+            let front = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).queue.pop_front();
             if let Some(r) = front {
                 if existing(&r) {
                     complete(r, Ok(()));
                     continue;
                 }
-                self.state.lock().unwrap().queue.push_front(r);
+                self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).queue.push_front(r);
             }
             let (ready, request, pooled) = {
-                let mut s = self.state.lock().unwrap();
+                let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if s.queue.is_empty() && (s.ready.is_some() || !s.warm) {
                     s.busy = false;
                     return;
@@ -146,7 +146,7 @@ impl<R> Pool<R> {
             if let Some(label) = ready {
                 if !exists(&label) {
                     if let Some(r) = request {
-                        self.state.lock().unwrap().queue.push_front(r);
+                        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).queue.push_front(r);
                     }
                     continue;
                 }
@@ -157,20 +157,20 @@ impl<R> Pool<R> {
                     }
                     complete(r, result);
                 } else {
-                    self.state.lock().unwrap().ready = Some(label);
+                    self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).ready = Some(label);
                 }
                 continue;
             }
             let label = next();
             {
-                let mut s = self.state.lock().unwrap();
+                let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 s.building = Some(label.clone());
                 s.cancelled = false;
                 s.pooled = s.warm;
             }
             let built = create(&label);
             let (valid, errors) = {
-                let mut s = self.state.lock().unwrap();
+                let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 let valid = built.is_ok() && !s.cancelled;
                 s.building = None;
                 let errors = if valid {
@@ -193,7 +193,7 @@ impl<R> Pool<R> {
                     complete(r, Err(error.clone()));
                 }
             } else {
-                let retained = self.state.lock().unwrap().ready.as_deref() == Some(label.as_str());
+                let retained = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).ready.as_deref() == Some(label.as_str());
                 if !retained {
                     destroy(&label);
                 }

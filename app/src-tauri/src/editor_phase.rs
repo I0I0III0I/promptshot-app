@@ -17,7 +17,7 @@ mod queue_tests {
     fn full_and_disconnected_queue_return_without_product_lock_wait() {
         let (tx, rx) = sync_channel(1);
         let pool = std::sync::Mutex::new(());
-        let _held = pool.lock().unwrap();
+        let _held = pool.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let before = LOST.load(Ordering::Relaxed);
         try_enqueue(&tx, json!({"first":true}));
         try_enqueue(&tx, json!({"overflow":true}));

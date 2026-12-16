@@ -63,18 +63,18 @@ pub(crate) struct EditorSnapshot {
 impl QuickState {
     /// Épingler n'admet que les cartes Quick actuelles, jamais un ID d'une autre fenêtre.
     pub(crate) fn active_snapshot(&self, id: u64) -> Option<Arc<EditorSnapshot>> {
-        let items = self.items.lock().unwrap();
+        let items = self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let it = items.iter().find(|i| i.id == id)?;
         Some(Arc::new(EditorSnapshot { png: it.png.clone(), thumb: it.thumb.clone(), info: it.info() }))
     }
     pub(crate) fn editor_original(&self,label:&str)->Option<Vec<u8>>{
-        self.editors.lock().unwrap().get(label).map(|s|s.png.as_ref().clone())
+        self.editors.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(label).map(|s|s.png.as_ref().clone())
     }
     pub(crate) fn editor_snapshot(&self, id: u64) -> Option<Arc<EditorSnapshot>> {
         // Même ordre que push : items -> closed. Aucun appel de fenêtre sous ces verrous.
-        let items = self.items.lock().unwrap();
-        let closed = self.closed.lock().unwrap();
-        let editors = self.editors.lock().unwrap();
+        let items = self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let closed = self.closed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let editors = self.editors.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(snapshot) = editors.values().find(|s| s.info.id == id) {
             return Some(Arc::clone(snapshot));
         }
@@ -83,28 +83,28 @@ impl QuickState {
     }
 
     pub(crate) fn pin_editor(&self, label: &str, snapshot: Arc<EditorSnapshot>) {
-        self.editors.lock().unwrap().insert(label.to_owned(), snapshot);
+        self.editors.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(label.to_owned(), snapshot);
     }
 
     pub(crate) fn forget_editor(&self, label: &str) {
-        self.editors.lock().unwrap().remove(label);
+        self.editors.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(label);
     }
 
     fn image(&self, id: u64, full: bool) -> Option<Vec<u8>> {
         let pick = |i: &Item| if full { i.png.as_ref().clone() } else { i.thumb.as_ref().clone() };
-        let items = self.items.lock().unwrap();
-        let closed = self.closed.lock().unwrap();
+        let items = self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let closed = self.closed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         items.iter().chain(closed.iter()).find(|i| i.id == id).map(pick).or_else(|| {
-            self.editors.lock().unwrap().values().find(|s| s.info.id == id)
+            self.editors.lock().unwrap_or_else(std::sync::PoisonError::into_inner).values().find(|s| s.info.id == id)
                 .map(|s| if full { s.png.as_ref().clone() } else { s.thumb.as_ref().clone() })
         })
     }
 
     fn info(&self, id: u64) -> Option<ItemInfo> {
-        let items = self.items.lock().unwrap();
-        let closed = self.closed.lock().unwrap();
+        let items = self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let closed = self.closed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         items.iter().chain(closed.iter()).find(|i| i.id == id).map(Item::info).or_else(|| {
-            self.editors.lock().unwrap().values().find(|s| s.info.id == id).map(|s| s.info.clone())
+            self.editors.lock().unwrap_or_else(std::sync::PoisonError::into_inner).values().find(|s| s.info.id == id).map(|s| s.info.clone())
         })
     }
 }
@@ -173,7 +173,7 @@ pub(crate) fn push_encoded_with_presentation(app: &AppHandle, mode: Mode, rect: 
     let (png, thumb) = (Arc::new(png), Arc::new(thumb));
     crate::history_adapter::capture(app, id, at, mode, &png, &thumb);
     {
-        let mut items = st.items.lock().unwrap();
+        let mut items = st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         items.push(Item { id, png, thumb, w, h, at, mode, saved: None, copied: false, monitor, presentation_shadow });
         while items.len() > MAX_CARDS {
             let old = items.remove(0);
@@ -191,7 +191,7 @@ pub(crate) fn restore_history_snapshot(st: &QuickState, entry: crate::history_st
     let at = UNIX_EPOCH.checked_add(std::time::Duration::from_millis(millis)).ok_or("date historique invalide")?;
     let monitor = mons.iter().find(|m| m.contains(cx,cy)).or_else(|| mons.iter().find(|m|m.primary)).or_else(||mons.first()).cloned().ok_or("aucun écran disponible pour restaurer la capture")?;
     let id = st.next.fetch_add(1, Ordering::SeqCst) + 1;
-    let mut items = st.items.lock().unwrap();
+    let mut items = st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     items.push(Item { id, png: Arc::new(entry.original), thumb: Arc::new(entry.thumbnail), w: entry.record.width, h: entry.record.height, at, mode, saved: None, copied: false, monitor, presentation_shadow: None });
     while items.len() > MAX_CARDS { remember_closed(st, items.remove(0)); }
     Ok(id)
@@ -203,7 +203,7 @@ pub(crate) fn restore_history(app: &AppHandle, entry: crate::history_store::Entr
 }
 
 fn remember_closed(st: &QuickState, it: Item) {
-    let mut c = st.closed.lock().unwrap();
+    let mut c = st.closed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     c.push(it);
     while c.len() > MAX_CLOSED { c.remove(0); }
 }
@@ -215,7 +215,7 @@ fn changed(app: &AppHandle) {
 }
 
 fn list(app: &AppHandle) -> Vec<ItemInfo> {
-    app.state::<QuickState>().items.lock().unwrap().iter().map(Item::info).collect()
+    app.state::<QuickState>().items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().map(Item::info).collect()
 }
 
 fn hide(app: &AppHandle) {
@@ -227,7 +227,7 @@ fn hide(app: &AppHandle) {
 }
 
 fn with_item<T>(st: &QuickState, id: u64, f: impl FnOnce(&mut Item) -> T) -> Result<T, String> {
-    let mut items = st.items.lock().unwrap();
+    let mut items = st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let it = items.iter_mut().find(|i| i.id == id).ok_or("capture introuvable")?;
     Ok(f(it))
 }
@@ -298,7 +298,7 @@ pub fn quick_save(app: AppHandle, id: u64, st: State<'_, QuickState>) -> Result<
 #[tauri::command]
 pub fn quick_close(app: AppHandle, id: u64, st: State<'_, QuickState>) -> Result<(), String> {
     let it = {
-        let mut items = st.items.lock().unwrap();
+        let mut items = st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let k = items.iter().position(|i| i.id == id).ok_or("capture introuvable")?;
         items.remove(k)
     };
@@ -311,8 +311,8 @@ pub fn quick_close(app: AppHandle, id: u64, st: State<'_, QuickState>) -> Result
 fn restore_closed(st: &QuickState, mons: &[Monitor], (cx, cy): (i32, i32)) -> Result<bool, String> {
     // Même ordre que push/editor_snapshot. Résoudre avant de retirer la capture :
     // une topologie vide doit laisser une restauration ultérieure possible.
-    let mut items = st.items.lock().unwrap();
-    let mut closed = st.closed.lock().unwrap();
+    let mut items = st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut closed = st.closed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(last) = closed.last() else { return Ok(false) };
     // szDevice (Monitor.name), pas l'index d'énumération ni les coordonnées :
     // reprendre la géométrie et le DPI actuels même après réorganisation.
@@ -346,7 +346,7 @@ pub fn restore(app: &AppHandle) {
 pub fn quick_restore(app: AppHandle) -> Result<(), String> { try_restore(&app) }
 
 pub fn annotate_last(app: &AppHandle) {
-    let id = app.state::<QuickState>().items.lock().unwrap().last().map(|i| i.id);
+    let id = app.state::<QuickState>().items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).last().map(|i| i.id);
     if let Some(id) = id { let app=app.clone();tauri::async_runtime::spawn(async move {if let Err(e)=quick_annotate(app,id).await{eprintln!("annoter : {e}");}}); }
 }
 
@@ -394,7 +394,7 @@ pub async fn quick_annotate(app: AppHandle, id: u64) -> Result<(), String> {
 
 fn annotated(app:&AppHandle,id:u64){
     let st=app.state::<QuickState>();
-    let it={let mut items=st.items.lock().unwrap();items.iter().position(|i|i.id==id).map(|k|items.remove(k))};
+    let it={let mut items=st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);items.iter().position(|i|i.id==id).map(|k|items.remove(k))};
     if let Some(it)=it{remember_closed(&st,it);changed(app);}
 }
 
@@ -402,7 +402,7 @@ fn annotated(app:&AppHandle,id:u64){
 /// l'écran de la dernière capture, à 24 px du bord (design), sans prendre le focus.
 #[tauri::command]
 pub fn quick_layout(app: AppHandle, w: f64, h: f64, rects: Option<serde_json::Value>, st: State<'_, QuickState>) -> Result<(), String> {
-    let Some(mon) = st.items.lock().unwrap().last().map(|i| i.monitor.clone()) else { hide(&app); return Ok(()) };
+    let Some(mon) = st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).last().map(|i| i.monitor.clone()) else { hide(&app); return Ok(()) };
     let settings = crate::settings::snapshot(&app);
     let right = settings.quick_access_position == "bottom-right";
     let (wl, wt, wr, wb) = screen::work_area(&mon);
@@ -450,14 +450,14 @@ mod editor_lifetime_tests {
     #[test]
     fn pinned_original_is_window_owned_and_outlives_quick_eviction() {
         let st = QuickState::default();
-        st.items.lock().unwrap().push(item(1));
+        st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(item(1));
         let pins = crate::pinned::PinnedState::default();
         let snapshot = st.active_snapshot(1).unwrap();
         let weak = Arc::downgrade(&snapshot);
         let a = pins.retain(snapshot);
         let b = pins.retain(st.active_snapshot(1).unwrap());
         let payload = Arc::downgrade(&pins.original(&a).unwrap());
-        let it = st.items.lock().unwrap().remove(0); remember_closed(&st, it);
+        let it = st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(0); remember_closed(&st, it);
         for id in 2..=12 { remember_closed(&st, item(id)); }
         assert!(st.active_snapshot(1).is_none());
         assert!(st.image(1, true).is_none(), "pins must not leak into global ID lookup");
@@ -471,12 +471,12 @@ mod editor_lifetime_tests {
         pins.forget(&b);
         assert!(payload.upgrade().is_none(), "last owner must release the original buffer");
         assert!(pins.original(&b).is_none());
-        assert_eq!(st.closed.lock().unwrap().len(), MAX_CLOSED);
+        assert_eq!(st.closed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len(), MAX_CLOSED);
     }
 
     #[test]
     fn failed_pinned_creation_releases_reservation_without_consuming_source() {
-        let st = QuickState::default(); st.items.lock().unwrap().push(item(1));
+        let st = QuickState::default(); st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(item(1));
         let pins = crate::pinned::PinnedState::default();
         let snapshot = st.active_snapshot(1).unwrap();
         let weak = Arc::downgrade(&snapshot);
@@ -484,20 +484,20 @@ mod editor_lifetime_tests {
         pins.forget(&label); // same rollback used by build failure
         assert!(weak.upgrade().is_none());
         assert!(pins.original(&label).is_none());
-        assert_eq!(st.items.lock().unwrap().len(), 1);
+        assert_eq!(st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len(), 1);
         assert_eq!(st.image(1, true), Some(vec![1; 12]));
         assert!(st.active_snapshot(999).is_none());
     }
 
     #[test]
     fn pin_admission_rejects_other_callers_and_editor_only_ids() {
-        let st = QuickState::default(); st.items.lock().unwrap().push(item(1));
+        let st = QuickState::default(); st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(item(1));
         assert!(crate::pinned::admit("quick", &st, 1).is_ok());
         for caller in ["hub", "editor-1", "pinned-1", "quick-extra"] {
             assert!(crate::pinned::admit(caller, &st, 1).is_err());
         }
         st.pin_editor("editor-1", st.editor_snapshot(1).unwrap());
-        let it = st.items.lock().unwrap().remove(0); remember_closed(&st, it);
+        let it = st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(0); remember_closed(&st, it);
         assert!(crate::pinned::admit("quick", &st, 1).is_err());
         assert!(st.editor_original("editor-1").is_some());
     }
@@ -510,8 +510,8 @@ mod editor_lifetime_tests {
             x: 4, ..original.clone() };
         remember_closed(&st, item(1));
         assert_eq!(restore_closed(&st, &[original.clone(), other], (5, 1)), Ok(true));
-        assert_eq!(st.items.lock().unwrap().last().unwrap().monitor, original);
-        assert!(st.closed.lock().unwrap().is_empty());
+        assert_eq!(st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).last().unwrap().monitor, original);
+        assert!(st.closed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty());
     }
 
     #[test]
@@ -524,7 +524,7 @@ mod editor_lifetime_tests {
         let replacement = Monitor { name: "replacement".into(), ..original };
         remember_closed(&st, item(1));
         assert_eq!(restore_closed(&st, &[replacement, moved.clone()], (1, 1)), Ok(true));
-        let items = st.items.lock().unwrap();
+        let items = st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         assert_eq!(items[0].monitor, moved);
         let settings = crate::settings::Settings::default();
         assert_eq!(layout_rect((-1920, -100, 0, 980), items[0].monitor.scale,
@@ -539,7 +539,7 @@ mod editor_lifetime_tests {
             x: -100, y: -20, w: 100, h: 100, scale: 1.5 };
         remember_closed(&st, item(1));
         assert_eq!(restore_closed(&st, &[primary, cursor.clone()], (-50, 0)), Ok(true));
-        assert_eq!(st.items.lock().unwrap()[0].monitor, cursor);
+        assert_eq!(st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[0].monitor, cursor);
     }
 
     #[test]
@@ -550,7 +550,7 @@ mod editor_lifetime_tests {
             ..item(1).monitor };
         remember_closed(&st, item(1));
         assert_eq!(restore_closed(&st, &[first, primary.clone()], (999, 999)), Ok(true));
-        assert_eq!(st.items.lock().unwrap()[0].monitor, primary);
+        assert_eq!(st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[0].monitor, primary);
     }
 
     #[test]
@@ -559,8 +559,8 @@ mod editor_lifetime_tests {
         remember_closed(&st, item(1));
         assert_eq!(restore_closed(&st, &[], (1, 1)),
             Err("aucun écran disponible pour restaurer la capture".into()));
-        assert!(st.items.lock().unwrap().is_empty());
-        let closed = st.closed.lock().unwrap();
+        assert!(st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty());
+        let closed = st.closed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         assert_eq!(closed.len(), 1);
         assert_eq!(closed[0].id, 1);
         assert_eq!(closed[0].monitor, item(1).monitor);
@@ -572,27 +572,27 @@ mod editor_lifetime_tests {
         let available = Monitor { name: "available".into(), primary: false, ..item(1).monitor };
         remember_closed(&st, item(1));
         assert_eq!(restore_closed(&st, &[available.clone()], (999, 999)), Ok(true));
-        assert_eq!(st.items.lock().unwrap()[0].monitor, available);
+        assert_eq!(st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[0].monitor, available);
     }
 
     #[test]
     fn restore_empty_history_is_noop_even_without_monitors() {
         let st = QuickState::default();
         assert_eq!(restore_closed(&st, &[], (0, 0)), Ok(false));
-        assert!(st.items.lock().unwrap().is_empty());
+        assert!(st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty());
     }
 
     #[test]
     fn restore_preserves_lifo_payload_and_bounded_stacks() {
         let st = QuickState::default();
-        st.items.lock().unwrap().extend((1..=3).map(item));
+        st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend((1..=3).map(item));
         for id in 4..=8 { remember_closed(&st, item(id)); }
         let before = serde_json::to_value(st.info(8).unwrap()).unwrap();
         let png = st.image(8, true);
         let thumb = st.image(8, false);
         assert_eq!(restore_closed(&st, &[item(1).monitor], (0, 0)), Ok(true));
-        assert_eq!(st.items.lock().unwrap().iter().map(|i| i.id).collect::<Vec<_>>(), vec![2, 3, 8]);
-        assert_eq!(st.closed.lock().unwrap().iter().map(|i| i.id).collect::<Vec<_>>(), vec![4, 5, 6, 7, 1]);
+        assert_eq!(st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().map(|i| i.id).collect::<Vec<_>>(), vec![2, 3, 8]);
+        assert_eq!(st.closed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().map(|i| i.id).collect::<Vec<_>>(), vec![4, 5, 6, 7, 1]);
         assert_eq!(serde_json::to_value(st.info(8).unwrap()).unwrap(), before);
         assert_eq!(st.image(8, true), png);
         assert_eq!(st.image(8, false), thumb);
@@ -656,25 +656,25 @@ mod editor_lifetime_tests {
         let png=crate::window_pixels::transparent_png(&raster).unwrap();
         let thumb=crate::window_pixels::thumbnail_png(&raster).unwrap();
         let mut i=item(1);i.w=4;i.h=1;i.png=Arc::new(png.clone());i.thumb=Arc::new(thumb.clone());i.mode=Mode::Window;
-        let st=QuickState::default();st.items.lock().unwrap().push(i);
+        let st=QuickState::default();st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(i);
         st.pin_editor("SYNTH-alpha-editor",st.editor_snapshot(1).unwrap());
-        let i=st.items.lock().unwrap().remove(0);remember_closed(&st,i);
+        let i=st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(0);remember_closed(&st,i);
         assert_eq!(st.image(1,true).unwrap(),png);assert_eq!(st.image(1,false).unwrap(),thumb);
         let bytes=encode(&st.image(1,true).unwrap(),false).unwrap();
         assert_eq!(image::load_from_memory(&bytes).unwrap().to_rgba8().as_raw(),&raster.rgba);
         let dir=tempfile::tempdir().unwrap();
         let mut settings=crate::settings::Settings::default();settings.image_format="png".into();settings.save_directory=dir.path().to_string_lossy().into_owned();
         let saved=save_capture(&settings,&bytes,UNIX_EPOCH).unwrap();assert_eq!(std::fs::read(saved).unwrap(),png);
-        st.closed.lock().unwrap().clear();assert_eq!(st.editor_original("SYNTH-alpha-editor").unwrap(),png);
+        st.closed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();assert_eq!(st.editor_original("SYNTH-alpha-editor").unwrap(),png);
     }
 
     #[test]
     fn destroyed_window_releases_only_its_own_assets() {
         let st = QuickState::default();
-        st.items.lock().unwrap().extend([item(1), item(2)]);
+        st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend([item(1), item(2)]);
         st.pin_editor("editor-1", st.editor_snapshot(1).unwrap());
         st.pin_editor("editor-2", st.editor_snapshot(2).unwrap());
-        st.items.lock().unwrap().clear();
+        st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
         st.forget_editor("editor-pool");
         st.forget_editor("editor-1");
         assert!(st.image(1, true).is_none());
@@ -689,14 +689,14 @@ mod editor_lifetime_tests {
     #[test]
     fn late_destroy_of_old_owner_does_not_release_reopened_capture() {
         let st = QuickState::default();
-        st.items.lock().unwrap().push(item(1));
+        st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(item(1));
         let snapshot = st.editor_snapshot(1).unwrap();
         let weak = Arc::downgrade(&snapshot);
         st.pin_editor("editor-old", snapshot);
         let reopened = st.editor_snapshot(1).unwrap();
         assert!(Arc::ptr_eq(&weak.upgrade().unwrap(), &reopened));
         st.pin_editor("editor-new", reopened);
-        st.items.lock().unwrap().clear();
+        st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
         st.forget_editor("editor-old");
         st.forget_editor("editor-old");
         assert_eq!(st.image(1, true), Some(vec![1; 12]));
@@ -713,13 +713,13 @@ mod editor_lifetime_tests {
         let weak = Arc::downgrade(&prepared);
         drop(prepared); // create() failed, before a window could own it.
         assert!(weak.upgrade().is_none());
-        assert!(st.editors.lock().unwrap().is_empty());
-        assert_eq!(st.closed.lock().unwrap().len(), 1);
+        assert!(st.editors.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty());
+        assert_eq!(st.closed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len(), 1);
         assert!(st.editor_snapshot(999).is_none());
         st.pin_editor("editor-retry", st.editor_snapshot(1).unwrap());
         st.forget_editor("editor-retry");
         assert!(st.info(1).is_some(), "closing an editor must not erase restore history");
-        st.closed.lock().unwrap().clear();
+        st.closed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
         assert!(st.image(1, true).is_none());
     }
 
@@ -727,13 +727,13 @@ mod editor_lifetime_tests {
     fn multiple_open_captures_outlive_history_and_release_independently() {
         let st = QuickState::default();
         for id in 1..=8 {
-            st.items.lock().unwrap().push(item(id));
+            st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(item(id));
             st.pin_editor(&format!("editor-{id}"), st.editor_snapshot(id).unwrap());
-            let it = st.items.lock().unwrap().remove(0);
+            let it = st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(0);
             remember_closed(&st, it);
         }
         for id in 9..=16 { remember_closed(&st, item(id)); }
-        assert_eq!(st.closed.lock().unwrap().len(), MAX_CLOSED);
+        assert_eq!(st.closed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len(), MAX_CLOSED);
         for id in 1..=8 {
             assert_eq!(st.image(id, true), Some(vec![id as u8; 12]));
             assert_eq!(st.image(id, false), Some(vec![id as u8; 3]));
@@ -742,7 +742,7 @@ mod editor_lifetime_tests {
             assert!(st.image(id, true).is_none());
             assert!(st.info(id).is_none());
         }
-        assert!(st.editors.lock().unwrap().is_empty());
+        assert!(st.editors.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty());
     }
 
     fn item(id: u64) -> Item {
@@ -758,13 +758,13 @@ mod editor_lifetime_tests {
     #[test]
     fn editor_assets_survive_bounded_history_eviction() {
         let st = QuickState::default();
-        st.items.lock().unwrap().push(item(1));
+        st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(item(1));
         let snapshot = st.editor_snapshot(1).unwrap();
         st.pin_editor("editor-1", snapshot);
-        let it = st.items.lock().unwrap().remove(0);
+        let it = st.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(0);
         remember_closed(&st, it);
         for id in 2..=12 { remember_closed(&st, item(id)); }
-        assert_eq!(st.closed.lock().unwrap().len(), MAX_CLOSED);
+        assert_eq!(st.closed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len(), MAX_CLOSED);
         assert_eq!(st.image(1, true), Some(vec![1; 12]));
         assert_eq!(st.image(1, false), Some(vec![1; 3]));
         assert_eq!(serde_json::to_value(st.info(1).unwrap()).unwrap(), json!({

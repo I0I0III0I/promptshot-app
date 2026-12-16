@@ -24,17 +24,17 @@ impl PinnedState {
     // Labels are never reused: a late Destroyed cannot release a newer owner.
     pub(crate) fn retain(&self, snapshot: Arc<EditorSnapshot>) -> String {
         let label = format!("pinned-{}", self.next.fetch_add(1, Ordering::Relaxed) + 1);
-        self.owners.lock().unwrap().insert(label.clone(), Owned { snapshot, closing: false });
+        self.owners.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(label.clone(), Owned { snapshot, closing: false });
         label
     }
 
     pub(crate) fn original(&self, label: &str) -> Option<Arc<Vec<u8>>> {
-        self.owners.lock().unwrap().get(label).map(|s| s.snapshot.png.clone())
+        self.owners.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(label).map(|s| s.snapshot.png.clone())
     }
 
     fn request_close(&self, label: &str, native: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
         let was_closing = {
-            let mut owners = self.owners.lock().unwrap();
+            let mut owners = self.owners.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let Some(owner) = owners.get_mut(label) else { return Ok(()); };
             let previous = owner.closing;
             owner.closing = true;
@@ -42,14 +42,14 @@ impl PinnedState {
         };
         let result = native(); // A pending close explicitly resubmits, without freeing the original.
         if result.is_err() {
-            if let Some(owner) = self.owners.lock().unwrap().get_mut(label) { owner.closing = was_closing; }
+            if let Some(owner) = self.owners.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_mut(label) { owner.closing = was_closing; }
         }
         result
     }
 
 
     pub(crate) fn forget(&self, label: &str) {
-        self.owners.lock().unwrap().remove(label);
+        self.owners.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(label);
     }
 }
 

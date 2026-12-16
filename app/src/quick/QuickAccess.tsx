@@ -6,6 +6,7 @@ import { observeSettings } from '../settings/observe';
 import { defaults, type Settings } from '../settings/model';
 import { CARD_WIDTH, formatAgo, formatBytes, formatMeta, thumbHeight, type CardSize } from './format';
 import './quick.css';
+import { QA_REPORTS } from '../qa';
 
 interface Item { id: number; w: number; h: number; bytes: number; at: number; mode: string; saved: string | null; copied: boolean; presentationShadow?: boolean }
 
@@ -46,7 +47,7 @@ export function QuickAccess() {
     const report = () => {
       if (!items.length) return;
       const rects: Record<string, number[]> = {};
-      el.querySelectorAll<HTMLElement>('[data-qa]').forEach((n) => {
+      if (QA_REPORTS) el.querySelectorAll<HTMLElement>('[data-qa]').forEach((n) => {
         const r = n.getBoundingClientRect();
         rects[n.dataset.qa!] = [r.left, r.top, r.width, r.height];
       });

@@ -33,11 +33,11 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 pub fn active() -> bool {
-    SESSION.lock().unwrap().is_some()
+    SESSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some()
 }
 
 fn finish(result: Outcome) {
-    let session = SESSION.lock().unwrap().take();
+    let session = SESSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
     if let Some(s) = session {
         // Remove windows BEFORE releasing frames, and never hold the mutex during DestroyWindow.
         unsafe {
@@ -80,7 +80,7 @@ pub fn cancel_screen_color(
         if matches {
             finish(Ok(None));
         } else {
-            CANCELLED.lock().unwrap().remember(&owner, &request);
+            CANCELLED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remember(&owner, &request);
         }
     })
     .map_err(|e| e.to_string())
@@ -95,7 +95,7 @@ pub async fn pick_screen_color(app: AppHandle, window: WebviewWindow, request: S
     let (sender, receiver) = mpsc::channel();
     let a = app.clone();
     app.run_on_main_thread(move || {
-        if CANCELLED.lock().unwrap().take(&owner, &request) {
+        if CANCELLED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take(&owner, &request) {
             let _ = sender.send(Ok(None));
             return;
         }
@@ -140,7 +140,7 @@ fn start(owner: String, request: String, sender: mpsc::Sender<Outcome>) {
             wc.lpszClassName = class.as_ptr();
             RegisterClassW(&wc);
         });
-        *SESSION.lock().unwrap() = Some(Session {
+        *SESSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Session {
             owner,
             request,
             frames,
@@ -177,7 +177,7 @@ fn start(owner: String, request: String, sender: mpsc::Sender<Outcome>) {
                 return;
             }
             let attached = {
-                let mut guard = SESSION.lock().unwrap();
+                let mut guard = SESSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if let Some(s) = guard.as_mut() {
                     s.windows.push(h as isize);
                     true
@@ -191,7 +191,7 @@ fn start(owner: String, request: String, sender: mpsc::Sender<Outcome>) {
                 return;
             }
         }
-        let windows = SESSION.lock().unwrap().as_ref().unwrap().windows.clone();
+        let windows = SESSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().unwrap().windows.clone();
         for (h, m) in windows.iter().zip(&mons) {
             screen::place(*h as HWND, m, true);
             UpdateWindow(*h as HWND);
@@ -211,7 +211,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_PAINT => {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let dc = BeginPaint(h, &mut ps);
-            if let Some(s) = SESSION.lock().unwrap().as_ref() {
+            if let Some(s) = SESSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
                 if let Some(i) = s.windows.iter().position(|w| *w == h as isize) {
                     let f = &s.frames[i];
                     BitBlt(dc, 0, 0, f.mon.w, f.mon.h, f.dc(), 0, 0, SRCCOPY);
@@ -221,7 +221,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             0
         }
         WM_LBUTTONDOWN => {
-            if let Some(s) = SESSION.lock().unwrap().as_mut() {
+            if let Some(s) = SESSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
                 s.gesture.press();
             }
             SetCapture(h);
@@ -230,7 +230,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_LBUTTONUP => {
             let (x, y) = screen::cursor();
             let result = {
-                let mut guard = SESSION.lock().unwrap();
+                let mut guard = SESSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 guard.as_mut().and_then(|s| {
                     if !s.gesture.release() {
                         return None;

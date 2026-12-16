@@ -1,4 +1,5 @@
 //! PromptShot : socle de l'application (zone de notification, raccourci global, navigation).
+mod qa;
 mod history_policy;
 mod history_store;
 mod history_witness;
@@ -52,21 +53,21 @@ fn select_private_history_root(
 
 pub fn run() {
     let mut context = tauri::generate_context!();
-    test_webview_profile::prepare(&mut context, std::env::var_os("PROMPTSHOT_TEST_OUT"))
+    test_webview_profile::prepare(&mut context, crate::qa::var_os("PROMPTSHOT_TEST_OUT"))
         .expect("profil WebView de test invalide : lancement refusé");
     // Handoff authority arrives only on the explicitly inherited owner pipe.
     // The unchanged prepare above still exclusively reserves this NEW profile.
     let guarded_udf = match &context.config().app.app_directories_override {
         Some(tauri::utils::config::AppDirectoriesOverride::Root(root))
-            if std::env::var_os("PROMPTSHOT_TEST_OUT").is_some() => Some(root.as_path()),
+            if crate::qa::var_os("PROMPTSHOT_TEST_OUT").is_some() => Some(root.as_path()),
         _ => None,
     };
     let handoff = test_history_handoff::prepare(
         guarded_udf.and_then(std::path::Path::parent), guarded_udf,
-        std::env::var_os("PROMPTSHOT_TEST_HISTORY_HANDOFF_HANDLE"),
+        crate::qa::var_os("PROMPTSHOT_TEST_HISTORY_HANDOFF_HANDLE"),
     ).map_err(|e|e.to_string());
     let private_history_root = select_private_history_root(handoff, ||
-        test_webview_profile::reserve_history(&context, std::env::var_os("PROMPTSHOT_TEST_OUT"))
+        test_webview_profile::reserve_history(&context, crate::qa::var_os("PROMPTSHOT_TEST_OUT"))
     ).expect("racine/handoff historique privé invalide : lancement refusé");
     let builder = tauri::Builder::default()
         .manage(capture::CaptureState::default())
@@ -80,7 +81,7 @@ pub fn run() {
         .register_uri_scheme_protocol("quick", |ctx, req| {
             let started=std::time::Instant::now();
             let png=quick::thumb(ctx.app_handle(), req.uri().path());
-            if std::env::var("PROMPTSHOT_TEST_OUT").is_ok() && req.uri().path().ends_with("/full") {
+            if crate::qa::var("PROMPTSHOT_TEST_OUT").is_ok() && req.uri().path().ends_with("/full") {
                 if let Some(id)=req.uri().path().trim_start_matches('/').split('/').next().and_then(|s|s.parse::<u64>().ok()) {
                     capture::test_hook_pub(&format!("image_{id}.json"),&serde_json::json!({
                         "capture_id":id,"handler_ms":started.elapsed().as_secs_f64()*1000.0,
@@ -102,8 +103,8 @@ pub fn run() {
             if test_fixture::inject_if_requested(app,&args) { return; }
             // « --restore » ramène la dernière capture fermée (comme le menu de notification).
             if args.iter().any(|a| a == "--restore") { quick::restore(app); return; }
-            // « --annotate » : éditeur sur la dernière capture de la pile (bancs de test).
-            if args.iter().any(|a| a == "--annotate") { quick::annotate_last(app); return; }
+            // « --annotate » : éditeur sur la dernière capture de la pile (bancs de test, build QA seulement).
+            if qa::ENABLED && args.iter().any(|a| a == "--annotate") { quick::annotate_last(app); return; }
             let mode = args.iter().position(|a| a == "--capture")
                 .and_then(|i| args.get(i + 1)).and_then(|m| capture::Mode::parse(m)).unwrap_or(capture::Mode::Area);
             capture::trigger(app, mode, 0);

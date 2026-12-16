@@ -314,13 +314,13 @@ fn worker(
         Ok(store)
     });
     {
-        let mut s = status.lock().unwrap();
+        let mut s = status.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.ready = store.is_ok();
         s.initialization_error = store.as_ref().err().copied();
     }
     if let Ok(store) = &store {
         let result = purge(store, clock());
-        status.lock().unwrap().purge = result;
+        status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).purge = result;
     }
     let mut last_purge = Instant::now();
     let mut cursor: Option<(u64, ListCursor)> = None;
@@ -334,7 +334,7 @@ fn worker(
         if work.is_none() || last_purge.elapsed() >= interval {
             if let Ok(store) = &store {
                 let result = purge(store, clock());
-                status.lock().unwrap().purge = result;
+                status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).purge = result;
             }
             last_purge = Instant::now();
         }
@@ -394,7 +394,7 @@ fn worker(
                             DeleteOutcome::Absent => Deleted::Absent,
                             DeleteOutcome::Erased => Deleted::Erased,
                             _ => {
-                                status.lock().unwrap().purge.deferred += 1;
+                                status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).purge.deferred += 1;
                                 Deleted::PurgeDeferred
                             }
                         })
@@ -404,7 +404,7 @@ fn worker(
             },
         };
         if let Some(quick_id) = captured {
-            let mut s = status.lock().unwrap();
+            let mut s = status.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if matches!(s.last_capture, Some(CaptureState::Pending { quick_id: pending }) if pending == quick_id)
             {
                 s.last_capture = Some(match &result {

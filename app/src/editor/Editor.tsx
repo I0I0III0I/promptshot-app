@@ -38,6 +38,7 @@ import {FontPicker} from './FontPicker';
 import {LocalFonts,FONT_CHOICES,missingLocalFonts} from './localFonts';
 import {ConfirmClose,type CloseChoice} from './ConfirmClose';
 import './editor.css';
+import { QA_REPORTS } from '../qa';
 
 interface Info { id: number; w: number; h: number; bytes: number; at: number; presentationShadow?: boolean }
 type Gesture = BoxAnnotation | LineAnnotation | ArrowAnnotation | TextAnnotation | CounterAnnotation | PencilAnnotation | HighlighterAnnotation | Extract<Annotation, { type: 'spotlight' | 'blur' | 'pixelate' }>;
@@ -651,17 +652,18 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
 
   // Mesure de fluidité pendant un déplacement (bancs de test) : intervalles entre images.
   const onDragStart = () => {
+    dragging.current = true;
+    if (!QA_REPORTS) return;
     frames.current = [];
     let last = performance.now();
     const loop = (t: number) => { frames.current.push(t - last); last = t; if (dragging.current) requestAnimationFrame(loop); };
-    dragging.current = true;
     requestAnimationFrame(loop);
   };
   const dragging = useRef(false);
 
-  // État publié pour les bancs de test.
+  // État publié pour les bancs de test (build QA et vitest uniquement).
   useEffect(() => {
-    if (!doc || !main.current) return;
+    if (!QA_REPORTS || !doc || !main.current) return;
     const r = main.current.getBoundingClientRect();
     const f = frames.current.slice(1).sort((a, b) => a - b);
     invoke('editor_report', { data: {

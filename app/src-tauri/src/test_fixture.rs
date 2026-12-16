@@ -23,14 +23,14 @@ fn coordinate_grid(width: u32, height: u32) -> Vec<u8> {
 /// Inject only when the RUNNING application owns an enabled test output session.
 /// Source creation is outside editor timing; opening still uses the normal card/snapshot/protocol.
 pub fn inject_if_requested(app: &AppHandle, args: &[String]) -> bool {
-    if !requested(std::env::var_os("PROMPTSHOT_TEST_OUT").is_some(), args) {
+    if !requested(crate::qa::var_os("PROMPTSHOT_TEST_OUT").is_some(), args) {
         return false;
     }
     let app = app.clone();
     std::thread::spawn(move || {
         let (w, h) = (3840, 2160);
         let bgra = coordinate_grid(w, h);
-        let png = crate::screen::png(w, h, &bgra);
+        let png = crate::screen::png(w, h, &bgra).expect("encodage PNG du motif de test");
         let png_bytes = png.len();
         let main = app.clone();
         let _ = app.run_on_main_thread(move || {
@@ -78,7 +78,7 @@ mod tests {
     #[test]
     fn fixture_png_and_bgra_are_the_same_source() {
         let bgra = coordinate_grid(48, 32);
-        let png = crate::screen::png(48, 32, &bgra);
+        let png = crate::screen::png(48, 32, &bgra).unwrap();
         let decoded = image::load_from_memory(&png).unwrap().to_rgba8();
         assert_eq!(decoded.dimensions(), (48, 32));
         for (rgba, bgra) in decoded.as_raw().chunks_exact(4).zip(bgra.chunks_exact(4)) {

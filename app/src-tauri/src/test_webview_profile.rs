@@ -113,7 +113,7 @@ pub(crate) fn reserve_history<R: tauri::Runtime>(
 
 /// Actor-only publication; guard absence returns before validation or IO.
 pub(crate) fn publish_history_root(store: &crate::history_store::Store) -> std::io::Result<()> {
-    let Some(trace) = std::env::var_os("PROMPTSHOT_TEST_OUT") else { return Ok(()); };
+    let Some(trace) = crate::qa::var_os("PROMPTSHOT_TEST_OUT") else { return Ok(()); };
     let trace = validate(trace).map_err(std::io::Error::other)?;
     crate::history_witness::publish(store, Some(&trace))
 }
@@ -257,7 +257,7 @@ pub(crate) fn install_witness(
     context: &tauri::Context<tauri::Wry>,
 ) -> tauri::Builder<tauri::Wry> {
     // Destination comes only from the already validated pre-Builder plan.
-    if std::env::var_os("PROMPTSHOT_TEST_OUT").is_none() {
+    if crate::qa::var_os("PROMPTSHOT_TEST_OUT").is_none() {
         return builder;
     }
     let Some(tauri::utils::config::AppDirectoriesOverride::Root(main)) =
@@ -409,7 +409,7 @@ mod tests {
             .expect("missing preparation");
         let builder = run.find("tauri::Builder::default()").unwrap();
         assert!(prepare < builder);
-        assert!(run[..builder].contains("std::env::var_os(\"PROMPTSHOT_TEST_OUT\")"));
+        assert!(run[..builder].contains("crate::qa::var_os(\"PROMPTSHOT_TEST_OUT\")"));
         assert!(run[..builder].contains(".expect("));
         assert!(run.contains(".run(context)"));
     }

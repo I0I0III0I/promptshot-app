@@ -11,10 +11,10 @@ static ACTIVE_SHORTCUT: Mutex<Option<Shortcut>> = Mutex::new(None);
 pub struct RuntimeSettings(Mutex<Settings>);
 /// No disk IO on the hotkey path: only the last successfully read/committed preferences.
 pub fn snapshot(app: &AppHandle) -> Settings {
-    app.state::<RuntimeSettings>().0.lock().unwrap().clone()
+    app.state::<RuntimeSettings>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 fn publish(app: &AppHandle, settings: &Settings) {
-    *app.state::<RuntimeSettings>().0.lock().unwrap() = settings.clone();
+    *app.state::<RuntimeSettings>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = settings.clone();
     let _ = app.emit("settings-changed", settings);
 }
 
@@ -232,7 +232,7 @@ pub fn set_favorite_color(
 }
 fn path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     // Bancs de test : réglages isolés, jamais ceux de l'utilisateur.
-    if let Ok(dir) = std::env::var("PROMPTSHOT_CONFIG_DIR") {
+    if let Ok(dir) = crate::qa::var("PROMPTSHOT_CONFIG_DIR") {
         return Ok(std::path::PathBuf::from(dir).join("settings.json"));
     }
     Ok(app
@@ -258,7 +258,7 @@ pub fn get_settings(app: AppHandle) -> Result<Settings, String> {
 /// Call once from the integrator's setup, instead of registering the fixed default shortcut.
 pub fn initialize(app: &AppHandle) -> Result<(), String> {
     let s = get_settings(app.clone())?;
-    *app.state::<RuntimeSettings>().0.lock().unwrap() = s.clone();
+    *app.state::<RuntimeSettings>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = s.clone();
     activate_shortcut(app, &s.area_shortcut)
 }
 fn activate_shortcut(app: &AppHandle, value: &str) -> Result<(), String> {

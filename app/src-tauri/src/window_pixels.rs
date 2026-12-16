@@ -123,7 +123,7 @@ mod tests {
             image::load_from_memory(&thumb).unwrap().to_rgba8().as_raw(),
             &r.rgba
         );
-        if let Some(out) = std::env::var_os("WGC_SYNTH_OUT") {
+        if let Some(out) = crate::qa::var_os("WGC_SYNTH_OUT") {
             std::fs::write(std::path::Path::new(&out).join("original.png"), png).unwrap();
             std::fs::write(std::path::Path::new(&out).join("thumbnail.png"), thumb).unwrap();
         }

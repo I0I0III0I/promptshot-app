@@ -90,7 +90,7 @@ pub(crate) fn create(app: &AppHandle, publish: impl FnOnce(&str),
 }
 fn next_label(app: &AppHandle)->String {
     let st = app.state::<EditorState>();
-    let mut s=st.seq.lock().unwrap();*s+=1;format!("editor-{}",*s)
+    let mut s=st.seq.lock().unwrap_or_else(std::sync::PoisonError::into_inner);*s+=1;format!("editor-{}",*s)
 }
 fn build_traced(app: &AppHandle,l:&str, trace: &phase::Trace) -> Result<(), String> {
     let trace=trace.label(&l);
@@ -137,7 +137,7 @@ pub(crate) async fn open_traced(app: &AppHandle, id: u64, trace:&phase::Trace) -
     trace.phase("open.entered",None);
     let request_started = Instant::now();
     let st = app.state::<EditorState>();
-    let existing = st.by_id.lock().unwrap().get(&id).cloned();
+    let existing = st.by_id.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&id).cloned();
     if let Some(w) = existing.and_then(|l| app.get_webview_window(&l)) {
         trace.label(w.label()).phase("open.existing",Some(true));
         w.show().map_err(|e| e.to_string())?;
@@ -181,7 +181,7 @@ fn drain_pool(app:&AppHandle,trace:&phase::Trace){
         |request,result|{let _=request.reply.send(result);},
         |label|destroy_editor(app,label),
         |request|{
-            let existing=st.by_id.lock().unwrap().get(&request.id).cloned();
+            let existing=st.by_id.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&request.id).cloned();
             if let Some(w)=existing.and_then(|l|app.get_webview_window(&l)){
                 w.show().is_ok() && w.unminimize().is_ok() && w.set_focus().is_ok()
             }else{false}
@@ -197,17 +197,17 @@ fn assign_request(app:&AppHandle,request:&OpenRequest,label:&str,used_pool:bool)
     let trace=trace.label(&l);
     {
         // Sérialise l'attribution avec Destroyed/forget, sans création ni destruction sous verrou.
-        let mut owners = st.by_id.lock().unwrap();
+        let mut owners = st.by_id.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if app.get_webview_window(&l).is_none() { return Err("fenêtre absente".into()); }
         quick.pin_editor(&l, request.snapshot.clone());
         trace.phase("open.pin_returned",Some(true));
-        st.opening.lock().unwrap().insert(l.clone(), Opening { trace:trace.clone(),started:t,request_started:request.request_started,snapshot_ms:request.snapshot_ms,capture_id:id,pooled:used_pool });
+        st.opening.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(l.clone(), Opening { trace:trace.clone(),started:t,request_started:request.request_started,snapshot_ms:request.snapshot_ms,capture_id:id,pooled:used_pool });
         owners.insert(id, l.clone());
         trace.phase("open.bookkeeping",Some(true));
     }
     // La page reçoit la capture à afficher ; si elle n'est pas encore chargée, elle la demandera par
     // editor_pending au démarrage.
-    let diagnostic=std::env::var("PROMPTSHOT_TEST_OUT").is_ok();
+    let diagnostic=crate::qa::var("PROMPTSHOT_TEST_OUT").is_ok();
     if let Err(e) = app.emit_to(&l, "editor-load", assignment_payload(&l,id,diagnostic)) {
         trace.phase("open.emit_returned",Some(false));
         forget(app, &l);
@@ -222,7 +222,7 @@ fn assign_request(app:&AppHandle,request:&OpenRequest,label:&str,used_pool:bool)
 /// Au chargement de la page : capture déjà attribuée à cette fenêtre (aucune si elle est en réserve).
 pub(crate) fn prepare_project(app: &AppHandle, label: &str) {
     let now=Instant::now();
-    app.state::<EditorState>().opening.lock().unwrap().insert(label.into(),Opening{trace:phase::Trace::default(),started:now,request_started:now,snapshot_ms:0.0,capture_id:0,pooled:false});
+    app.state::<EditorState>().opening.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(label.into(),Opening{trace:phase::Trace::default(),started:now,request_started:now,snapshot_ms:0.0,capture_id:0,pooled:false});
 }
 #[tauri::command]
 pub fn editor_pending(app: AppHandle, window: tauri::WebviewWindow) -> Option<serde_json::Value> {
@@ -233,9 +233,9 @@ pub fn editor_pending(app: AppHandle, window: tauri::WebviewWindow) -> Option<se
         return Some(project);
     }
     let st = app.state::<EditorState>();
-    let r = st.by_id.lock().unwrap().iter().find(|(_, l)| *l == window.label()).map(|(id, _)| *id);
+    let r = st.by_id.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().find(|(_, l)| *l == window.label()).map(|(id, _)| *id);
     trace.phase("pending.assignment_present",Some(r.is_some()));
-    r.map(|id|assignment_payload(window.label(),id,std::env::var("PROMPTSHOT_TEST_OUT").is_ok()))
+    r.map(|id|assignment_payload(window.label(),id,crate::qa::var("PROMPTSHOT_TEST_OUT").is_ok()))
 }
 
 /// Fenêtre fermée : on oublie son attribution.
@@ -245,10 +245,10 @@ pub fn forget(app: &AppHandle, label: &str) {
     // lock, so cleanup cannot be followed by a late project resurrection.
     st.pool.forget(label);
     crate::project::forget(app,label);
-    let mut owners = st.by_id.lock().unwrap();
+    let mut owners = st.by_id.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     owners.retain(|_, l| l != label);
     app.state::<crate::quick::QuickState>().forget_editor(label);
-    st.opening.lock().unwrap().remove(label);
+    st.opening.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(label);
     drop(owners);
 }
 
@@ -258,9 +258,9 @@ pub fn forget(app: &AppHandle, label: &str) {
 pub fn editor_ready(app: AppHandle, window: tauri::WebviewWindow, marks: Option<serde_json::Value>, opening_trace:Option<serde_json::Value>) -> Result<(), String> {
     let ready_trace=phase::Trace::new(None).label(window.label());
     ready_trace.phase("ready.entered",None);
-    let diagnostic=std::env::var("PROMPTSHOT_TEST_OUT").is_ok();
+    let diagnostic=crate::qa::var("PROMPTSHOT_TEST_OUT").is_ok();
     let entered=diagnostic.then(Instant::now);
-    let t = app.state::<EditorState>().opening.lock().unwrap().remove(window.label());
+    let t = app.state::<EditorState>().opening.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(window.label());
     ready_trace.phase("ready.bookkeeping",Some(t.is_some()));
     let Some(opening) = t else { let _ = window.set_focus(); return Ok(()); };
     opening.trace.phase("ready.correlated",Some(true));
@@ -321,7 +321,7 @@ pub fn editor_ready(app: AppHandle, window: tauri::WebviewWindow, marks: Option<
 /// on y ajoute l'origine de la zone cliente et l'échelle, pour convertir en pixels physiques absolus.
 #[tauri::command]
 pub fn editor_report(window: tauri::WebviewWindow, data: serde_json::Value) {
-    if std::env::var("PROMPTSHOT_TEST_OUT").is_err() { return; }
+    if crate::qa::var("PROMPTSHOT_TEST_OUT").is_err() { return; }
     let pos = window.inner_position().map(|p| (p.x, p.y)).unwrap_or((0, 0));
     let scale = window.scale_factor().unwrap_or(1.0);
     crate::capture::test_hook_pub("editor.json", &json!({ "client": [pos.0, pos.1], "scale": scale, "page": data }));

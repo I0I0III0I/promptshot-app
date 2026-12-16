@@ -34,7 +34,7 @@ impl Clock {
         }
     }
     pub fn stop(&self, now: u64) {
-        let mut lease = self.lease.lock().unwrap();
+        let mut lease = self.lease.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !lease.stopped && !lease.encoding {
             lease.deadline = lease.deadline.min(now.saturating_add(TAIL_MS));
             lease.stopped = true;
@@ -47,12 +47,12 @@ impl Clock {
         !self.cancelled.load(Ordering::SeqCst) && !self.expired.load(Ordering::SeqCst)
     }
     pub fn valid(&self, now: u64) -> bool {
-        self.valid_locked(now, &self.lease.lock().unwrap())
+        self.valid_locked(now, &self.lease.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
     }
     /// Linearized with watchdog validity: an expired tail can never be revived.
     /// Called only after the GUI owns a ready, fresh tail and the worker permit.
     pub fn begin_encode(&self, now: u64) -> bool {
-        let mut lease = self.lease.lock().unwrap();
+        let mut lease = self.lease.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !self.valid_locked(now, &lease) || !lease.stopped || lease.encoding {
             return false;
         }

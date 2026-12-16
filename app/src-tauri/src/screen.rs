@@ -258,9 +258,9 @@ pub fn place_rect(hwnd: HWND, x: i32, y: i32, w: i32, h: i32, show: bool) {
     unsafe { SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, flags) };
 }
 
-/// BGRA -> PNG RVB.
-pub fn png(w: u32, h: u32, bgra: &[u8]) -> Vec<u8> {
-    let mut rgb = Vec::with_capacity((w * h * 3) as usize);
+/// BGRA -> PNG RVB. Une erreur d'encodage est renvoyée à l'appelant au lieu de tuer son thread.
+pub fn png(w: u32, h: u32, bgra: &[u8]) -> Result<Vec<u8>, String> {
+    let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
     for px in bgra.chunks_exact(4) { rgb.extend_from_slice(&[px[2], px[1], px[0]]); }
     let mut out = Vec::new();
     {
@@ -268,7 +268,8 @@ pub fn png(w: u32, h: u32, bgra: &[u8]) -> Vec<u8> {
         enc.set_color(png::ColorType::Rgb);
         enc.set_depth(png::BitDepth::Eight);
         enc.set_compression(png::Compression::Fast);
-        enc.write_header().and_then(|mut wr| wr.write_image_data(&rgb)).expect("encodage PNG");
+        enc.write_header().and_then(|mut wr| wr.write_image_data(&rgb))
+            .map_err(|e| format!("encodage PNG : {e}"))?;
     }
-    out
+    Ok(out)
 }

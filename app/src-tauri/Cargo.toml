@@ -8,6 +8,11 @@ publish = false
 name = "promptshot_lib"
 crate-type = ["rlib"]
 
+[features]
+# Build QA : rouvre les crochets des bancs de test (PROMPTSHOT_TEST_OUT, PROMPTSHOT_CONFIG_DIR…).
+# Jamais pour l'application installée. Usage : cargo build --release --features qa
+qa = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
