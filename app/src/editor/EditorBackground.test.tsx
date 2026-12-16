@@ -40,6 +40,7 @@ it('uses final confidential raster for preview/export, registers personal projec
  });
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  const button=(label:string)=>host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)??Array.from(host.querySelectorAll('button')).find(b=>b.textContent===label)!;
+ const saveProject=async()=>{await act(async()=>button('Projet').click());const item=Array.from(host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(b=>b.textContent?.startsWith('Enregistrer le projet'));expect(item,'Enregistrer le projet').toBeDefined();await act(async()=>item!.click());};
  try{
  await act(async()=>root.render(<Editor id={0} project={project}/>));
  const preview=()=>host.querySelector<HTMLCanvasElement>('[aria-label="Aperçu de sortie confidentiel"]');
@@ -51,22 +52,25 @@ it('uses final confidential raster for preview/export, registers personal projec
  // real Editor resolver snapshots through both recognition adapters after reopen.
  expect(doc.sources??[]).toEqual([]);expect(native.invoke.mock.calls.some(c=>c[0]==='project_accept')).toBe(true);
  const expectedPixels=Array.from(atob(exported.rgba),(c:string)=>c.charCodeAt(0));
- await act(async()=>button('Copier le texte (OCR / QR)').click());await act(async()=>button('Reconnaître le texte').click());
- const ocr=native.invoke.mock.calls.find(c=>c[0]==='editor_ocr')![1].request;
- expect([ocr.w,ocr.h]).toEqual([4,4]);expect(Array.from(atob(ocr.rgba),(c:string)=>c.charCodeAt(0))).toEqual(expectedPixels);expect(host.textContent).toContain('SYNTH reopened');
+ // E15: opening the panel recognizes automatically (only en-US is installed here), then reads the QR code.
  let qrRaster:any;
  vi.stubGlobal('Worker',class{onmessage:any;terminate(){}postMessage(raster:any){qrRaster=raster;queueMicrotask(()=>this.onmessage({data:{ok:true,result:{kind:'absent'}}}));}});
- await act(async()=>button('Lire le QR code').click());expect([qrRaster.w,qrRaster.h]).toEqual([4,4]);expect(Array.from(qrRaster.rgba)).toEqual(expectedPixels);expect(host.textContent).toContain('Aucun QR code détecté');
+ await act(async()=>button('Copier le texte (OCR / QR)').click());
+ await vi.waitFor(async()=>{await act(async()=>{await new Promise(r=>setTimeout(r,0));});expect(host.textContent).toContain('Aucun QR code');});
+ expect(native.invoke.mock.calls.filter(c=>c[0]==='editor_ocr')).toHaveLength(1);
+ const ocr=native.invoke.mock.calls.find(c=>c[0]==='editor_ocr')![1].request;
+ expect(ocr.language).toBe('en-US');expect([ocr.w,ocr.h]).toEqual([4,4]);expect(Array.from(atob(ocr.rgba),(c:string)=>c.charCodeAt(0))).toEqual(expectedPixels);expect(host.textContent).toContain('SYNTH reopened');
+ expect([qrRaster.w,qrRaster.h]).toEqual([4,4]);expect(Array.from(qrRaster.rgba)).toEqual(expectedPixels);
  await act(async()=>button('Arrière-plan').click());expect(host.querySelector('[aria-label="Arrière-plan"].ed-panel')).not.toBeNull();
  await act(async()=>host.querySelector<HTMLButtonElement>('[data-background-preset="noir"]')!.click());expect(pixels().slice(0,4)).toEqual([5,5,6,255]);
  await act(async()=>{const input=host.querySelector<HTMLInputElement>('[aria-label="Nom du préréglage"]')!;Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'SYNTH noir');input.dispatchEvent(new Event('input',{bubbles:true}));});
- await act(async()=>button('Enregistrer le préréglage').click());expect(host.textContent).toContain('Sélection : SYNTH noir');
- await act(async()=>button('Annuler (Ctrl+Z)').click());expect(pixels().slice(0,4)).toEqual([0,255,0,255]);
+ await act(async()=>button('Enregistrer le préréglage').click());expect(host.querySelector('[data-layout-chooser]')?.textContent).toBe('SYNTH noir');
+ await act(async()=>button('Annuler').click());expect(pixels().slice(0,4)).toEqual([0,255,0,255]);
  await act(async()=>button('Appliquer le préréglage').click());expect(pixels().slice(0,4)).toEqual([5,5,6,255]);
- await act(async()=>button('Annuler (Ctrl+Z)').click());expect(pixels().slice(0,4)).toEqual([0,255,0,255]);
- await act(async()=>button('Rétablir (Ctrl+Y)').click());expect(pixels().slice(0,4)).toEqual([5,5,6,255]);
- await act(async()=>button('Annuler (Ctrl+Z)').click());expect(pixels().slice(0,4)).toEqual([0,255,0,255]);
- await act(async()=>button('Enregistrer le projet (Ctrl+S)').click());expect(parse(native.invoke.mock.calls.find(c=>c[0]==='project_save')![1].json).document.background).toEqual(bg);
+ await act(async()=>button('Annuler').click());expect(pixels().slice(0,4)).toEqual([0,255,0,255]);
+ await act(async()=>button('Rétablir').click());expect(pixels().slice(0,4)).toEqual([5,5,6,255]);
+ await act(async()=>button('Annuler').click());expect(pixels().slice(0,4)).toEqual([0,255,0,255]);
+ await saveProject();expect(parse(native.invoke.mock.calls.find(c=>c[0]==='project_save')![1].json).document.background).toEqual(bg);
  // Invalid expansion is rejected atomically without dropping the current image.
  const margin=numberInput(host,'Marge')!;
  // Exercise real preview pixels during drag, without committing intermediate values.
@@ -74,11 +78,11 @@ it('uses final confidential raster for preview/export, registers personal projec
  await act(async()=>margin.dispatchEvent(new MouseEvent('pointerdown',{bubbles:true})));
  await marginInput(2);expect([preview()!.width,preview()!.height]).toEqual([6,6]);
  await marginInput(3);expect([preview()!.width,preview()!.height]).toEqual([8,8]);
- await act(async()=>button('Enregistrer le projet (Ctrl+S)').click());expect(parse(native.invoke.mock.calls.filter(c=>c[0]==='project_save').at(-1)![1].json).document.background?.padding).toBe(1);
+ await saveProject();expect(parse(native.invoke.mock.calls.filter(c=>c[0]==='project_save').at(-1)![1].json).document.background?.padding).toBe(1);
  await act(async()=>margin.dispatchEvent(new MouseEvent('pointerup',{bubbles:true})));
- await act(async()=>button('Annuler (Ctrl+Z)').click());expect([preview()!.width,preview()!.height]).toEqual([4,4]);
- await act(async()=>button('Rétablir (Ctrl+Y)').click());expect([preview()!.width,preview()!.height]).toEqual([8,8]);
- await act(async()=>button('Annuler (Ctrl+Z)').click());
+ await act(async()=>button('Annuler').click());expect([preview()!.width,preview()!.height]).toEqual([4,4]);
+ await act(async()=>button('Rétablir').click());expect([preview()!.width,preview()!.height]).toEqual([8,8]);
+ await act(async()=>button('Annuler').click());
  await setNumber(margin,'16384');
  expect(host.textContent).toContain('Fond refusé');expect(pixels().slice(0,4)).toEqual([0,255,0,255]);
  const importedFile=new File([new Uint8Array(source.toBuffer('image/png'))],'SYNTH.png',{type:'image/png'});
@@ -93,20 +97,20 @@ it('uses final confidential raster for preview/export, registers personal projec
  Object.defineProperty(HTMLImageElement.prototype,'decode',{configurable:true,value:decoding});
  await choose(importedFile);await act(async()=>{await vi.waitFor(()=>expect(decoding).toHaveBeenCalled());});
  // Round-trip history must also invalidate a pending decode, even if the held object returns.
- await act(async()=>button('Rétablir (Ctrl+Y)').click());await act(async()=>button('Annuler (Ctrl+Z)').click());
+ await act(async()=>button('Rétablir').click());await act(async()=>button('Annuler').click());
  await act(async()=>release());expect(pixels().slice(0,4)).toEqual([0,255,0,255]);
  Object.defineProperty(HTMLImageElement.prototype,'decode',{configurable:true,value:async()=>{}});
- await choose(importedFile);await vi.waitFor(async()=>{await act(async()=>{await new Promise(r=>setTimeout(r,0));});expect(host.textContent).not.toContain('Décodage du PNG local');});
+ await choose(importedFile);await vi.waitFor(async()=>{await act(async()=>{await new Promise(r=>setTimeout(r,0));});expect(host.textContent).not.toContain('Import de l’image…');});
  expect(pixels().slice(0,4)).toEqual([255,0,0,255]);
- await act(async()=>button('Annuler (Ctrl+Z)').click());expect(pixels().slice(0,4)).toEqual([0,255,0,255]);
- await act(async()=>button('Rétablir (Ctrl+Y)').click());expect(pixels().slice(0,4)).toEqual([255,0,0,255]);
- await act(async()=>button('Enregistrer le projet (Ctrl+S)').click());const saved=parse(native.invoke.mock.calls.filter(c=>c[0]==='project_save').at(-1)![1].json);expect(saved.document.background?.fill).toMatchObject({type:'image',w:4,h:4,ref:source.toDataURL('image/png')});
+ await act(async()=>button('Annuler').click());expect(pixels().slice(0,4)).toEqual([0,255,0,255]);
+ await act(async()=>button('Rétablir').click());expect(pixels().slice(0,4)).toEqual([255,0,0,255]);
+ await saveProject();const saved=parse(native.invoke.mock.calls.filter(c=>c[0]==='project_save').at(-1)![1].json);expect(saved.document.background?.fill).toMatchObject({type:'image',w:4,h:4,ref:source.toDataURL('image/png')});
  Object.defineProperty(HTMLImageElement.prototype,'decode',{configurable:true,value:async()=>{throw new Error('SYNTH decode error');}});
  await choose(importedFile);await vi.waitFor(async()=>{await act(async()=>{await new Promise(r=>setTimeout(r,0));});expect(host.textContent).toContain('Import PNG impossible');});expect(pixels().slice(0,4)).toEqual([255,0,0,255]);
  await act(async()=>button('Copier le texte (OCR / QR)').click());expect(host.querySelector('[aria-label="Arrière-plan"].ed-panel')).toBeNull();expect(host.querySelector('[aria-label="Reconnaissance locale"]')).not.toBeNull();
  await act(async()=>document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));expect(document.activeElement).toBe(button('Copier le texte (OCR / QR)'));
  await act(async()=>button('Arrière-plan').click());await act(async()=>button('Retirer le fond').click());expect([preview()!.width,preview()!.height]).toEqual([2,2]);
- await act(async()=>button('Annuler (Ctrl+Z)').click());expect([preview()!.width,preview()!.height]).toEqual([4,4]);
+ await act(async()=>button('Annuler').click());expect([preview()!.width,preview()!.height]).toEqual([4,4]);
  await act(async()=>button('Appliquer').click());expect(host.querySelector('[aria-label="Arrière-plan"].ed-panel')).toBeNull();expect(preview()).not.toBeNull();
  await act(async()=>button('Arrière-plan').click());await act(async()=>document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));expect(document.activeElement).toBe(button('Arrière-plan'));
  }finally{await act(async()=>root.unmount());host.remove();}

@@ -1,5 +1,5 @@
-import {useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {Button,PanelSection,Segmented,NumberField,GooeyScroll,Toggle,SettingRow} from '../ds/components';
+import {useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent} from 'react';
+import {Button,IconButton,Icon,PanelSection,Segmented,NumberField,GooeyScroll,Toggle} from '../ds/components';
 import {BACKGROUND_ALIGNMENTS,BACKGROUND_RATIOS,backgroundWithMargin} from './model/background';
 import {parse,snap} from '../ds/lib/numberUtils';
 import {BACKGROUND_PRESETS,type BackgroundPresetId} from './model/backgroundPresets';
@@ -8,12 +8,32 @@ import {LayoutPresets} from './LayoutPresets';
 import './background.css';
 export const DEFAULT_BACKGROUND:Background={version:1,padding:64,ratio:'16:9',alignment:'center',fill:{type:'preset',id:'tide'}};
 const names=['Haut gauche','Haut','Haut droite','Gauche','Centre','Droite','Bas gauche','Bas','Bas droite'];
-const labels=['Tide','Signal','Ember','Dawn','Lagoon','Iris','Flare','Mint','Graphite','Paper','Noir','Nuit bleue','Nuit rose','Braise','Glacier','Aube','Citron','Océan','Prisme','Halo'];
+/** Display names only: preset ids (model/backgroundPresets) are persisted and never renamed. */
+const labels=['Marée','Signal','Tison','Aurore','Lagon','Iris','Éclat','Menthe','Graphite','Papier','Noir','Nuit bleue','Nuit rose','Braise','Glacier','Aube','Citron','Océan','Prisme','Halo'];
 function swatch(id:BackgroundPresetId):string {
  const d=BACKGROUND_PRESETS[id];
  if(d.kind==='solid')return d.color;
  if(d.kind==='radial')return `radial-gradient(120% 90% at ${d.x*100}% ${d.y*100}%, ${d.color} 0%, transparent 60%), #0C0C0F`;
  return `linear-gradient(135deg, ${d.stops.map((s,i)=>`${s} ${i*100/(d.stops.length-1)}%`).join(', ')})`;
+}
+/** 3×3 dot grid: one tab stop, arrows move in two dimensions (radiogroup). */
+function AlignmentGrid({value,onChange}:{value:Background['alignment'];onChange:(v:Background['alignment'])=>void}){
+ const grid=useRef<HTMLDivElement>(null);
+ const idx=Math.max(0,BACKGROUND_ALIGNMENTS.indexOf(value));
+ const move=(e:KeyboardEvent<HTMLDivElement>)=>{
+  const r=Math.floor(idx/3),c=idx%3;
+  const next=e.key==='ArrowLeft'?r*3+Math.max(0,c-1):e.key==='ArrowRight'?r*3+Math.min(2,c+1):e.key==='ArrowUp'?Math.max(0,r-1)*3+c:e.key==='ArrowDown'?Math.min(2,r+1)*3+c:e.key==='Home'?0:e.key==='End'?8:-1;
+  if(next<0)return;
+  e.preventDefault();
+  if(next!==idx)onChange(BACKGROUND_ALIGNMENTS[next]);
+  grid.current?.querySelectorAll<HTMLButtonElement>('button')[next]?.focus();
+ };
+ return <div className="ed-bg-align">
+  <div ref={grid} className="ed-bg-align__grid" role="radiogroup" aria-label="Alignement du fond" onKeyDown={move}>
+   {BACKGROUND_ALIGNMENTS.map((a,i)=><button key={a} type="button" role="radio" aria-checked={i===idx} aria-label={names[i]} data-tip={names[i]} tabIndex={i===idx?0:-1} className={`ed-bg-align__cell${i===idx?' is-on':''}`} onClick={()=>onChange(a)}><span aria-hidden="true"/></button>)}
+  </div>
+  <span className="t-sm t-2 ed-bg-align__value" aria-hidden="true">{names[idx]}</span>
+ </div>;
 }
 /** Controls commit immutable model values; Apply activates the default only if absent.
  * No separate unpersisted appearance state or invented raster options. */
@@ -24,31 +44,32 @@ export function BackgroundPanel({value,revision,onChange,onMarginPreview,onClose
  const b=value??DEFAULT_BACKGROUND;
  const shown=marginDraft??b,shadow=shadowDraft??presentationShadow;
  const zeroAuto=shown.padding===0&&shown.ratio==='auto';
+ const balanced=b.autoBalance??false;
+ const presets=Object.keys(BACKGROUND_PRESETS) as BackgroundPresetId[];
  useLayoutEffect(()=>{panel.current?.focus();},[]);
- return <aside ref={panel} tabIndex={-1} aria-label="Arrière-plan" className="ps-panel ed-panel" onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();onClose();}}}>
- <GooeyScroll className="ed-panel-scroll" ariaLabel="Propriétés de l’arrière-plan"><PanelSection title="Arrière-plan">
- <Button size="sm" variant="ghost" onClick={onClose}>Fermer l’arrière-plan</Button>
-
- </PanelSection>
- <PanelSection title="Fonds inclus · 20">
- <div className="ed-background-swatches">{(Object.keys(BACKGROUND_PRESETS) as BackgroundPresetId[]).map((id,i)=><button type="button" key={id} data-background-preset={id} aria-label={labels[i]} title={labels[i]} aria-pressed={value?.fill.type==='preset'&&value.fill.id===id} className={`ps-swatch${value?.fill.type==='preset'&&value.fill.id===id?' is-on':''}`} style={{background:swatch(id)}} onClick={()=>onChange({...b,fill:{type:'preset',id}})}/>)}</div>
- <Button size="sm" variant="secondary" disabled={busy} onClick={()=>picker.current?.click()}>Ajouter image personnelle</Button>
- <input ref={picker} hidden type="file" accept="image/png,image/jpeg" aria-label="Image personnelle PNG ou JPG" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void onImport(f);}}/>
- {busy&&<p role="status">Décodage de l’image locale…</p>}
-
- {b.fill.type==='image'&&<Segmented ariaLabel="Ajustement du fond" value={b.fill.fit} options={[{value:'cover',label:'Remplir'},{value:'contain',label:'Contenir'}]} onChange={fit=>{if(b.fill.type==='image')onChange({...b,fill:{...b.fill,fit}});}}/>}
- </PanelSection>
- <PanelSection title="Format et placement">
- <SettingRow label="Auto Balance" description="Centre la capture entière ; un alignement manuel désactive ce mode."><Toggle label="Auto Balance" checked={b.autoBalance??false} disabled={busy} onChange={autoBalance=>onChange({...b,autoBalance})}/></SettingRow>
- {onPresentationShadowChange&&<SettingRow label="Ombre de présentation" description={zeroAuto?(shadow?'État hérité : l’ombre ajoute de l’espace. Réappliquez 0 px pour retirer le cadre.':'Augmentez la marge pour activer l’ombre'):undefined}><Toggle label="Ombre de présentation" checked={shadow} disabled={busy||(zeroAuto&&!shadow)} onChange={onPresentationShadowChange}/></SettingRow>}
- <Segmented className="ed-background-ratios" ariaLabel="Ratio du fond" value={marginDraft?.ratio??b.ratio} options={BACKGROUND_RATIOS.map(value=>({value,label:value==='auto'?'Auto':value}))} onChange={ratio=>onChange({...b,ratio})}/>
- <MarginSlider value={b} revision={revision} busy={busy} onChange={(next,zero)=>onChange(next,zero?false:undefined)} onPreview={(next,zero)=>{setMarginDraft(next);setShadowDraft(zero?false:undefined);onMarginPreview?.(next,zero?false:undefined);}}/>
- <p className="ps-help" role="status">À 0 px : ratio Auto et ombre désactivée, sans cadre ajouté. Marge, ratio et ombre s’annulent ensemble.</p>
- <Segmented className="ed-background-alignments" ariaLabel="Alignement du fond" value={b.autoBalance?'center':b.alignment} options={BACKGROUND_ALIGNMENTS.map((value,i)=>({value,label:names[i]}))} onChange={alignment=>onChange({...b,alignment,...(b.autoBalance?{autoBalance:false}:{})})}/>
- </PanelSection>
+ return <aside ref={panel} tabIndex={-1} aria-label="Arrière-plan" className="ps-panel ed-panel ed-bg-panel" onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();onClose();}}}>
+ <header className="ed-bg-head"><h2 className="t-h3">Arrière-plan</h2><IconButton icon="close" size="sm" label="Fermer l’arrière-plan" onClick={onClose}/></header>
+ <GooeyScroll className="ed-panel-scroll" ariaLabel="Propriétés de l’arrière-plan">
  <LayoutPresets value={b} onChange={onChange} busy={busy}/>
- <PanelSection last><div className="ed-background-actions"><Button variant="ghost" onClick={()=>onChange(undefined)}>Retirer le fond</Button><Button disabled={busy} onClick={()=>{if(!value)onChange(b);onClose();}}>Appliquer</Button></div></PanelSection>
- </GooeyScroll></aside>;
+ <PanelSection title={`Arrière-plans · ${presets.length}`} aside={<IconButton icon="image" size="sm" label="Importer une image" disabled={busy} onClick={()=>picker.current?.click()}/>}>
+ <div className="ed-bg-swatches">{presets.map((id,i)=>{const on=value?.fill.type==='preset'&&value.fill.id===id;return <button type="button" key={id} data-background-preset={id} aria-label={labels[i]} data-tip={labels[i]} aria-pressed={on} className={`ed-bg-swatch${on?' is-on':''}`} style={{background:swatch(id)}} onClick={()=>onChange({...b,fill:{type:'preset',id}})}/>;})}</div>
+ <input ref={picker} hidden type="file" accept="image/png,image/jpeg" aria-label="Image personnelle PNG ou JPG" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void onImport(f);}}/>
+ {busy&&<p className="ps-help" role="status">Import de l’image…</p>}
+ {b.fill.type==='image'&&<Segmented ariaLabel="Ajustement du fond" value={b.fill.fit} options={[{value:'cover',label:'Remplir'},{value:'contain',label:'Contenir'}]} onChange={fit=>{if(b.fill.type==='image')onChange({...b,fill:{...b.fill,fit}});}}/>}
+ <button type="button" role="switch" aria-checked={balanced} disabled={busy} className={`ed-bg-link${balanced?' is-on':''}`} onClick={()=>onChange({...b,autoBalance:!balanced})}><Icon name="wand" size={14}/>Équilibrage auto</button>
+ </PanelSection>
+ <PanelSection title="Format">
+ <Segmented className="ed-bg-ratios" ariaLabel="Ratio du fond" value={marginDraft?.ratio??b.ratio} options={BACKGROUND_RATIOS.map(value=>({value,label:value==='auto'?'Auto':value}))} onChange={ratio=>onChange({...b,ratio})}/>
+ <MarginSlider value={b} revision={revision} busy={busy} onChange={(next,zero)=>onChange(next,zero?false:undefined)} onPreview={(next,zero)=>{setMarginDraft(next);setShadowDraft(zero?false:undefined);onMarginPreview?.(next,zero?false:undefined);}}/>
+ {onPresentationShadowChange&&<div className="ed-bg-row"><span className="t-body t-2">Ombre</span><Toggle label="Ombre de présentation" checked={shadow} disabled={busy||(zeroAuto&&!shadow)} onChange={onPresentationShadowChange}/></div>}
+ {onPresentationShadowChange&&zeroAuto&&<p className="ps-help ed-bg-hint">{shadow?'L’ombre ajoute un peu d’espace autour de la capture.':'Ajoutez une marge pour afficher l’ombre.'}</p>}
+ </PanelSection>
+ <PanelSection title="Alignement" last>
+ <AlignmentGrid value={balanced?'center':b.alignment} onChange={alignment=>onChange({...b,alignment,...(balanced?{autoBalance:false}:{})})}/>
+ </PanelSection>
+ </GooeyScroll>
+ <footer className="ed-bg-foot"><Button variant="ghost" onClick={()=>onChange(undefined)}>Retirer le fond</Button><Button variant="primary" disabled={busy} onClick={()=>{if(!value)onChange(b);onClose();}}>Appliquer</Button></footer>
+ </aside>;
 }
 
 /** Keep DS range feedback immediate; one immutable history entry per gesture. */

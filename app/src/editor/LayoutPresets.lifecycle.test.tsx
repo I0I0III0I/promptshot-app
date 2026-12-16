@@ -17,7 +17,7 @@ async function mount(){
  let props={value:b,onChange:change,busy:false,store};
  const render=()=>root.render(<StrictMode><LayoutPresets {...props}/></StrictMode>);
  await act(async()=>render());
- const button=(s:string)=>Array.from(host.querySelectorAll('button')).find(e=>e.textContent===s)!;
+ const button=(s:string)=>s==='Choisir un préréglage'?host.querySelector<HTMLButtonElement>('[data-layout-chooser]')!:host.querySelector<HTMLButtonElement>(`[aria-label="${s}"]`)??Array.from(host.querySelectorAll('button')).find(e=>e.textContent===s)!;
  const type=async(s:string)=>act(async()=>{const input=host.querySelector('input')!;Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,s);input.dispatchEvent(new Event('input',{bubbles:true}));});
  return {host,root,store,writes,original,change,button,type,release:async()=>act(async()=>queue.shift()!()),rerender:async(p:Partial<typeof props>)=>act(async()=>{props={...props,...p};render();}),cleanup:async()=>{await act(async()=>root.unmount());host.remove();}};
 }

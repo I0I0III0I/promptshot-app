@@ -1,18 +1,42 @@
 /* Recognition uses the existing panel, controls, typography and surface tokens. */
-.ed-recognition-languages { display: flex; flex-wrap: wrap; }
-.ed-recognition-languages button { flex: 1 1 auto; }
+.ed-recognition { animation: ed-recognition-in var(--ps-d-3) var(--ps-ease-out); }
+@keyframes ed-recognition-in { from { opacity: 0; } to { opacity: 1; } }
+
+.ed-recognition-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ps-s-2);
+  min-height: var(--ps-s-10);
+  padding: var(--ps-s-1) var(--ps-s-2) var(--ps-s-1) var(--ps-s-4);
+  border-bottom: 1px solid var(--line);
+  color: var(--tx-2);
+}
+.ed-recognition-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ps-fs-body);
+  font-weight: 600;
+  color: var(--tx);
+}
+.ed-recognition-close { margin-left: auto; }
+
+.ed-recognition-pending { display: flex; flex-direction: column; gap: var(--ps-s-2); }
 .ed-recognition-value {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
   min-width: 0;
-
   margin: 0;
   padding: var(--ps-s-3);
   border-radius: var(--ps-r-sm);
   border: 1px solid var(--line-2);
   background: var(--s2);
-  color: var(--tx-2);
+  color: var(--tx);
+  line-height: 1.6;
+  animation: ed-recognition-in var(--ps-d-3) var(--ps-ease-out);
 }
 .ed-recognition-scroll { max-height: 40vh; }
 .ed-recognition-scroll > .ps-lscroll__vp { max-height: 40vh; }
@@ -21,4 +45,29 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--ps-s-2);
+  min-height: var(--ps-s-8);
+}
+.ed-recognition-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-recognition-wide { width: 100%; }
+.ed-recognition-note { display: flex; align-items: center; gap: var(--ps-s-2); }
+.ed-recognition-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ps-s-2);
+}
+.ed-recognition-error > p { min-width: 0; }
+.ed-recognition-foot {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ps-s-2);
+  margin: 0;
+  margin-top: auto;
+  padding: var(--ps-s-3) var(--ps-s-4);
+  border-top: 1px solid var(--line);
+}
+.ed-recognition-foot > .i { flex: none; margin-top: 1px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ed-recognition, .ed-recognition-value { animation: none; }
 }

@@ -12,9 +12,13 @@ vi.mock('react-konva',async()=>{const {forwardRef,useImperativeHandle}=await imp
 import {Editor} from './Editor';
 import {defaults} from '../settings/model';
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
-it('opens the real panel from editor OCR control, routes final pixels and restores focus on Escape',async()=>{
+it('opens the real panel from editor OCR control, recognizes automatically in French, routes final pixels and restores focus on Escape',async()=>{
  (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
- native.invoke.mockImplementation(async command=>command==='get_settings'?defaults():command==='quick_info'?{id:7,w:100,h:40}:command==='editor_ocr_capabilities'?{available_languages:['en-US','fr-FR'],max_dimension:4096,max_pixels:16000000}:command==='editor_ocr'?{language:'fr-FR',text:'SYNTH été français',lines:['SYNTH été français']}:null);
+ let hold:((value:any)=>void)|undefined,holdNext=false;
+ native.invoke.mockImplementation(async(command,args)=>{
+  if(command==='editor_ocr'&&holdNext){holdNext=false;return new Promise(resolve=>{hold=resolve;});}
+  return command==='get_settings'?defaults():command==='quick_info'?{id:7,w:100,h:40}:command==='editor_ocr_capabilities'?{available_languages:['en-US','fr-FR'],max_dimension:4096,max_pixels:16000000}:command==='editor_ocr'?{language:args.request.language,text:'SYNTH été français',lines:['SYNTH été français']}:null;
+ });
  vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
  vi.stubGlobal('scrollIntoView',vi.fn());
  Object.defineProperty(HTMLElement.prototype,'scrollIntoView',{configurable:true,value:vi.fn()});
@@ -35,8 +39,7 @@ it('opens the real panel from editor OCR control, routes final pixels and restor
   await act(async()=>root.render(<Editor id={7}/>));
   const trigger=host.querySelector<HTMLButtonElement>('[aria-label="Copier le texte (OCR / QR)"]');expect(trigger).not.toBeNull();expect(trigger!.disabled).toBe(false);
   await act(async()=>trigger!.click());expect(host.querySelector('[aria-label="Reconnaissance locale"]')).not.toBeNull();
-  const btn=(text:string)=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent===text)!;
-  await act(async()=>btn('Français · fr-FR').click());await act(async()=>btn('Reconnaître le texte').click());
+  // No manual language check nor « Reconnaître » step: opening the panel starts OCR.
   const calls=native.invoke.mock.calls.filter(c=>c[0]==='editor_ocr');expect(calls).toHaveLength(1);
   expect(Object.keys(calls[0][1].request).sort()).toEqual(['h','language','rgba','w']);expect(calls[0][1].request).toMatchObject({w:100,h:40,language:'fr-FR'});
   expect(host.textContent).toContain('SYNTH été français');
@@ -45,13 +48,15 @@ it('opens the real panel from editor OCR control, routes final pixels and restor
   // Real immutable history transition invalidates an in-flight old raster, even
   // when Undo restores the original document object.
   await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="Rotation 90°"]')!.click());
+  holdNext=true;
   await act(async()=>trigger!.click());
-  let reply!:(value:any)=>void;native.invoke.mockImplementationOnce(()=>new Promise(resolve=>{reply=resolve;}));
-  await act(async()=>btn('Reconnaître le texte').click());
-  await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="Annuler (Ctrl+Z)"]')!.click());
-  await act(async()=>reply({language:'en-US',text:'STALE ROTATED SECRET',lines:[]}));
+  expect(native.invoke.mock.calls.filter(c=>c[0]==='editor_ocr').at(-1)![1].request).toMatchObject({w:40,h:100});expect(hold).toBeDefined();
+  await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="Annuler"]')!.click());
+  await act(async()=>hold!({language:'fr-FR',text:'STALE ROTATED SECRET',lines:[]}));
   expect(host.textContent).not.toContain('STALE ROTATED SECRET');
-  await act(async()=>btn('Reconnaître le texte').click());
-  expect(native.invoke.mock.calls.filter(c=>c[0]==='editor_ocr').at(-1)![1].request).toMatchObject({w:100,h:40});
+  // The stale job released the lock: recognition relaunches by itself for the restored document.
+  expect(native.invoke.mock.calls.filter(c=>c[0]==='editor_ocr')).toHaveLength(3);
+  expect(native.invoke.mock.calls.filter(c=>c[0]==='editor_ocr').at(-1)![1].request).toMatchObject({w:100,h:40,language:'fr-FR'});
+  expect(host.textContent).toContain('SYNTH été français');
  }finally{await act(async()=>root.unmount());host.remove();}
 });
