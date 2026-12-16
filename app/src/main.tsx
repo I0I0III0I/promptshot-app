@@ -9,6 +9,7 @@ import { routeOf } from './route';
 import { Hub } from './windows/Hub';
 import { HistoryWindow } from './windows/HistoryWindow';
 import { Settings } from './windows/Settings';
+import { Welcome } from './windows/Welcome';
 import { SettingsThemeSync } from './settings/SettingsThemeSync';
 import { Overlay } from './capture/Overlay';
 import { QuickAccess } from './quick/QuickAccess';
@@ -28,6 +29,8 @@ createRoot(document.getElementById('root')!).render(
     <PsRoot initial="system"><SettingsThemeSync /><Pinned /></PsRoot>
   ) : route.kind === 'settings' ? (
     <PsRoot initial="system"><SettingsThemeSync /><Settings /></PsRoot>
+  ) : route.kind === 'welcome' ? (
+    <PsRoot initial="system" className="ps-overlay-root"><SettingsThemeSync /><Welcome /></PsRoot>
   ) : route.kind === 'editor' ? (
     <PsRoot initial="system">
       <SettingsThemeSync />

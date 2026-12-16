@@ -1,11 +1,18 @@
 //! Versioned local preferences. No screen access; startup integration is explicit (see DECISIONS_REGLAGES).
 use serde::{Deserialize, Serialize};
-use std::{fs, path::Path, sync::Mutex};
+use std::{fs, path::Path, sync::Mutex, sync::RwLock};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
-static ACTIVE_SHORTCUT: Mutex<Option<Shortcut>> = Mutex::new(None);
+/// Raccourcis réservés auprès de Windows par PromptShot (transaction de set_settings).
+static HELD: Mutex<Vec<Shortcut>> = Mutex::new(Vec::new());
+/// Table lue au moment de l'appui : jamais tenue pendant un appel au moteur de raccourcis.
+static DISPATCH: RwLock<Vec<(Shortcut, Action)>> = RwLock::new(Vec::new());
+/// Raccourcis enregistrés dans les réglages mais refusés par Windows au démarrage (conflit).
+static UNBOUND: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Raccourcis libérés le temps qu'un enregistreur de Réglages lise une combinaison.
+static SUSPENDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[derive(Default)]
 pub struct RuntimeSettings(Mutex<Settings>);
@@ -16,35 +23,91 @@ pub fn snapshot(app: &AppHandle) -> Settings {
 fn publish(app: &AppHandle, settings: &Settings) {
     *app.state::<RuntimeSettings>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = settings.clone();
     let _ = app.emit("settings-changed", settings);
+    crate::tray::refresh(app, settings);
+    if let Some(w) = app.get_webview_window("settings") {
+        // Mica suit le thème de la fenêtre, pas le CSS : on l'aligne sur le thème choisi.
+        let _ = w.set_theme(window_theme(&settings.theme));
+    }
+}
+fn window_theme(theme: &str) -> Option<tauri::Theme> {
+    match theme {
+        "dark" => Some(tauri::Theme::Dark),
+        "light" => Some(tauri::Theme::Light),
+        _ => None,
+    }
 }
 
 pub fn report_error(error: &str) {
     eprintln!("réglages : {error}");
-    rfd::MessageDialog::new()
-        .set_title("PromptShot — Réglages")
-        .set_description(error)
-        .set_level(rfd::MessageLevel::Error)
-        .show();
+    crate::dialogs::error("Réglages indisponibles", error);
+}
+
+/// Mica (Windows 11, build 22000+) sous la barre latérale des réglages ; ailleurs, fond opaque.
+fn mica_supported() -> bool {
+    windows_build() >= 22000
+}
+fn windows_build() -> u32 {
+    use windows_sys::Win32::System::Registry::*;
+    let mut data = [0u16; 16];
+    let mut size = (data.len() * 2) as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            wide(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion").as_ptr(),
+            wide("CurrentBuildNumber").as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            data.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    if status != 0 {
+        return 0;
+    }
+    String::from_utf16_lossy(&data[..(size as usize / 2).saturating_sub(1)])
+        .trim()
+        .parse()
+        .unwrap_or(0)
 }
 
 pub fn show(app: &AppHandle) -> Result<(), String> {
+    show_tab(app, None)
+}
+/// Ouvre les réglages ; `tab` (« shortcuts »…) n'est appliqué qu'à la création de la fenêtre.
+pub fn show_tab(app: &AppHandle, tab: Option<&str>) -> Result<(), String> {
     let w = match app.get_webview_window("settings") {
         Some(w) => w,
-        None => tauri::WebviewWindowBuilder::new(
-            app,
-            "settings",
-            tauri::WebviewUrl::App("index.html?w=settings".into()),
-        )
-        .title("PromptShot — Réglages")
-        .inner_size(1040.0, 780.0)
-        .min_inner_size(720.0, 560.0)
-        .decorations(false)
-        .transparent(true)
-        .shadow(true)
-        .visible(false)
-        .additional_browser_args(crate::WEBVIEW_ARGS)
-        .build()
-        .map_err(|e| e.to_string())?,
+        None => {
+            let mica = mica_supported();
+            let mut url = String::from("index.html?w=settings");
+            if mica {
+                url.push_str("&mica=1");
+            }
+            if let Some(tab) = tab {
+                url.push_str("&tab=");
+                url.push_str(tab);
+            }
+            let theme = snapshot(app).theme;
+            let mut builder = tauri::WebviewWindowBuilder::new(app, "settings", tauri::WebviewUrl::App(url.into()))
+                .title("PromptShot — Réglages")
+                .inner_size(1040.0, 780.0)
+                .min_inner_size(720.0, 560.0)
+                .decorations(false)
+                .transparent(true)
+                .shadow(true)
+                .visible(false)
+                .theme(window_theme(&theme))
+                .additional_browser_args(crate::WEBVIEW_ARGS);
+            if mica {
+                builder = builder.effects(
+                    tauri::window::EffectsBuilder::new()
+                        .effect(tauri::window::Effect::Mica)
+                        .build(),
+                );
+            }
+            // Fermer la fenêtre la détruit (aucun écouteur ne l'intercepte) : sa mémoire est rendue.
+            builder.build().map_err(|e| e.to_string())?
+        }
     };
     w.unminimize().map_err(|e| e.to_string())?;
     w.show().map_err(|e| e.to_string())?;
@@ -57,7 +120,7 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn choose_save_directory(directory: String) -> Result<Option<String>, String> {
-    let mut dialog = rfd::AsyncFileDialog::new().set_title("Dossier d’enregistrement Quick Access");
+    let mut dialog = rfd::AsyncFileDialog::new().set_title("Dossier d’enregistrement des captures");
     if !directory.is_empty() {
         dialog = dialog.set_directory(directory);
     }
@@ -65,6 +128,31 @@ pub async fn choose_save_directory(directory: String) -> Result<Option<String>, 
         .pick_folder()
         .await
         .map(|f| f.path().to_string_lossy().into_owned()))
+}
+
+/// Ouvre dans l'Explorateur le dossier des captures ou celui des réglages (« À propos »).
+#[tauri::command]
+pub fn open_folder(app: AppHandle, kind: String) -> Result<(), String> {
+    let dir = match kind.as_str() {
+        "captures" => std::path::PathBuf::from(get_settings(app.clone())?.save_directory),
+        "config" => path(&app)?
+            .parent()
+            .ok_or("Dossier des réglages introuvable.")?
+            .to_path_buf(),
+        _ => return Err("Dossier inconnu.".into()),
+    };
+    fs::create_dir_all(&dir).map_err(|e| {
+        eprintln!("réglages : ouvrir {} : {e}", dir.display());
+        "Ce dossier n’est pas accessible.".to_string()
+    })?;
+    std::process::Command::new("explorer.exe")
+        .arg(&dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| {
+            eprintln!("réglages : explorer : {e}");
+            "L’Explorateur n’a pas pu s’ouvrir.".to_string()
+        })
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -76,14 +164,28 @@ pub struct Settings {
     pub launch_at_startup: bool,
     pub save_directory: String,
     pub image_format: String,
+    /// Capture tout-en-un (historiquement le seul raccourci).
     pub area_shortcut: String,
+    pub shortcut_area: String,
+    pub shortcut_window: String,
+    pub shortcut_screen: String,
+    pub shortcut_timer: String,
+    pub shortcut_scroll: String,
+    pub shortcut_history: String,
     pub show_magnifier: bool,
     pub show_crosshair: bool,
     pub timer_seconds: u32,
     pub quick_access_seconds: u32,
     pub quick_access_position: String,
     pub quick_access_size: String,
+    pub editor_default_tool: String,
+    pub editor_thickness: u32,
+    pub welcome_shown: bool,
 }
+pub const EDITOR_TOOLS: [&str; 12] = [
+    "arrow", "line", "rect", "rectFill", "ellipse", "text", "counter", "pencil", "highlighter", "blur",
+    "pixelate", "spotlight",
+];
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -94,16 +196,52 @@ impl Default for Settings {
             save_directory: String::new(),
             image_format: "png".into(),
             area_shortcut: "Ctrl+Shift+S".into(),
+            shortcut_area: String::new(),
+            shortcut_window: String::new(),
+            shortcut_screen: String::new(),
+            shortcut_timer: String::new(),
+            shortcut_scroll: String::new(),
+            shortcut_history: String::new(),
             show_magnifier: true,
             show_crosshair: true,
             timer_seconds: 3,
             quick_access_seconds: 8,
             quick_access_position: "bottom-left".into(),
             quick_access_size: "medium".into(),
+            editor_default_tool: "rect".into(),
+            editor_thickness: 4,
+            welcome_shown: false,
         }
     }
 }
+
+/// Action déclenchée par un raccourci global.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    AllInOne,
+    Area,
+    Window,
+    Screen,
+    Timer,
+    Scroll,
+    History,
+}
 impl Settings {
+    /// Raccourcis non vides, dans l'ordre des réglages.
+    pub fn bindings(&self) -> Vec<(&str, Action)> {
+        [
+            (self.area_shortcut.as_str(), Action::AllInOne),
+            (self.shortcut_area.as_str(), Action::Area),
+            (self.shortcut_window.as_str(), Action::Window),
+            (self.shortcut_screen.as_str(), Action::Screen),
+            (self.shortcut_timer.as_str(), Action::Timer),
+            (self.shortcut_scroll.as_str(), Action::Scroll),
+            (self.shortcut_history.as_str(), Action::History),
+        ]
+        .into_iter()
+        .filter(|(s, _)| !s.is_empty())
+        .collect()
+    }
     pub fn validate(&self) -> Result<(), String> {
         if self.favorite_colors.len() > 64
             || self
@@ -112,48 +250,84 @@ impl Settings {
                 .enumerate()
                 .any(|(i, c)| !valid_color(c) || self.favorite_colors[..i].contains(c))
         {
-            return Err("Favoris invalides".into());
+            return Err("Couleurs favorites illisibles.".into());
         }
         if self.version != 1
             || !["dark", "light", "system"].contains(&self.theme.as_str())
             || !["png", "jpg"].contains(&self.image_format.as_str())
             || !["bottom-left", "bottom-right"].contains(&self.quick_access_position.as_str())
             || !["small", "medium", "large"].contains(&self.quick_access_size.as_str())
+            || !EDITOR_TOOLS.contains(&self.editor_default_tool.as_str())
             || !(1..=60).contains(&self.timer_seconds)
+            || !(1..=32).contains(&self.editor_thickness)
             || self.quick_access_seconds > 300
         {
-            return Err("Réglages invalides (version, choix ou durée)".into());
+            return Err("Un réglage a une valeur inattendue.".into());
         }
-        let parts: Vec<_> = self.area_shortcut.split('+').collect();
-        let key = parts.last().copied().unwrap_or("");
-        let valid_key = (key.len() == 1
-            && key
-                .bytes()
-                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()))
-            || key
-                .strip_prefix('F')
-                .and_then(|v| v.parse::<u8>().ok())
-                .is_some_and(|n| (1..=24).contains(&n) && key == format!("F{n}"));
-        if parts.len() < 2
-            || !valid_key
-            || parts[..parts.len() - 1]
-                .iter()
-                .any(|p| !["Ctrl", "Alt", "Shift"].contains(p))
-            || parts
-                .iter()
-                .enumerate()
-                .any(|(i, p)| parts[..i].contains(p))
-        {
-            return Err("Raccourci invalide ; Win est réservé à Windows".into());
+        if self.area_shortcut.is_empty() {
+            return Err("La capture tout-en-un doit garder un raccourci.".into());
+        }
+        let bindings = self.bindings();
+        for (i, (shortcut, _)) in bindings.iter().enumerate() {
+            if !valid_shortcut(shortcut) {
+                return Err(format!(
+                    "Raccourci « {} » refusé : utilisez Ctrl, Alt ou Maj avec une lettre, un chiffre, F1 à F24 ou Impr. écran.",
+                    shortcut_label(shortcut)
+                ));
+            }
+            if bindings[..i].iter().any(|(other, _)| other == shortcut) {
+                return Err(format!(
+                    "{} est attribué à deux actions.",
+                    shortcut_label(shortcut)
+                ));
+            }
         }
         if self.save_directory.contains('\0')
             || (!self.save_directory.is_empty() && !Path::new(&self.save_directory).is_absolute())
         {
-            return Err("Le dossier doit être un chemin absolu".into());
+            return Err("Choisissez un dossier sur ce PC.".into());
         }
         Ok(())
     }
 }
+/// Forme canonique attendue : modificateurs Ctrl, Alt, Shift (sans doublon), puis une touche
+/// A–Z, 0–9, F1–F24 ou PrintScreen. Un modificateur est requis sauf pour PrintScreen et F13–F24.
+pub(crate) fn valid_shortcut(value: &str) -> bool {
+    let parts: Vec<_> = value.split('+').collect();
+    let key = parts.last().copied().unwrap_or("");
+    let function = key
+        .strip_prefix('F')
+        .and_then(|v| v.parse::<u8>().ok())
+        .filter(|n| (1..=24).contains(n) && key == format!("F{n}"));
+    let valid_key = (key.len() == 1
+        && key
+            .bytes()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()))
+        || function.is_some()
+        || key == "PrintScreen";
+    let standalone = key == "PrintScreen" || function.is_some_and(|n| n >= 13);
+    let modifiers = &parts[..parts.len().saturating_sub(1)];
+    valid_key
+        && (!modifiers.is_empty() || standalone)
+        && modifiers.iter().all(|p| ["Ctrl", "Alt", "Shift"].contains(p))
+        && modifiers
+            .iter()
+            .enumerate()
+            .all(|(i, p)| !modifiers[..i].contains(p))
+}
+/// « Ctrl + Maj + S » : vocabulaire français des réglages.
+pub(crate) fn shortcut_label(value: &str) -> String {
+    value
+        .split('+')
+        .map(|p| match p {
+            "Shift" => "Maj",
+            "PrintScreen" => "Impr. écran",
+            other => other,
+        })
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
 pub(crate) fn valid_color(c: &str) -> bool {
     c.len() == 7
         && c.starts_with('#')
@@ -162,59 +336,71 @@ pub(crate) fn valid_color(c: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(b))
 }
 fn decode(text: &str) -> Result<Settings, String> {
-    let mut value: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    let object = value.as_object_mut().ok_or("Réglages JSON invalides")?;
+    let mut value: serde_json::Value =
+        serde_json::from_str(text).map_err(|_| "Fichier de réglages illisible.".to_string())?;
+    let object = value.as_object_mut().ok_or("Fichier de réglages illisible.")?;
     let version = match object.get("version") {
         None => 0,
-        Some(v) => v.as_u64().ok_or("Version invalide")?,
+        Some(v) => v.as_u64().ok_or("Fichier de réglages illisible.")?,
     };
     if version > 1 {
-        return Err("Version future : fichier conservé sans modification".into());
+        return Err("Ces réglages viennent d’une version plus récente de PromptShot ; ils sont conservés tels quels.".into());
     }
     object.insert("version".into(), 1.into());
     let defaults = serde_json::to_value(Settings::default()).unwrap();
     for (key, val) in defaults.as_object().unwrap() {
         object.entry(key.clone()).or_insert_with(|| val.clone());
     }
-    let s: Settings = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    let s: Settings =
+        serde_json::from_value(value).map_err(|_| "Fichier de réglages illisible.".to_string())?;
     s.validate()?;
     Ok(s)
+}
+fn io_error(context: &str, e: impl std::fmt::Display) -> String {
+    eprintln!("réglages : {context} : {e}");
+    format!("{context} : le fichier de réglages n’est pas accessible.")
 }
 fn load(path: &Path) -> Result<Settings, String> {
     match fs::read_to_string(path) {
         Ok(text) => decode(&text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(io_error("Lecture impossible", e)),
     }
 }
 fn save(path: &Path, settings: &Settings) -> Result<(), String> {
     settings.validate()?;
     fs::create_dir_all(path.parent().ok_or("Dossier de configuration absent")?)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| io_error("Enregistrement impossible", e))?;
     let tmp = path.with_extension("json.tmp");
     let bytes = serde_json::to_vec_pretty(settings).map_err(|e| e.to_string())?;
     use std::io::Write;
-    let mut file = fs::File::create(&tmp).map_err(|e| e.to_string())?;
+    let mut file = fs::File::create(&tmp).map_err(|e| io_error("Enregistrement impossible", e))?;
     file.write_all(&bytes)
         .and_then(|_| file.sync_all())
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| io_error("Enregistrement impossible", e))?;
     drop(file);
-    fs::rename(&tmp, path).map_err(|e| e.to_string())
+    fs::rename(&tmp, path).map_err(|e| io_error("Enregistrement impossible", e))
 }
 // Caller owns WRITE_LOCK: patch current disk state rather than an editor's stale snapshot.
 fn update_favorite(path: &Path, color: &str, present: bool) -> Result<Settings, String> {
     if !valid_color(color) {
         return Err("Couleur invalide".into());
     }
+    patch(path, |s| {
+        s.favorite_colors.retain(|c| c != color || present);
+        if present && !s.favorite_colors.iter().any(|c| c == color) {
+            s.favorite_colors.push(color.into());
+        }
+    })
+}
+/// Modifie un champ sur l'état disque courant (jamais sur une copie périmée), puis relit.
+fn patch(path: &Path, change: impl FnOnce(&mut Settings)) -> Result<Settings, String> {
     let mut s = load(path)?;
-    s.favorite_colors.retain(|c| c != color || present);
-    if present && !s.favorite_colors.iter().any(|c| c == color) {
-        s.favorite_colors.push(color.into());
-    }
+    change(&mut s);
     save(path, &s)?;
     let saved = load(path)?;
     if saved != s {
-        return Err("Relecture des favoris différente".into());
+        return Err("La relecture des réglages diffère de la sauvegarde.".into());
     }
     Ok(saved)
 }
@@ -229,6 +415,14 @@ pub fn set_favorite_color(
     let settings = get_settings(app.clone())?;
     publish(&app, &settings);
     Ok(settings.favorite_colors)
+}
+/// Carte d'accueil présentée : l'indicateur ne redescend jamais (cf. set_settings).
+pub fn mark_welcome_shown(app: &AppHandle) -> Result<(), String> {
+    let _lock = WRITE_LOCK.lock().map_err(|e| e.to_string())?;
+    patch(&path(app)?, |s| s.welcome_shown = true)?;
+    let settings = get_settings(app.clone())?;
+    publish(app, &settings);
+    Ok(())
 }
 fn path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     // Bancs de test : réglages isolés, jamais ceux de l'utilisateur.
@@ -255,55 +449,201 @@ pub fn get_settings(app: AppHandle) -> Result<Settings, String> {
     }
     Ok(s)
 }
-/// Call once from the integrator's setup, instead of registering the fixed default shortcut.
-pub fn initialize(app: &AppHandle) -> Result<(), String> {
+/// Call once from setup. Each shortcut is reserved independently: a conflict on one of them
+/// never disables the others. Returns the shortcuts Windows refused (shown in Réglages).
+pub fn initialize(app: &AppHandle) -> Result<Vec<String>, String> {
     let s = get_settings(app.clone())?;
     *app.state::<RuntimeSettings>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = s.clone();
-    activate_shortcut(app, &s.area_shortcut)
+    let mut held = HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut dispatch = Vec::new();
+    let mut refused = Vec::new();
+    for (value, action) in s.bindings() {
+        match value.parse::<Shortcut>() {
+            Ok(shortcut) if reserve(app, shortcut).is_ok() => {
+                held.push(shortcut);
+                dispatch.push((shortcut, action));
+            }
+            _ => refused.push(value.to_owned()),
+        }
+    }
+    *DISPATCH.write().unwrap_or_else(std::sync::PoisonError::into_inner) = dispatch;
+    *UNBOUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = refused.clone();
+    Ok(refused)
 }
-fn activate_shortcut(app: &AppHandle, value: &str) -> Result<(), String> {
-    let shortcut: Shortcut = value
-        .parse()
-        .map_err(|e| format!("Raccourci invalide : {e}"))?;
-    let mut active = ACTIVE_SHORTCUT.lock().map_err(|e| e.to_string())?;
-    replace_shortcut(
-        &mut active,
-        shortcut,
-        |shortcut| {
-            app.global_shortcut().on_shortcut(shortcut, |app, _, event| {
+fn reserve(app: &AppHandle, shortcut: Shortcut) -> Result<(), String> {
+    app.global_shortcut()
+        .on_shortcut(shortcut, |app, shortcut, event| {
             // Only this callback dispatches. No plugin-wide handler, including for the default.
             if event.state() == ShortcutState::Pressed {
-                crate::capture::trigger_all_in_one(app, 0);
+                let action = DISPATCH
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .iter()
+                    .find(|(s, _)| s == shortcut)
+                    .map(|(_, a)| *a);
+                if let Some(action) = action {
+                    run(app, action);
+                }
             }
-        }).map_err(|e| format!("Conflit de raccourci (Windows / Raycast / PowerToys / autre application) : {e}"))
-        },
-        |shortcut| {
-            app.global_shortcut()
-                .unregister(shortcut)
-                .map_err(|e| e.to_string())
-        },
-    )
+        })
+        .map_err(|e| {
+            eprintln!("raccourci {shortcut:?} : {e}");
+            "conflict".to_string()
+        })
 }
-fn replace_shortcut(
-    active: &mut Option<Shortcut>,
-    next: Shortcut,
+fn release(app: &AppHandle, shortcut: Shortcut) -> Result<(), String> {
+    app.global_shortcut().unregister(shortcut).map_err(|e| {
+        eprintln!("raccourci {shortcut:?} (libération) : {e}");
+        "release".to_string()
+    })
+}
+fn run(app: &AppHandle, action: Action) {
+    use crate::capture::{trigger, Mode};
+    match action {
+        Action::AllInOne => crate::capture::trigger_all_in_one(app, 0),
+        Action::Area => trigger(app, Mode::Area, 0),
+        Action::Window => trigger(app, Mode::Window, 0),
+        Action::Screen => trigger(app, Mode::Screen, 0),
+        Action::Timer => trigger(app, Mode::Timer, 0),
+        Action::Scroll => trigger(app, Mode::Scroll, 0),
+        Action::History => {
+            if let Err(e) = crate::history_window::show(app) {
+                eprintln!("historique : {e}");
+            }
+        }
+    }
+}
+/// Applique l'ensemble des raccourcis de `next` : réserve d'abord les nouveaux (rien n'est
+/// libéré si l'un est refusé), puis libère ceux qui ne servent plus. Un raccourci qui change
+/// seulement d'action n'est pas re-réservé : la table de dispatch suffit.
+fn activate_shortcuts(app: &AppHandle, next: &Settings) -> Result<(), String> {
+    resume_shortcuts(app);
+    let mut desired = Vec::new();
+    for (value, action) in next.bindings() {
+        let shortcut: Shortcut = value
+            .parse()
+            .map_err(|_| format!("Raccourci {} non reconnu.", shortcut_label(value)))?;
+        desired.push((value.to_owned(), shortcut, action));
+    }
+    let mut held = HELD.lock().map_err(|e| e.to_string())?;
+    let wanted: Vec<Shortcut> = desired.iter().map(|(_, s, _)| *s).collect();
+    transition(
+        &mut held,
+        &wanted,
+        |s| {
+            reserve(app, s).map_err(|_| {
+                let label = desired
+                    .iter()
+                    .find(|(_, d, _)| *d == s)
+                    .map(|(v, _, _)| shortcut_label(v))
+                    .unwrap_or_default();
+                format!("{label} est déjà utilisé par Windows ou par une autre application.")
+            })
+        },
+        |s| release(app, s),
+    )?;
+    *DISPATCH.write().unwrap_or_else(std::sync::PoisonError::into_inner) =
+        desired.iter().map(|(_, s, a)| (*s, *a)).collect();
+    UNBOUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    Ok(())
+}
+fn transition(
+    held: &mut Vec<Shortcut>,
+    wanted: &[Shortcut],
     mut reserve: impl FnMut(Shortcut) -> Result<(), String>,
     mut release: impl FnMut(Shortcut) -> Result<(), String>,
 ) -> Result<(), String> {
-    if *active == Some(next) {
-        return Ok(());
+    let mut added = Vec::new();
+    for s in wanted.iter().filter(|s| !held.contains(s)) {
+        if let Err(e) = reserve(*s) {
+            for undo in added {
+                let _ = release(undo);
+            }
+            return Err(e);
+        }
+        added.push(*s);
     }
-    reserve(next)?;
-    if let Some(old) = *active {
-        if let Err(e) = release(old) {
-            let rollback = release(next);
-            return Err(format!(
-                "Ancien raccourci conservé : {e} ; libération nouveau : {rollback:?}"
-            ));
+    held.extend(added);
+    // A failed release keeps the shortcut held (inert: no dispatch entry) so it is retried later.
+    held.retain(|s| wanted.contains(s) || release(*s).is_err());
+    Ok(())
+}
+/// Pendant la saisie d'un raccourci, ceux de PromptShot sont libérés (sinon Windows intercepte
+/// la combinaison avant la fenêtre). Toujours rétablis : fin de saisie, sauvegarde ou fermeture.
+#[tauri::command]
+pub fn suspend_shortcuts(app: AppHandle, suspend: bool) -> Result<(), String> {
+    if suspend {
+        let held = HELD.lock().map_err(|e| e.to_string())?;
+        if !SUSPENDED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            for s in held.iter() {
+                let _ = release(&app, *s);
+            }
+        }
+        Ok(())
+    } else {
+        resume_shortcuts(&app);
+        Ok(())
+    }
+}
+pub fn resume_shortcuts(app: &AppHandle) {
+    let mut held = HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !SUSPENDED.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    let mut refused = Vec::new();
+    held.retain(|s| {
+        let ok = reserve(app, *s).is_ok();
+        if !ok {
+            refused.push(*s);
+        }
+        ok
+    });
+    if !refused.is_empty() {
+        let dispatch = DISPATCH.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let settings = snapshot(app);
+        let mut unbound = UNBOUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (value, _) in settings.bindings() {
+            if let Ok(s) = value.parse::<Shortcut>() {
+                if refused.contains(&s) && dispatch.iter().any(|(d, _)| *d == s) {
+                    unbound.push(value.to_owned());
+                }
+            }
         }
     }
-    *active = Some(next);
-    Ok(())
+}
+/// « Ouvrir l'historique » depuis les Réglages (création sur le fil principal, comme le menu).
+#[tauri::command]
+pub fn open_history(app: AppHandle) -> Result<(), String> {
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        if let Err(e) = crate::history_window::show(&handle) {
+            eprintln!("historique : {e}");
+        }
+    })
+    .map_err(|e| e.to_string())
+}
+/// État d'une combinaison pour l'enregistreur : « ours » (déjà à PromptShot), « free » ou « taken ».
+#[tauri::command]
+pub fn check_shortcut(app: AppHandle, value: String) -> Result<String, String> {
+    if !valid_shortcut(&value) {
+        return Err("Combinaison non prise en charge.".into());
+    }
+    let shortcut: Shortcut = value.parse().map_err(|_| "Combinaison non prise en charge.".to_string())?;
+    if HELD.lock().map_err(|e| e.to_string())?.contains(&shortcut) {
+        return Ok("ours".into());
+    }
+    match app.global_shortcut().register(shortcut) {
+        Ok(()) => {
+            let _ = app.global_shortcut().unregister(shortcut);
+            Ok("free".into())
+        }
+        Err(_) => Ok("taken".into()),
+    }
+}
+/// Raccourcis des réglages que Windows a refusés au démarrage (badge « Conflit »).
+#[tauri::command]
+pub fn shortcut_conflicts() -> Vec<String> {
+    UNBOUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 #[derive(Clone, Debug, PartialEq)]
 struct StartupValue {
@@ -456,6 +796,8 @@ pub fn set_settings(app: AppHandle, mut settings: Settings) -> Result<Settings, 
     let old = get_settings(app.clone())?;
     // Favorites are patched exclusively by set_favorite_color, never overwritten by a stale settings form.
     settings.favorite_colors = old.favorite_colors.clone();
+    // The welcome flag only ever goes up (mark_welcome_shown may run while the form is open).
+    settings.welcome_shown |= old.welcome_shown;
     if settings.save_directory.is_empty() {
         settings.save_directory = app
             .path()
@@ -467,14 +809,14 @@ pub fn set_settings(app: AppHandle, mut settings: Settings) -> Result<Settings, 
     }
     // Snapshot the exact previous Run value (including type/absence), not just a possibly stale preference.
     let startup = if settings.launch_at_startup != old.launch_at_startup {
-        Some(StartupChange::prepare(settings.launch_at_startup)?)
+        Some(StartupChange::prepare(settings.launch_at_startup).map_err(startup_error)?)
     } else {
         None
     };
     let settings = commit_with_effects(
         &old,
         &settings,
-        |s| activate_shortcut(&app, s),
+        |s| activate_shortcuts(&app, s),
         |enabled| {
             write_startup(
                 startup
@@ -482,13 +824,14 @@ pub fn set_settings(app: AppHandle, mut settings: Settings) -> Result<Settings, 
                     .ok_or("Transaction démarrage absente")?
                     .target(enabled),
             )
+            .map_err(startup_error)
         },
         |s| {
             let path = path(&app)?;
             save(&path, s)?;
             let saved = load(&path)?;
             if saved != *s {
-                return Err("Relecture des réglages différente".into());
+                return Err("La relecture des réglages diffère de la sauvegarde.".into());
             }
             Ok(saved)
         },
@@ -497,19 +840,24 @@ pub fn set_settings(app: AppHandle, mut settings: Settings) -> Result<Settings, 
     Ok(settings)
 }
 
+fn startup_error(e: String) -> String {
+    eprintln!("réglages : démarrage Windows : {e}");
+    "Windows a refusé de modifier le lancement au démarrage.".into()
+}
+
 // The production transaction, exercised without ever registering a shortcut or touching HKCU.
 fn commit_with_effects(
     old: &Settings,
     next: &Settings,
-    mut shortcut: impl FnMut(&str) -> Result<(), String>,
+    mut shortcut: impl FnMut(&Settings) -> Result<(), String>,
     mut startup: impl FnMut(bool) -> Result<(), String>,
     persist: impl FnOnce(&Settings) -> Result<Settings, String>,
 ) -> Result<Settings, String> {
     next.validate()?;
-    let sc_changed = old.area_shortcut != next.area_shortcut;
+    let sc_changed = old.bindings() != next.bindings();
     let startup_changed = old.launch_at_startup != next.launch_at_startup;
     if sc_changed {
-        shortcut(&next.area_shortcut)?;
+        shortcut(next)?;
     }
     let result = (|| {
         if startup_changed {
@@ -519,7 +867,7 @@ fn commit_with_effects(
     })();
     if let Err(e) = result {
         let sc = if sc_changed {
-            shortcut(&old.area_shortcut)
+            shortcut(old)
         } else {
             Ok(())
         };
@@ -528,9 +876,12 @@ fn commit_with_effects(
         } else {
             Ok(())
         };
-        return Err(format!(
-            "{e} ; restauration raccourci : {sc:?}, démarrage : {boot:?}"
-        ));
+        // Technical rollback details go to the log; the user gets the cause only.
+        eprintln!("réglages : annulation après « {e} » ; raccourcis : {sc:?}, démarrage : {boot:?}");
+        return Err(match (sc, boot) {
+            (Ok(()), Ok(())) => e,
+            _ => format!("{e} Redémarrez PromptShot pour rétablir l’état précédent."),
+        });
     }
     result
 }
@@ -593,7 +944,7 @@ mod tests {
             &old,
             &next,
             |s| {
-                calls.borrow_mut().push(format!("shortcut:{s}"));
+                calls.borrow_mut().push(format!("shortcut:{}", s.area_shortcut));
                 Ok(())
             },
             |s| {
@@ -631,54 +982,125 @@ mod tests {
         );
     }
     #[test]
-    fn shortcut_reservation_keeps_old_on_conflict_and_undoes_failed_unregistration() {
+    fn shortcut_transition_keeps_old_set_on_conflict_and_never_releases_first() {
         use std::cell::RefCell;
         let old: Shortcut = "Ctrl+Shift+S".parse().unwrap();
         let next: Shortcut = "Alt+F9".parse().unwrap();
-        let mut active = Some(old);
-        let held = RefCell::new(vec![old]);
-        assert!(replace_shortcut(
-            &mut active,
-            next,
-            |_| Err("SYNTH conflict".into()),
-            |_| panic!("must not release old")
-        )
-        .is_err());
-        assert_eq!(active, Some(old));
-        assert!(replace_shortcut(
-            &mut active,
-            next,
+        let extra: Shortcut = "Ctrl+Alt+H".parse().unwrap();
+        let mut held = vec![old];
+        let calls = RefCell::new(Vec::new());
+        // The second new shortcut is refused: the first is released again, the old one kept.
+        assert!(transition(
+            &mut held,
+            &[next, extra],
             |s| {
-                held.borrow_mut().push(s);
-                Ok(())
+                calls.borrow_mut().push(("reserve", s));
+                if s == extra { Err("SYNTH conflict".into()) } else { Ok(()) }
             },
             |s| {
-                if s == old {
-                    Err("SYNTH release failed".into())
-                } else {
-                    held.borrow_mut().retain(|v| *v != s);
-                    Ok(())
-                }
+                calls.borrow_mut().push(("release", s));
+                Ok(())
             }
         )
         .is_err());
-        assert_eq!(active, Some(old));
-        assert_eq!(*held.borrow(), vec![old]);
-        replace_shortcut(
-            &mut active,
-            next,
+        assert_eq!(held, vec![old]);
+        assert_eq!(
+            *calls.borrow(),
+            vec![("reserve", next), ("reserve", extra), ("release", next)]
+        );
+        // Success: reserve the new ones before releasing the old one.
+        calls.borrow_mut().clear();
+        transition(
+            &mut held,
+            &[next, extra],
             |s| {
-                held.borrow_mut().push(s);
+                calls.borrow_mut().push(("reserve", s));
                 Ok(())
             },
             |s| {
-                held.borrow_mut().retain(|v| *v != s);
+                calls.borrow_mut().push(("release", s));
                 Ok(())
             },
         )
         .unwrap();
-        assert_eq!(active, Some(next));
-        assert_eq!(*held.borrow(), vec![next]);
+        assert_eq!(held, vec![next, extra]);
+        assert_eq!(
+            *calls.borrow(),
+            vec![("reserve", next), ("reserve", extra), ("release", old)]
+        );
+    }
+    #[test]
+    fn shortcut_transition_keeps_held_shortcuts_and_retries_failed_releases() {
+        let a: Shortcut = "Ctrl+Shift+S".parse().unwrap();
+        let b: Shortcut = "Alt+F9".parse().unwrap();
+        let mut held = vec![a, b];
+        // Moving a shortcut between actions needs no reservation at all.
+        transition(&mut held, &[b, a], |_| panic!("already held"), |_| panic!("still wanted")).unwrap();
+        assert_eq!(held, vec![a, b]);
+        // A release failure keeps it held (inert) instead of failing the transaction.
+        transition(&mut held, &[a], |_| panic!("already held"), |_| Err("SYNTH busy".into())).unwrap();
+        assert_eq!(held, vec![a, b]);
+        transition(&mut held, &[a], |_| panic!("already held"), |_| Ok(())).unwrap();
+        assert_eq!(held, vec![a]);
+    }
+    #[test]
+    fn shortcuts_are_validated_per_action_and_must_be_distinct() {
+        let mut s = Settings::default();
+        s.shortcut_window = "Ctrl+Alt+W".into();
+        s.shortcut_history = "PrintScreen".into();
+        s.shortcut_screen = "F13".into();
+        assert!(s.validate().is_ok());
+        assert_eq!(s.bindings().len(), 4);
+        for bad in ["W", "F5", "Win+S", "Ctrl+Ctrl+S", "Ctrl+Shift+s", "Ctrl+Space"] {
+            let mut t = s.clone();
+            t.shortcut_area = bad.into();
+            assert!(t.validate().is_err(), "{bad}");
+        }
+        let mut dup = s.clone();
+        dup.shortcut_area = "Ctrl+Shift+S".into();
+        assert!(dup.validate().unwrap_err().contains("Ctrl + Maj + S"));
+        let mut none = s.clone();
+        none.area_shortcut = String::new();
+        assert!(none.validate().is_err());
+        for valid in ["Ctrl+Shift+S", "Alt+F9", "PrintScreen", "Ctrl+PrintScreen", "F24"] {
+            assert!(valid.parse::<Shortcut>().is_ok(), "{valid}");
+        }
+    }
+    #[test]
+    fn editor_defaults_and_welcome_flag_are_validated_and_migrated() {
+        let s = decode(r#"{"theme":"light"}"#).unwrap();
+        assert_eq!((s.editor_default_tool.as_str(), s.editor_thickness, s.welcome_shown), ("rect", 4, false));
+        assert!(decode(r#"{"editorDefaultTool":"arrow","editorThickness":12,"welcomeShown":true}"#).is_ok());
+        assert!(decode(r#"{"editorDefaultTool":"crop"}"#).is_err());
+        assert!(decode(r#"{"editorThickness":0}"#).is_err());
+        assert!(decode(r#"{"editorThickness":33}"#).is_err());
+    }
+    #[test]
+    fn welcome_flag_patch_keeps_other_preferences() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut s = Settings::default();
+        s.theme = "dark".into();
+        s.shortcut_window = "Ctrl+Alt+W".into();
+        save(&path, &s).unwrap();
+        let saved = patch(&path, |s| s.welcome_shown = true).unwrap();
+        assert!(saved.welcome_shown);
+        assert_eq!(saved.theme, "dark");
+        assert_eq!(saved.shortcut_window, "Ctrl+Alt+W");
+    }
+    #[test]
+    fn shortcut_labels_use_french_vocabulary() {
+        assert_eq!(shortcut_label("Ctrl+Shift+S"), "Ctrl + Maj + S");
+        assert_eq!(shortcut_label("Alt+PrintScreen"), "Alt + Impr. écran");
+    }
+    #[test]
+    fn only_a_shortcut_change_touches_the_shortcut_engine() {
+        let old = Settings::default();
+        let mut next = old.clone();
+        next.shortcut_history = "Ctrl+Alt+H".into();
+        let mut seen = Vec::new();
+        commit_with_effects(&old, &next, |s| { seen.push(s.shortcut_history.clone()); Ok(()) }, |_| panic!("registry"), |s| Ok(s.clone())).unwrap();
+        assert_eq!(seen, vec!["Ctrl+Alt+H"]);
     }
     #[test]
     fn capture_payload_consumes_saved_precision_and_timer() {
@@ -709,16 +1131,16 @@ mod tests {
         assert_eq!(payload["seconds"], 17);
     }
     #[test]
-    fn startup_reserves_saved_shortcut_once_and_can_return_to_default() {
+    fn repeated_transitions_reserve_once_and_can_return_to_default() {
         use std::cell::RefCell;
         let custom: Shortcut = "Alt+F9".parse().unwrap();
         let default: Shortcut = "Ctrl+Shift+S".parse().unwrap();
         let calls = RefCell::new(Vec::new());
-        let mut active = None;
+        let mut held = Vec::new();
         for requested in [custom, custom, default, default] {
-            replace_shortcut(
-                &mut active,
-                requested,
+            transition(
+                &mut held,
+                &[requested],
                 |s| {
                     calls.borrow_mut().push(("reserve", s));
                     Ok(())
@@ -738,7 +1160,7 @@ mod tests {
                 ("release", custom)
             ]
         );
-        assert_eq!(active, Some(default));
+        assert_eq!(held, vec![default]);
     }
     #[test]
     fn failed_startup_is_reported_with_both_rollback_results() {
@@ -750,7 +1172,7 @@ mod tests {
             &old,
             &next,
             |s| {
-                if s == old.area_shortcut {
+                if s.area_shortcut == old.area_shortcut {
                     Err("SYNTH rollback shortcut".into())
                 } else {
                     Ok(())
@@ -766,13 +1188,10 @@ mod tests {
             |_| panic!("disk must not be written"),
         )
         .unwrap_err();
-        for expected in [
-            "SYNTH registry denied",
-            "SYNTH rollback shortcut",
-            "SYNTH rollback startup",
-        ] {
-            assert!(error.contains(expected));
-        }
+        // Rollback details go to the log (eprintln); the user sees the cause and what to do.
+        assert!(error.contains("SYNTH registry denied"));
+        assert!(error.contains("Redémarrez PromptShot"));
+        assert!(!error.contains("Err("));
     }
     #[test]
     fn failed_reservation_never_touches_startup_or_file() {

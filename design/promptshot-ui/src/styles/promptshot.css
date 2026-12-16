@@ -394,3 +394,7 @@
 .ps-toast-viewport > *{pointer-events:auto;animation:ps-in var(--ps-d-3) var(--ps-ease-out)}
 .ps-toast--warn .ps-dot{background:var(--warn)} .ps-toast--danger .ps-dot{background:var(--danger)}
 .ps-titlebar [data-no-drag]{-webkit-app-region:no-drag}
+
+/* ---------- 9. JETONS DE L'ENVELOPPE (Réglages, accueil) ---------- */
+.ps{--settings-nav-w:220px;--settings-page-max:760px;--settings-danger-soft:rgba(255,75,62,.10);--settings-danger-line:rgba(255,75,62,.28);--welcome-w:392px}
+.ps-light{--settings-danger-soft:rgba(212,42,31,.07);--settings-danger-line:rgba(212,42,31,.24)}

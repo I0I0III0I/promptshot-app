@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { getSettings as readEditorDefaults } from '../settings/api';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
@@ -108,6 +109,16 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
   const [liveImage,setLiveImage]=useState<{base:EditorDocument;doc:EditorDocument}|null>(null);
   const [chosenColor, setChosenColor] = useState<HexColor | null>(null);
   const [thickness, setThickness] = useState(4);
+  // Réglages > Éditeur (S1) : outil et épaisseur au lancement, sans écraser un choix déjà fait.
+  useEffect(() => {
+    let live = true;
+    readEditorDefaults().then(s => {
+      if (!live) return;
+      setTool(t => t === 'rect' ? s.editorDefaultTool : t);
+      setThickness(v => v === 4 ? s.editorThickness : v);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, []);
   const [rectRadius, setRectRadius] = useState(0);
   const [highlighterThickness, setHighlighterThickness] = useState<number | null>(null);
   const [zoom, setZoom] = useState<number | null>(null);

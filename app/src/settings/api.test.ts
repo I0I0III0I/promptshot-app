@@ -32,6 +32,6 @@ describe('pont de persistance', () => {
   });
   it('refuse les fichiers futurs à la lecture', async () => {
     call.mockResolvedValueOnce({ version: 2 });
-    await expect(getSettings()).rejects.toThrow('Version');
+    await expect(getSettings()).rejects.toThrow('version plus récente');
   });
 });

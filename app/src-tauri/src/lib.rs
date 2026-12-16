@@ -22,6 +22,8 @@ mod frozen;
 mod screen;
 mod settings;
 mod tray;
+mod dialogs;
+mod welcome;
 mod test_fixture;
 mod test_diagnostic;
 mod test_webview_profile;
@@ -115,6 +117,10 @@ pub fn run() {
             if matches!(ev, tauri::WindowEvent::Destroyed) {
                 pinned::destroyed(tauri::Manager::app_handle(w), w.label());
             }
+            // Un enregistreur de raccourci ouvert à la fermeture des Réglages ne les laisse jamais suspendus.
+            if matches!(ev, tauri::WindowEvent::Destroyed) && w.label() == "settings" {
+                settings::resume_shortcuts(tauri::Manager::app_handle(w));
+            }
             if matches!(ev, tauri::WindowEvent::Destroyed) && w.label().starts_with("editor-") {
                 palette::cancel_owner(w.label());
                 editor::forget(tauri::Manager::app_handle(w), w.label());
@@ -147,6 +153,14 @@ pub fn run() {
             settings::set_favorite_color,
             settings::open_settings,
             settings::choose_save_directory,
+            settings::check_shortcut,
+            settings::shortcut_conflicts,
+            settings::open_folder,
+            settings::suspend_shortcuts,
+            settings::open_history,
+            welcome::welcome_ready,
+            welcome::welcome_try,
+            welcome::open_welcome,
             capture::overlay_monitor,
             capture::overlay_painted,
             capture::finish_area,
@@ -188,16 +202,26 @@ pub fn run() {
         .setup(move |app| {
             capture::trace("setup: début");
             history_adapter::initialize(app.handle(), private_history_root);
-            tray::install(app.handle())?;
-            if let Err(e) = settings::initialize(app.handle()) {
-                settings::report_error(&e);
-                if let Err(e) = settings::show(app.handle()) { settings::report_error(&e); }
+            // Réglages d'abord : le menu de notification affiche les raccourcis enregistrés.
+            match settings::initialize(app.handle()) {
+                // Un raccourci refusé par Windows n'empêche pas les autres : Réglages montre le conflit.
+                Ok(refused) if !refused.is_empty() => {
+                    if let Err(e) = settings::show_tab(app.handle(), Some("shortcuts")) { settings::report_error(&e); }
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    settings::report_error(&e);
+                    if let Err(e) = settings::show(app.handle()) { settings::report_error(&e); }
+                }
             }
+            tray::install(app.handle())?;
             capture::trace("setup: tray + raccourci ok");
             capture::prepare_overlays(app.handle(), &screen::monitors())?;
             quick::prepare(app.handle())?;
             capture::trace("setup: fin");
             project::handle_launch(app.handle(), &std::env::args().collect::<Vec<_>>(), &std::env::current_dir()?);
+            // Premier lancement : carte d'accueil (une seule fois, indicateur dans les réglages).
+            welcome::show_once(app.handle());
             Ok(())
         });
     test_webview_profile::install_witness(builder, &context)
