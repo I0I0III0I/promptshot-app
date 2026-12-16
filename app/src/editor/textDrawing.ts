@@ -1,5 +1,5 @@
 import type { Point, Rect, TextAnnotation } from './model/types';
-import { applyShadow, clearShadow, deviceScale, hasShadow, inkOn, isDarkColor, isLightColor, softShadow } from './annotationStyle';
+import { applyShadow, clearShadow, deviceScale, hasShadow, inkOn, isDarkColor, isLightColor, relativeLuminance, softShadow } from './annotationStyle';
 
 export interface TextLine { readonly text: string; readonly x: number; readonly y: number }
 export interface TextLayout {
@@ -129,6 +129,17 @@ function boxPath(ctx: CanvasRenderingContext2D, style: TextAnnotation['style'], 
   }
 }
 
+/** A7 : halo de lisibilité du style « ombre », adapté à la luminance de l'encre.
+ * Encre claire → contour sombre dense ; encre moyenne → contour discret ; encre très
+ * sombre → contour clair. Largeur et flou en pixels locaux (le flou est compensé par l'appelant). */
+export function shadowContour(color: string, fontSize: number): { color: string; width: number; blur: number; alpha: number } {
+  const width = Math.max(1.5, fontSize * 0.11), blur = Math.max(1, fontSize * 0.05);
+  if (isDarkColor(color)) return { color: 'rgba(255,255,255,0.5)', width, blur, alpha: 0.5 };
+  const luminance = relativeLuminance(color);
+  const alpha = Math.round(Math.min(0.75, Math.max(0.15, 0.15 + (luminance - 0.2) * 0.9)) * 100) / 100;
+  return { color: `rgba(0,0,0,${alpha})`, width, blur, alpha };
+}
+
 /** Reusable Canvas2D renderer shared by the Konva preview and the export, with no
  * React/DOM/font-loading side effects. The caller loads local fonts and applies
  * annotation.transform before calling. Presets use only the annotation color and
@@ -197,9 +208,22 @@ export function drawText(
         clearShadow(ctx);
         break;
       }
-      case 'shadow':
+      case 'shadow': {
+        // A7 : une ombre seule ne dessine pas le bord d'une encre claire (lime, jaune, blanc)
+        // sur une capture claire. Un halo serré, d'autant plus dense que l'encre est claire
+        // (clair derrière une encre très sombre), précède l'ombre douce ; même tracé à l'aperçu
+        // et à l'export (drawText est partagé).
+        const contour = shadowContour(annotation.color, size);
+        const k = deviceScale(ctx);
+        ctx.strokeStyle = contour.color;
+        ctx.lineWidth = contour.width;
+        ctx.shadowColor = contour.color;
+        ctx.shadowBlur = contour.blur * k;
+        ctx.shadowOffsetY = 0;
+        for (const line of layout.lines) ctx.strokeText(line.text, line.x, line.y);
         halo(0.55, Math.max(3, size * 0.3), dark ? 0 : Math.max(1, size * 0.07));
         break;
+      }
       case 'plain':
       case 'mono':
         // Legibility halo (switchable with the annotation shadow); stronger behind light
