@@ -212,3 +212,61 @@ it('le groupe de fonds se parcourt au clavier (un seul arrêt de tabulation)', a
   await key(group, { key: 'Home' });
   expect(saves().at(-1)![1].settings.defaultBackground).toBe('none');
 });
+
+/** Notable 1 : chaque réglage enregistré affiche son échec au même endroit, sous sa propre ligne. */
+type Step = { tab: string; key: keyof typeof disk; act: () => Promise<void>; start?: Partial<typeof disk> };
+const toggle = (label: string) => () => click(label);
+const pick = (label: string) => () => click(label);
+const number = (label: string, value: string) => async () => {
+  await act(async () => input(label).focus()); await edit(label, value);
+  await act(async () => input(label).blur()); await settle();
+};
+const shortcut = (label: string, letter: string) => async () => {
+  const opener = host.querySelector(`[aria-label="Choisir un raccourci pour ${label}"]`) ?? host.querySelector(`[aria-label^="${label} : "]`);
+  await act(async () => (opener as HTMLButtonElement).click()); await settle();
+  await key(host.querySelector('.ps-shortcut__box')!, { key: letter.toLowerCase(), code: `Key${letter}`, ctrlKey: true, shiftKey: true });
+};
+const STEPS: Step[] = [
+  { tab: 'Général', key: 'theme', act: pick('Clair') },
+  { tab: 'Général', key: 'launchAtStartup', act: toggle('Lancer au démarrage de Windows') },
+  { tab: 'Général', key: 'saveDirectory', act: pick('Changer…') },
+  { tab: 'Général', key: 'imageFormat', act: pick('JPG') },
+  { tab: 'Raccourcis', key: 'areaShortcut', act: shortcut('Capture tout-en-un', 'Q') },
+  { tab: 'Raccourcis', key: 'shortcutArea', act: shortcut('Zone', 'Z') },
+  { tab: 'Raccourcis', key: 'shortcutWindow', act: shortcut('Fenêtre', 'W') },
+  { tab: 'Raccourcis', key: 'shortcutScreen', act: shortcut('Plein écran', 'E') },
+  { tab: 'Raccourcis', key: 'shortcutTimer', act: shortcut('Plein écran avec minuteur', 'T') },
+  { tab: 'Raccourcis', key: 'shortcutScroll', act: shortcut('Défilante', 'D') },
+  { tab: 'Raccourcis', key: 'shortcutText', act: shortcut('Copier du texte', 'X') },
+  { tab: 'Raccourcis', key: 'shortcutHistory', act: shortcut('Ouvrir l’historique', 'H') },
+  { tab: 'Capture', key: 'showMagnifier', act: toggle('Afficher la loupe') },
+  { tab: 'Capture', key: 'showCrosshair', act: toggle('Afficher le viseur') },
+  { tab: 'Capture', key: 'captureSound', act: toggle('Son de capture') },
+  { tab: 'Capture', key: 'timerSeconds', act: number('Durée du minuteur', '9') },
+  { tab: 'Accès rapide', key: 'quickAccessSeconds', act: number('Fermeture automatique', '20') },
+  { tab: 'Accès rapide', key: 'quickAccessPosition', act: pick('Bas droite') },
+  { tab: 'Accès rapide', key: 'quickAccessSize', act: pick('Grande') },
+  { tab: 'Éditeur', key: 'editorDefaultTool', act: pick('Rectangle') },
+  { tab: 'Éditeur', key: 'editorThickness', act: number('Épaisseur du trait', '9') },
+  { tab: 'Arrière-plan', key: 'defaultBackground', act: pick('Marée') },
+  { tab: 'Arrière-plan', key: 'defaultBackgroundPadding', act: number('Marge du fond', '128'), start: { defaultBackground: 'nuit-bleue' } },
+  { tab: 'Reconnaissance de texte', key: 'ocrLanguage', act: pick('Anglais') },
+];
+it('couvre tous les réglages modifiables de la fenêtre', () => {
+  const internal = ['version', 'favoriteColors', 'welcomeShown'];
+  expect(STEPS.map(s => s.key).sort()).toEqual(Object.keys(defaults()).filter(k => !internal.includes(k)).sort());
+});
+it.each(STEPS.map(s => [s.key, s] as const))('un échec d’enregistrement de « %s » s’affiche sous sa ligne, sans bandeau global', async (field, step) => {
+  disk = { ...disk, ...step.start };
+  const original = native.invoke.getMockImplementation()!;
+  native.invoke.mockImplementation((cmd, args) => cmd === 'set_settings' ? Promise.reject('Le disque est plein.') : original(cmd, args));
+  await act(async () => root.render(<PsRoot><Settings /></PsRoot>)); await settle();
+  await click(step.tab);
+  await step.act(); await settle();
+  expect(saves().length, `aucun enregistrement tenté pour ${field}`).toBeGreaterThan(0);
+  const errors = host.querySelectorAll('.settings-field-error[role="alert"]');
+  expect(errors, `erreur silencieuse pour ${field}`).toHaveLength(1);
+  expect(errors[0].textContent).toContain('Le disque est plein.');
+  expect(host.querySelector('.settings-notice')).toBeNull();
+  expect(disk[field]).toEqual({ ...defaults(), saveDirectory: 'C:\\SYNTH', ...step.start }[field]);
+});

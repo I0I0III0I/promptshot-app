@@ -180,21 +180,21 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
       ],
       capture: [
         { title: 'Précision', rows: [
-          { label: 'Afficher la loupe', keywords: 'zoom pixel', render: () => <SettingRow label="Afficher la loupe" description="Agrandit les pixels autour du curseur pendant la sélection."><Toggle label="Afficher la loupe" checked={settings.showMagnifier} onChange={v => change('showMagnifier', v)} /></SettingRow> },
-          { label: 'Afficher le viseur', keywords: 'croix réticule', render: () => <SettingRow label="Afficher le viseur" description="Lignes guides qui suivent le curseur."><Toggle label="Afficher le viseur" checked={settings.showCrosshair} onChange={v => change('showCrosshair', v)} /></SettingRow> },
+          { label: 'Afficher la loupe', keywords: 'zoom pixel', render: () => <SettingRow label="Afficher la loupe" description={fieldNote('showMagnifier', 'Agrandit les pixels autour du curseur pendant la sélection.')}><Toggle label="Afficher la loupe" checked={settings.showMagnifier} onChange={v => change('showMagnifier', v)} /></SettingRow> },
+          { label: 'Afficher le viseur', keywords: 'croix réticule', render: () => <SettingRow label="Afficher le viseur" description={fieldNote('showCrosshair', 'Lignes guides qui suivent le curseur.')}><Toggle label="Afficher le viseur" checked={settings.showCrosshair} onChange={v => change('showCrosshair', v)} /></SettingRow> },
         ] },
         { title: 'Retour', rows: [
-          { label: 'Son de capture', keywords: 'obturateur bruit audio déclic', render: () => <SettingRow label="Son de capture" description="Un déclic discret quand la capture est prise."><Toggle label="Son de capture" checked={settings.captureSound} onChange={v => change('captureSound', v)} /></SettingRow> },
+          { label: 'Son de capture', keywords: 'obturateur bruit audio déclic', render: () => <SettingRow label="Son de capture" description={fieldNote('captureSound', 'Un déclic discret quand la capture est prise.')}><Toggle label="Son de capture" checked={settings.captureSound} onChange={v => change('captureSound', v)} /></SettingRow> },
         ] },
         { title: 'Minuteur', rows: [
-          { label: 'Durée du minuteur', keywords: 'délai compte à rebours secondes', render: () => <SettingRow label="Durée du minuteur" description={fieldNote('timerSeconds', 'Pour « Plein écran avec minuteur ».')}><NumberField label="Durée du minuteur" hideLabel min={1} max={60} step={1} unit="s" value={settings.timerSeconds} onChange={v => change('timerSeconds', v)} /></SettingRow> },
+          { label: 'Durée du minuteur', keywords: 'délai compte à rebours secondes', render: () => <SettingRow label="Durée du minuteur" description={fieldNote('timerSeconds', 'Pour « Plein écran avec minuteur ».')}><NumberField className="settings-num" label="Durée du minuteur" hideLabel min={1} max={60} step={1} unit="s" value={settings.timerSeconds} onChange={v => change('timerSeconds', v)} /></SettingRow> },
         ] },
       ],
       quick: [
         { title: 'Après la capture', rows: [
-          { label: 'Fermeture automatique', keywords: 'délai disparaître secondes', render: () => <SettingRow label="Fermeture automatique" description={fieldNote('quickAccessSeconds', '0 = la vignette reste jusqu’à ce que vous la fermiez.')}><NumberField label="Fermeture automatique" hideLabel min={0} max={300} step={1} unit="s" value={settings.quickAccessSeconds} onChange={v => change('quickAccessSeconds', v)} /></SettingRow> },
-          { label: 'Position', keywords: 'coin gauche droite', render: () => <SettingRow label="Position" description="Sur l’écran où se trouve le curseur."><Segmented ariaLabel="Position" value={settings.quickAccessPosition} options={[{ value: 'bottom-left', label: 'Bas gauche' }, { value: 'bottom-right', label: 'Bas droite' }]} onChange={v => change('quickAccessPosition', v)} /></SettingRow> },
-          { label: 'Taille', keywords: 'vignette petite moyenne grande', render: () => <SettingRow label="Taille"><Segmented ariaLabel="Taille" value={settings.quickAccessSize} options={[{ value: 'small', label: 'Petite' }, { value: 'medium', label: 'Moyenne' }, { value: 'large', label: 'Grande' }]} onChange={v => change('quickAccessSize', v)} /></SettingRow> },
+          { label: 'Fermeture automatique', keywords: 'délai disparaître secondes', render: () => <SettingRow label="Fermeture automatique" description={fieldNote('quickAccessSeconds', '0 = la vignette reste jusqu’à ce que vous la fermiez.')}><NumberField className="settings-num" label="Fermeture automatique" hideLabel min={0} max={300} step={1} unit="s" value={settings.quickAccessSeconds} onChange={v => change('quickAccessSeconds', v)} /></SettingRow> },
+          { label: 'Position', keywords: 'coin gauche droite', render: () => <SettingRow label="Position" description={fieldNote('quickAccessPosition', 'Sur l’écran où se trouve le curseur.')}><Segmented ariaLabel="Position" value={settings.quickAccessPosition} options={[{ value: 'bottom-left', label: 'Bas gauche' }, { value: 'bottom-right', label: 'Bas droite' }]} onChange={v => change('quickAccessPosition', v)} /></SettingRow> },
+          { label: 'Taille', keywords: 'vignette petite moyenne grande', render: () => <SettingRow label="Taille" description={fieldNote('quickAccessSize')}><Segmented ariaLabel="Taille" value={settings.quickAccessSize} options={[{ value: 'small', label: 'Petite' }, { value: 'medium', label: 'Moyenne' }, { value: 'large', label: 'Grande' }]} onChange={v => change('quickAccessSize', v)} /></SettingRow> },
         ] },
       ],
       editor: [
@@ -203,7 +203,7 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
             <Segmented className="settings-tools" ariaLabel="Outil sélectionné à l’ouverture" value={settings.editorDefaultTool}
               options={EDITOR_TOOLS.map(t => ({ value: t, icon: TOOL_LABELS[t][1], ariaLabel: TOOL_LABELS[t][0] }))} onChange={v => change('editorDefaultTool', v)} />
           </SettingRow> },
-          { label: 'Épaisseur du trait', keywords: 'taille épaisseur ligne', render: () => <SettingRow label="Épaisseur du trait" description={fieldNote('editorThickness', 'Flèches, lignes, formes et crayon. Modifiable ensuite pour chaque annotation.')}><NumberField label="Épaisseur du trait" hideLabel min={1} max={32} step={1} unit="px" value={settings.editorThickness} onChange={v => change('editorThickness', v)} /></SettingRow> },
+          { label: 'Épaisseur du trait', keywords: 'taille épaisseur ligne', render: () => <SettingRow label="Épaisseur du trait" description={fieldNote('editorThickness', 'Flèches, lignes, formes et crayon. Modifiable ensuite pour chaque annotation.')}><NumberField className="settings-num" label="Épaisseur du trait" hideLabel min={1} max={32} step={1} unit="px" value={settings.editorThickness} onChange={v => change('editorThickness', v)} /></SettingRow> },
         ] },
         { title: 'Couleurs favorites', rows: [
           { label: 'Couleurs favorites', keywords: 'palette couleur favori', render: () => <div className="settings-favorites">
@@ -234,7 +234,7 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
             </div>
             <BackgroundChoice value={settings.defaultBackground} onChange={v => change('defaultBackground', v)} />
           </div> },
-          { label: 'Marge du fond', keywords: 'arrière-plan marge espace bord pixels', render: () => <SettingRow label="Marge du fond" description={fieldNote('defaultBackgroundPadding', settings.defaultBackground === 'none' ? 'Utilisée quand un fond par défaut est choisi.' : 'Espace entre la capture et le bord du fond.')}><NumberField label="Marge du fond" hideLabel min={0} max={BACKGROUND_PADDING_MAX} step={8} unit="px" value={settings.defaultBackgroundPadding} disabled={settings.defaultBackground === 'none'} onChange={v => change('defaultBackgroundPadding', v)} /></SettingRow> },
+          { label: 'Marge du fond', keywords: 'arrière-plan marge espace bord pixels', render: () => <SettingRow label="Marge du fond" description={fieldNote('defaultBackgroundPadding', settings.defaultBackground === 'none' ? 'Utilisée quand un fond par défaut est choisi.' : 'Espace entre la capture et le bord du fond.')}><NumberField className="settings-num" label="Marge du fond" hideLabel min={0} max={BACKGROUND_PADDING_MAX} step={8} unit="px" value={settings.defaultBackgroundPadding} disabled={settings.defaultBackground === 'none'} onChange={v => change('defaultBackgroundPadding', v)} /></SettingRow> },
           { label: 'Projets rouverts', keywords: 'arrière-plan pshot projet', render: () => <p className="t-sm t-3 settings-aside">Un projet .pshot rouvert garde toujours son propre fond.</p> },
         ] },
       ],

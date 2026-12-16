@@ -92,3 +92,6 @@ button.ps-shortcut__keys:focus-visible { outline: none; box-shadow: 0 0 0 2px va
 .settings-window { animation: ps-fade-in var(--ps-move-in) both; }
 .settings-window.ps-anim-pop-out { animation: ps-pop-out var(--ps-move-out) both; }
 @media (prefers-reduced-motion: reduce) { .settings-window, .settings-window.ps-anim-pop-out { animation: none; } }
+
+/* Champs numériques : largeur compacte (3 chiffres + unité + flèches), alignée sur les contrôles voisins. */
+.settings-num { width: 112px; flex: none; }
