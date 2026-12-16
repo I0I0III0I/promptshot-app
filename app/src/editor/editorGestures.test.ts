@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { IDENTITY, type Annotation, type EditorDocument } from './model/types';
 import { captureTitle, constrainPoint, friendlyError, intersects, pasteAnnotations, removeSelection, snapRect, translateSelection, visibleDocument } from './editorGestures';
-import { applyDefaults, COLORLESS, commonControls, controlsFor, STYLE_CONTROLS, type StyleControl } from './inspector';
+import { applyDefaults, COLORLESS, commonControls, controlsFor, selectionControls, STYLE_CONTROLS, type StyleControl } from './inspector';
 
 const base = { transform: IDENTITY, color: '#123456' as const, thickness: 2, opacity: 1 };
 const rect = (id: string, x = 0, extra: Partial<Annotation> = {}): Annotation => ({ ...base, id, type: 'rect', x, y: 0, w: 10, h: 10, ...extra } as Annotation);
@@ -92,6 +92,13 @@ describe('inspecteur extensible (E7, E9)', () => {
     expect(commonControls(['rect', 'blur'])).toEqual([]);
     expect(commonControls([])).toEqual([]);
     expect(controlsFor('counter').map(c => c.id)).toEqual(['counterSize', 'shadow']);
+  });
+
+  it('E8/E9 : multi-sélection mélangée → réglages partagés, jamais vide pour des tracés', () => {
+    expect(selectionControls(['arrow', 'line', 'pencil', 'highlighter']).map(c => c.id)).toEqual(['thickness', 'shadow']);
+    expect(selectionControls(['arrow', 'rect']).map(c => c.id)).toEqual(['thickness', 'shadow']);
+    expect(selectionControls(['text', 'counter']).map(c => c.id)).toEqual(['shadow']);
+    expect(selectionControls(['arrow']).map(c => c.id)).toEqual(commonControls(['arrow']).map(c => c.id));
   });
 
   it('accepte des descripteurs ajoutés par un autre lot sans modifier l’éditeur', () => {

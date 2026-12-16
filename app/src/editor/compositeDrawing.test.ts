@@ -39,7 +39,7 @@ function recordingCanvas() {
   ctx.restore = () => { trace('restore', []); const saved = stack.pop()!; matrix = saved.matrix; Object.assign(ctx, saved.state); };
   ctx.setTransform = (...m: number[]) => { matrix = m as unknown as Matrix; trace('setTransform', m); };
   ctx.getTransform = () => ({ transformPoint: ({x,y}: {x:number;y:number}) => ({x:matrix[0]*x+matrix[2]*y+matrix[4],y:matrix[1]*x+matrix[3]*y+matrix[5]}) });
-  for (const name of ['clearRect', 'beginPath', 'rect', 'roundRect', 'quadraticCurveTo', 'clip', 'moveTo', 'lineTo', 'closePath', 'stroke', 'fill',
+  for (const name of ['clearRect', 'beginPath', 'rect', 'roundRect', 'quadraticCurveTo', 'arcTo', 'clip', 'moveTo', 'lineTo', 'closePath', 'stroke', 'fill',
     'fillRect', 'strokeRect', 'ellipse', 'arc', 'strokeText', 'setLineDash']) {
     ctx[name] = (...args: unknown[]) => trace(name, args);
   }

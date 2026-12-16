@@ -14,14 +14,14 @@ import { annotationNodeMatrix, annotationFromNode } from './annotationTransform'
 import {createWorkspace,workspaceBounds,workspaceDocumentForSave,reorderWorkspaceImage,setWorkspaceCrop,worldCropGesture,addWorkspaceImages} from './workspace';
 import {exportWorkspaceRaster} from './workspaceExport';
 import { Palette } from './Palette';
-import {RecognitionPanel,type RecognitionSnapshot} from './RecognitionPanel';
+import {RecognitionPanel,type OcrRegions,type RecognitionSnapshot} from './RecognitionPanel';
 import {BackgroundPanel,DEFAULT_BACKGROUND} from './BackgroundPanel';
 import {initialBackground} from './defaultBackground';
 import {animateOut} from '../capture/motion';
 import type {OcrLanguageSetting} from '../settings/model';
 import {BackgroundPreview} from './BackgroundPreview';
 import {readBackgroundAsset} from './backgroundAsset';
-import {presentationGeometry} from './presentationShadow';
+import {presentationGeometry,SOFT_SHADOW_STYLE} from './presentationShadow';
 import {backgroundContentSize} from './backgroundContentSize';
 import type {Background,PresentationShadowStyle} from './model/types';
 import { renderComposite } from './compositeDrawing';
@@ -44,9 +44,10 @@ import {LocalFonts,FONT_CHOICES,missingLocalFonts} from './localFonts';
 import {ConfirmClose,type CloseChoice} from './ConfirmClose';
 import './editor.css';
 import { QA_REPORTS } from '../qa';
-import { applyDefaults, commonControls, COLORLESS, STYLE_CONTROLS, type StyleControl, type StyleValue } from './inspector';
+import { applyDefaults, COLORLESS, selectionControls, type StyleControl, type StyleValue } from './inspector';
 import { captureTitle, constrainPoint, friendlyError, intersects, pasteAnnotations, removeSelection, snapRect, translateSelection, visibleDocument, type Guide } from './editorGestures';
 import { TextEditor, fitTextBox } from './TextEditor';
+import { annotationBounds } from './annotationBounds';
 
 interface Info { id: number; w: number; h: number; bytes: number; at: number; presentationShadow?: boolean }
 type Gesture = BoxAnnotation | LineAnnotation | ArrowAnnotation | TextAnnotation | CounterAnnotation | PencilAnnotation | HighlighterAnnotation | Extract<Annotation, { type: 'spotlight' | 'blur' | 'pixelate' }>;
@@ -255,6 +256,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
     doc:visibleDocument(doc),source:img,sources:new Map(sourceCanvases.current),
     colors:{light:cssVar(root.current,'--ps-white'),dark:cssVar(root.current,'--ps-black')},
   }:null,[doc,img]);
+  const [ocrRegions,setOcrRegions]=useState<OcrRegions|null>(null);
   const closeRecognition=()=>{setRecognition(false);root.current?.querySelector<HTMLButtonElement>('[aria-label="Copier le texte ou un QR code"]')?.focus();};
   useEffect(()=>{setRecognition(false);},[id,project]);
   useEffect(()=>{setBackgroundOpen(false);setEditingContent(false);assetEpoch.current++;},[id,project]);
@@ -462,7 +464,9 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
     let changed = false;
     const annotations = d.annotations.map(a => {
       if (!selection.includes(a.id) || !(control.types as readonly string[]).includes(a.type)) return a;
-      const next = write(a, value);
+      const written = write(a, value);
+      // Texte : le cadre grandit si la nouvelle taille fait passer des lignes à la ligne.
+      const next = written.type === 'text' && written !== a ? fitTextBox(written, false) : written;
       if (JSON.stringify(next) !== JSON.stringify(a)) changed = true;
       return next;
     });
@@ -555,7 +559,10 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
     try{
       const {w,h}=backgroundContentSize(d);
       presentationGeometry(w,h,d.background,enabled);
-      assetEpoch.current++;setImageError('');commit({...d,presentationShadow:enabled});setEditingContent(false);
+      // Première activation sans style : défaut adouci, écrit dans le document (les anciens
+      // .pshot qui ont déjà l'ombre sans style gardent l'ancien rendu).
+      const style=enabled&&!d.presentationShadowStyle?{presentationShadowStyle:SOFT_SHADOW_STYLE}:{};
+      assetEpoch.current++;setImageError('');commit({...d,presentationShadow:enabled,...style});setEditingContent(false);
     }catch{setImageError('Ombre refusée : l’image finale dépasserait la taille maximale (16 384 px de côté).');}
   };
   const changeShadowStyle=(style:PresentationShadowStyle)=>{
@@ -826,8 +833,12 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
   const onUp = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (panStart.current) { panStart.current = null; return; }
     if (marquee) {
-      const r = { x: Math.min(marquee.x, marquee.x + marquee.w), y: Math.min(marquee.y, marquee.y + marquee.h), w: Math.abs(marquee.w), h: Math.abs(marquee.h) };
-      const hits = (doc?.annotations ?? []).filter(a => !a.hidden && !a.locked && (() => { const n = nodes.current.get(a.id); if (!n) return false; const c = n.getClientRect(); return intersects(r, { x: c.x, y: c.y, w: c.width, h: c.height }); })()).map(a => a.id);
+      // Coin final lu au relâchement (le dernier mouvement n'est pas forcément encore rendu).
+      const end = e.target.getStage()?.getPointerPosition() ?? { x: marquee.x + marquee.w, y: marquee.y + marquee.h };
+      const r = { x: Math.min(marquee.x, end.x), y: Math.min(marquee.y, end.y), w: Math.abs(end.x - marquee.x), h: Math.abs(end.y - marquee.y) };
+      // Boîte géométrique (points + épaisseur), pas getClientRect : flèches, lignes,
+      // crayon et surligneur dessinés par sceneFunc n'ont pas de boîte Konva fiable.
+      const hits = (doc?.annotations ?? []).filter(a => { if (a.hidden || a.locked) return false; const b = screenBounds(a); return !!b && intersects(r, b); }).map(a => a.id);
       setSelection(s => marquee.additive ? [...new Set([...s, ...hits])] : hits); setMarquee(null); return;
     }
     if (start.current && doc && tool === 'text') {
@@ -885,9 +896,16 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
     commit(updateAnnotation(doc, a.id, moved));
   };
   const nodeId = (n: Konva.Node) => { for (const [id, node] of nodes.current) if (node === n) return id; return undefined; };
+  /** Boîte d'une annotation à l'écran (coordonnées de la scène), décalée de (dx, dy) en unités du document. */
+  const screenBounds = (a: Annotation, dx = 0, dy = 0) => {
+    const b = annotationBounds(a); if (!b) return null;
+    return { x: origin.x + (b.x + dx) * z, y: origin.y + (b.y + dy) * z, w: b.w * z, h: b.h * z };
+  };
+  const dragOrigin = useRef<{ node: Konva.Node; x: number; y: number } | null>(null);
   /** Magnétisme et déplacement de groupe, au niveau de la scène (les événements de glisser remontent). */
   const onStageDragStart = (e: Konva.KonvaEventObject<DragEvent>) => {
     const id = nodeId(e.target); groupDrag.current = null;
+    dragOrigin.current = { node: e.target, x: e.target.x(), y: e.target.y() };
     if (!id || id.startsWith('image:') || selection.length < 2 || !selection.includes(id)) return;
     const others = new Map<string, { node: Konva.Node; x: number; y: number }>();
     for (const other of selection) { const n = other !== id ? nodes.current.get(other) : undefined; if (n) others.set(other, { node: n, x: n.x(), y: n.y() }); }
@@ -897,22 +915,26 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
     const t = e.target, id = nodeId(t);
     if (!id || id.startsWith('image:') || /handle|crop-/.test(t.name())) return;
     if (!e.evt.altKey && selection.length <= 1 && doc) {
-      const others = doc.annotations.filter(a => a.id !== id && !a.hidden).map(a => nodes.current.get(a.id)?.getClientRect()).filter((r): r is NonNullable<typeof r> => !!r && r.width > 0 && r.height > 0)
-        .map(r => ({ x: r.x, y: r.y, w: r.width, h: r.height }));
+      // Même boîte géométrique que le lasso, pour les autres annotations et pour celle qu'on déplace.
+      const others = doc.annotations.filter(a => a.id !== id && !a.hidden).map(a => screenBounds(a)).filter((r): r is NonNullable<typeof r> => !!r && (r.w > 0 || r.h > 0));
       others.push({ x: origin.x + frame.x * z, y: origin.y + frame.y * z, w: frame.w * z, h: frame.h * z });
-      const r = t.getClientRect();
-      const snap = snapRect({ x: r.x, y: r.y, w: r.width, h: r.height }, others, 6);
+      const moving = doc.annotations.find(a => a.id === id), o = dragOrigin.current;
+      const c = t.getClientRect();
+      const r = moving && o?.node === t ? screenBounds(moving, t.x() - o.x, t.y() - o.y) : { x: c.x, y: c.y, w: c.width, h: c.height };
+      const snap = r ? snapRect(r, others, 6) : { dx: 0, dy: 0, guides: [] };
       if (snap.dx || snap.dy) { const p = t.absolutePosition(); t.absolutePosition({ x: p.x + snap.dx, y: p.y + snap.dy }); }
       setGuides(snap.guides);
     }
     const g = groupDrag.current;
     if (g && g.id === id) { const dx = t.x() - g.x, dy = t.y() - g.y; g.others.forEach(o => o.node.position({ x: o.x + dx, y: o.y + dy })); }
   };
-  const onStageDragEnd = () => { groupDrag.current = null; setGuides([]); };
+  const onStageDragEnd = () => { groupDrag.current = null; dragOrigin.current = null; setGuides([]); };
   const onTransformEnd = (a: Annotation, n: Konva.Node) => {
     if (!doc || !('w' in a)) return;
     clearPrivacyGesture();
-    const next = annotationFromNode(a,n.getTransform().getMatrix() as unknown as import('./model/types').Matrix);
+    const moved = annotationFromNode(a,n.getTransform().getMatrix() as unknown as import('./model/types').Matrix);
+    // Un cadre de texte redimensionné ne tronque jamais : il regagne la hauteur du contenu.
+    const next = moved.type === 'text' ? fitTextBox(moved, false) : moved;
     commit(updateAnnotation(doc, a.id, next));
   };
 
@@ -979,7 +1001,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
   };
   const chooseTextStyle=(style:TextStyle)=>{
     setTextStyle(style);
-    if (doc && sel?.type === 'text' && sel.style !== style) commit(updateAnnotation(doc, sel.id, { ...sel, style }));
+    if (doc && sel?.type === 'text' && sel.style !== style) commit(updateAnnotation(doc, sel.id, fitTextBox({ ...sel, style }, false)));
   };
   /** Curseurs de l'inspecteur : aperçu continu, une seule entrée d'historique au relâchement. */
   const renderControl=(c:StyleControl)=>{
@@ -999,7 +1021,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
   const cur = TOOLS.find((t) => t.id === (sel?.type ?? (multi ? 'select' : tool))) ?? TOOLS[0];
   const styledType: string = sel?.type ?? (multi ? 'select' : tool);
   const styleTypes = selAnns.length ? [...new Set(selAnns.map(a => a.type))] : [tool];
-  const controls = commonControls(styleTypes);
+  const controls = selectionControls(styleTypes);
   const controlValue = (c: StyleControl) => { const a = selAnns.find(x => (c.types as readonly string[]).includes(x.type)); return a ? c.read(a) : styleDefaults[c.id] ?? c.fallback; };
   const showPalette = !styleTypes.some(t => COLORLESS.has(t)) && !(tool === 'select' && !selAnns.length) && selectedImage === null;
   const currentThickness = sel?.thickness ?? (highlighterThickness ?? 20);
@@ -1017,7 +1039,16 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
       light: cssVar(root.current, '--ps-white'), dark: cssVar(root.current, '--ps-black'),
     });
     const common = {
-      ref: (n: Konva.Node | null) => { if (n && !isDraft) nodes.current.set(a.id, n); },
+      ref: (n: Konva.Node | null) => {
+        if (!n || isDraft) return;
+        nodes.current.set(a.id, n);
+        // Tracés dessinés par sceneFunc : Konva ne connaît pas leur étendue (0 × 0). On lui
+        // donne la boîte géométrique locale, pour le cadre de sélection multiple notamment.
+        if (a.type === 'arrow' || a.type === 'line' || a.type === 'pencil' || a.type === 'highlighter') {
+          const b = annotationBounds({ ...a, transform: IDENTITY });
+          if (b) (n as Konva.Shape).getSelfRect = () => ({ x: b.x, y: b.y, width: b.w, height: b.h });
+        }
+      },
       annId: isDraft ? undefined : a.id, draggable: !isDraft, listening: !isDraft,
       onDragStart, onDragEnd: (e: Konva.KonvaEventObject<DragEvent>) => { dragging.current = false; onDragEnd(a, e.target); },
     };
@@ -1094,6 +1125,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
   };
   const chooseTool = (id: ToolId) => { setTool(id); if (id !== 'select') setSelected(null); setRecognition(false); setBackgroundOpen(false); assetEpoch.current++; setEditingContent(true); };
   const lightTheme = !!root.current?.closest('.ps-light');
+  const showOutput = !!doc && (backgroundOpen || (!!doc.background || !!doc.presentationShadow) && !editingContent);
   const docState = dirty ? 'Modifié' : projectPath && doc === savedDoc.current ? 'Enregistré' : '';
   const emptyCanvas = !!doc && doc.annotations.length === 0 && !doc.sources?.length;
   if (loadError) return <LoadFailure message={loadError} onOpen={() => void openProject()} />;
@@ -1118,7 +1150,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
           <Divider />
           <Button size="sm" variant="ghost" icon="grip" disabled={!doc||importBusy} aria-label="Glisser" data-tip="Maintenez et glissez l’image vers une application" onMouseDown={e=>{if(e.button===0&&e.buttons===1){e.preventDefault();void output('drag');}}}><span className="ed-action-label">Glisser</span></Button>
           <Button size="sm" icon="share" disabled={!doc} aria-label="Exporter" data-tip="Enregistrer en PNG" onClick={()=>void output('save')}><span className="ed-action-label">Exporter</span></Button>
-          <GooeyButton label="Copier" icon="copy" onClick={()=>void output('copy')} secondaryIcon="close" secondaryLabel="Copier et fermer" onSecondary={()=>void output('copy').then(status=>{if(status==='copied')void requestClose();})} />
+          <GooeyButton label="Copier" icon="copy" onClick={()=>void output('copy')} secondaryIcon="check" secondaryLabel="Copier et fermer" onSecondary={()=>void output('copy').then(status=>{if(status==='copied')void requestClose();})} />
         </>}
         meta={docState?<span className="ed-doc-state t-sm" data-state={dirty?'dirty':'saved'} title={projectStatus}><span className="ed-doc-state__dot" aria-hidden="true"/>{docState}</span>:undefined}
         onMinimize={() => win.minimize()} onMaximize={() => win.toggleMaximize()} onClose={() => void requestClose()} />
@@ -1148,7 +1180,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
           </GooeyScroll>
           {emptyCanvas&&!backgroundOpen&&!recognition&&<div className="ed-drop-hint t-sm" aria-hidden="true"><Icon name="layers" size={14}/>Déposez une image pour combiner</div>}
           {dropping&&<div className="ed-drop-zone" aria-hidden="true"><span className="t-h3"><Icon name="image"/>Déposez pour ajouter l’image</span></div>}
-          {doc&&img&&(backgroundOpen||(!!doc.background||!!doc.presentationShadow)&&!editingContent)?<BackgroundPreview doc={previewDoc!} interactive={marginPreview?.base===doc} source={img} resolve={resolveAsset} colors={{light:cssVar(root.current,'--ps-white'),dark:cssVar(root.current,'--ps-black')}} zoom={zoom} view={view}/>:view.w > 0 && doc && img && (
+          {doc&&img&&showOutput?<BackgroundPreview doc={previewDoc!} interactive={marginPreview?.base===doc} source={img} resolve={resolveAsset} colors={{light:cssVar(root.current,'--ps-white'),dark:cssVar(root.current,'--ps-black')}} zoom={zoom} view={view}/>:view.w > 0 && doc && img && (
             <Stage className="ed-stage" width={view.w} height={view.h} onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp}
               onDblClick={e=>{const id=e.target.getAttr('annId') as string|undefined;const a=id?doc.annotations.find(x=>x.id===id):undefined;if(a?.type==='text'&&!a.locked){setEditingContent(true);beginTextEdit(a,false);}}}
               onDragStart={onStageDragStart} onDragMove={onStageDragMove} onDragEnd={onStageDragEnd}>
@@ -1240,10 +1272,14 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
               </Layer>
             </Stage>
           )}
+          {/* E15 : zones de texte reconnues, surlignées sur l'image (sortie sans fond : mêmes pixels que le cadre affiché). */}
+          {recognition&&ocrRegions&&doc&&!showOutput&&Math.round(ocrRegions.w)===Math.round(frame.w)&&Math.round(ocrRegions.h)===Math.round(frame.h)&&<div className="ed-ocr-regions" aria-hidden="true">
+            {ocrRegions.boxes.map(([bx,by,bw,bh],i)=><span key={i} className="ed-ocr-region" style={{left:origin.x+(frame.x+bx)*z-3,top:origin.y+(frame.y+by)*z-2,width:bw*z+6,height:bh*z+4,animationDelay:`${Math.min(i,12)*30}ms`}}/>)}
+          </div>}
           {textEdit&&!backgroundOpen&&<TextEditor annotation={textEdit.draft} zoom={z} origin={origin} caret={textEdit.draft.style==='filled'||textEdit.draft.style==='banner'||textEdit.draft.style==='speech'?cssVar(root.current,'--ps-white'):textEdit.draft.color}
             onChange={text=>setTextEdit(t=>t&&{...t,draft:fitTextBox({...t.draft,text},t.auto)})} onDone={finishTextEdit} />}
         </main>
-        {recognition&&recognitionSnapshot?<div className={narrow?'ed-drawer':'ed-side'}><RecognitionPanel snapshot={recognitionSnapshot} onClose={closeRecognition} preferredLanguage={ocrLanguage}/></div>:backgroundOpen&&doc?<div className={narrow?'ed-drawer':'ed-side'}><BackgroundPanel revision={doc} value={doc.background} onChange={changeBackground} onMarginPreview={(background,shadow)=>{
+        {recognition&&recognitionSnapshot?<div className={narrow?'ed-drawer':'ed-side'}><RecognitionPanel snapshot={recognitionSnapshot} onClose={closeRecognition} preferredLanguage={ocrLanguage} onRegions={setOcrRegions}/></div>:backgroundOpen&&doc?<div className={narrow?'ed-drawer':'ed-side'}><BackgroundPanel revision={doc} value={doc.background} onChange={changeBackground} onMarginPreview={(background,shadow)=>{
           if(!background){setMarginPreview(null);return;}
           const d=latestDoc.current;if(!d)return;
           try{const {w,h}=backgroundContentSize(d);const presentationShadow=shadow??d.presentationShadow;presentationGeometry(w,h,background,presentationShadow);setMarginPreview({base:d,background,presentationShadow});setImageError('');}
@@ -1256,7 +1292,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
             </div>
             <p className="t-sm t-3">{selectedImage!==null?`Sélection : ${imageLayers(doc)[selectedImage].name??`Image ${selectedImage+1}`}`:sel ? `Sélection : ${sel.name??annotationName(sel)}${'w' in sel ? ` · ${Math.round(sel.w)} × ${Math.round(sel.h)}` : ''}` : multi ? 'Maj+clic pour ajouter ou retirer' : TOOL_HINTS[tool] ?? 'Aucune sélection'}</p>
           </PanelSection>
-          {(controls.length>0||styleTypes.includes('highlighter'))&&<PanelSection title="Style">
+          {(controls.length>0||(styleTypes.length===1&&styleTypes[0]==='highlighter'))&&<PanelSection title="Style">
             {controls.map(c=>renderControl(c))}
             {styleTypes.length===1&&styleTypes[0]==='highlighter'&&<>
               {renderControl(HIGHLIGHTER_SIZE)}
@@ -1264,7 +1300,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
                 onClick={() => { setHighlighterThickness(null); if (doc && sel?.type === 'highlighter' && !sel.autoSize) commit(updateAnnotation(doc, sel.id, { ...sel, autoSize: true })); }}>Taille automatique</Button>
             </>}
           </PanelSection>}
-          {styledType === 'text' && <PanelSection title="Texte">
+          {styledType === 'text' && <PanelSection title="Texte" aside={<span className="t-xs t-3">Double-clic : modifier</span>}>
             <FontPicker busy={fontBusy} onImport={importFont} choices={fontChoices}
               value={(sel?.type === 'text' ? sel.style : textStyle) === 'mono' ? 'Geist Mono Variable' : sel?.type === 'text' ? sel.fontFamily : textFontFamily}
               onChange={fontFamily=>{
@@ -1272,8 +1308,8 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
                 setTextFontFamily(fontFamily);
                 // Only an explicit font edit exits legacy mono; opening is inert.
                 if(textStyle==='mono')setTextStyle('plain');
-                if(doc && sel?.type==='text')commit(updateAnnotation(doc,sel.id,{...sel,fontFamily,
-                  style:sel.style==='mono'?'plain':sel.style}));
+                if(doc && sel?.type==='text')commit(updateAnnotation(doc,sel.id,fitTextBox({...sel,fontFamily,
+                  style:sel.style==='mono'?'plain':sel.style},false)));
               }} />
             {missingLocalFonts(doc.annotations,new Set(localFonts.current?.choices.map(f=>f.family))).length>0&&<span role="alert" className="t-sm ed-warn">Police manquante : réimportez-la pour exporter.</span>}
             <div className="ed-text-styles" role="radiogroup" aria-label="Style de texte" onKeyDown={e=>{
@@ -1284,7 +1320,6 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
                 <span className={`ed-text-style__sample ed-text-style__sample--${style}`} style={{['--ink' as string]:sel?.color??color}}>Aa</span>
               </button>;})}
             </div>
-            <p className="t-xs t-3">Double-cliquez sur un texte pour le modifier.</p>
           </PanelSection>}
           {styledType === 'crop' && <PanelSection title="Recadrage">
             <Segmented<string> ariaLabel="Ratio de recadrage" value={cropRatio===null?'free':String(cropRatio)}
@@ -1301,7 +1336,8 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
             const annotations = d.annotations.map(a => selection.includes(a.id) && a.color !== next ? (changed = true, { ...a, color: next }) : a);
             if (changed) commit({ ...d, annotations });
           }} />}
-          <PanelSection title="Image" aside={<span className="t-mono t-3">{Math.round(resizeTarget.w)} × {Math.round(resizeTarget.h)}</span>}>
+          {/* E8/E9 : réglages de l'image seulement sans annotation sélectionnée (ou image sélectionnée). */}
+          {selAnns.length===0&&<PanelSection title="Image" aside={<span className="t-mono t-3">{Math.round(resizeTarget.w)} × {Math.round(resizeTarget.h)}</span>}>
             <div className="ed-image-row">
               <div className="ed-image-actions">
                 <IconButton icon="rotate" size="sm" label="Rotation 90°" onClick={()=>commit(rotate(doc))} />
@@ -1315,7 +1351,10 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
               </div>
             </div>
             {importBusy&&<p role="status" className="t-sm t-3">Import en cours…</p>}
-          </PanelSection>
+          </PanelSection>}
+        </GooeyScroll>
+        {/* Calques collés en bas de l'inspecteur : toujours visibles, défilement propre. */}
+        <GooeyScroll ariaLabel="Défilement des calques" className="ed-panel-layers">
           <PanelSection title={`Calques · ${doc.annotations.length+imageLayers(doc).length}`} last>
             <div className="ed-layers" role="list" aria-label="Calques">
               {layers.map((a) => renaming?.id===a.id ? renameInput(a.id) : (

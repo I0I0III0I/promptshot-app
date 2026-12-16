@@ -102,13 +102,28 @@ export function arrowGeometry(annotation: ArrowAnnotation | LineAnnotation): Arr
     return { points, shaftPoints: points, heads: [], strokeWidth, outline: [], strokes: strokeWidth > 0 ? [points] : [], color, opacity };
   }
   const double = style === 'double';
+  // A9 : une flèche droite très courte (glisser de 6–12 px) garde une direction lisible :
+  // le tracé peint est prolongé côté queue jusqu'à une longueur minimale (tête + tige),
+  // la pointe reste où l'utilisateur l'a posée ; la courbe d'édition est inchangée.
+  const minimum = Math.max(16, thickness * 3.2);
+  if (!curved && total < minimum) {
+    const ux = (end.x - start.x) / total, uy = (end.y - start.y) / total;
+    const from = double ? { x: (start.x + end.x) / 2 - ux * minimum / 2, y: (start.y + end.y) / 2 - uy * minimum / 2 } : { x: end.x - ux * minimum, y: end.y - uy * minimum };
+    const to = double ? { x: from.x + ux * minimum, y: from.y + uy * minimum } : end;
+    if ([from.x, from.y, to.x, to.y].every(Number.isFinite) && Math.hypot(to.x - from.x, to.y - from.y) > total) {
+      return { ...arrowGeometry({ ...annotation, start: from, end: to }), points };
+    }
+  }
   const size = arrowHeadSize(thickness);
-  // Short arrows: the head(s) shrink instead of overshooting the tail.
-  const share = double ? 0.4 : 0.55;
+  // Short arrows: the head(s) shrink instead of overshooting the tail. Very short ones
+  // (A9, under ~24 px) give the head a larger share of the length, and the head is never
+  // wider than it is long (else a 6–12 px arrow reads as a directionless diamond).
+  const shortness = Math.max(0, Math.min(1, (24 - total) / 18));
+  const share = (double ? 0.4 : 0.55) + shortness * (double ? 0.05 : 0.17);
   const length = Math.min(size.length, total * share);
   const scale = length / size.length;
   const shaftHalf = (style === 'thin' ? strokeWidth : thickness) / 2;
-  const halfWidth = Math.max(size.halfWidth * scale, shaftHalf * 1.35);
+  const halfWidth = Math.min(Math.max(size.halfWidth * scale, shaftHalf * 1.35), Math.max(length * 0.62, shaftHalf * 1.12));
 
   /** Head at one end: axis on the chord from the curve point `length` back to the tip. */
   const headAt = (at: ArrowHead['at']) => {

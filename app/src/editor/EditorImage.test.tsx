@@ -31,6 +31,9 @@ it('real editor actions transform, move, resize, drop and undo editable content'
   const e={evt:{button:0,shiftKey:false},target:{getAttr:()=>undefined,getParent:()=>null,getStage:()=>({getPointerPosition:()=>b.p})}};
   await act(async()=>b.stage.onMouseDown(e));await act(async()=>{b.p={x:200,y:200};b.stage.onMouseUp(e);});
   const original=report().annotations[0];
+  // E8 : le bloc Image n'apparaît que sans annotation sélectionnée.
+  expect(host.querySelector('button[aria-label="Rotation 90°"]')).toBeNull();
+  await act(async()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})));
   await click('Rotation 90°');expect(report().w).toBe(300);expect(report().h).toBe(400);
   const rotated=report().annotations[0],n=b.nodes.at(-1);
   expect(n.x).toBeCloseTo(300-original.y);expect(n.y).toBeCloseTo(original.x);

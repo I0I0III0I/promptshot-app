@@ -22,7 +22,7 @@ function canvas() {
   const stack: State[] = [];
   const calls: { method: string; args: unknown[]; state: State }[] = [];
   const methods: Record<string, (...args: unknown[]) => unknown> = {};
-  for (const method of ['save', 'restore', 'beginPath', 'rect', 'roundRect', 'quadraticCurveTo', 'clip', 'fillRect', 'moveTo', 'lineTo', 'closePath', 'fill', 'stroke', 'fillText', 'strokeText', 'measureText']) {
+  for (const method of ['save', 'restore', 'beginPath', 'rect', 'roundRect', 'quadraticCurveTo', 'arcTo', 'clip', 'fillRect', 'moveTo', 'lineTo', 'closePath', 'fill', 'stroke', 'fillText', 'strokeText', 'measureText']) {
     methods[method] = (...args) => {
       calls.push({ method, args, state: { ...state } });
       if (method === 'save') stack.push({ ...state });
@@ -55,7 +55,13 @@ describe('drawText', () => {
     // Box styles: ONE fitted rounded silhouette (one fill, one shadow), no fillRect.
     expect(calls.filter(c => c.method === 'fillRect')).toHaveLength(0);
     expect(calls.filter(c => c.method === 'fill')).toHaveLength(['filled', 'banner', 'speech'].includes(style) ? 1 : 0);
-    expect(calls.filter(c => c.method === 'roundRect')).toHaveLength(['filled', 'banner', 'speech'].includes(style) ? 1 : 0);
+    expect(calls.filter(c => c.method === 'roundRect')).toHaveLength(['filled', 'banner'].includes(style) ? 1 : 0);
+    // A5 : la bulle est UN seul contour fermé (corps + queue), sans couture entre deux sous-chemins.
+    if (style === 'speech') {
+      expect(calls.filter(c => c.method === 'moveTo')).toHaveLength(1);
+      expect(calls.filter(c => c.method === 'closePath')).toHaveLength(1);
+      expect(calls.filter(c => c.method === 'arcTo')).toHaveLength(4);
+    }
     expect(glyphs[0].state.font).toBe(style === 'mono' ? '600 10px "Geist Mono Variable"' : '600 10px "Geist Variable"');
     if (style === 'shadow' || style === 'plain' || style === 'mono') {
       // Soft shadow / legibility halo (A7), never the caller's stale shadow.
@@ -87,15 +93,16 @@ describe('drawText', () => {
     expect(background?.state.fillStyle).toBe('#ffffff');
   });
 
-  it('clips overflow without compressing text or truncating the model', () => {
+  it('never truncates lines vertically, never compresses text nor edits the model', () => {
     const { ctx, calls } = canvas();
     const input = annotation({ h: 4, text: 'a\nb\nc', align: 'right' });
     drawText(ctx, input, inks);
     expect(calls.filter(c => c.method === 'fillText').map(c => c.args)).toEqual([
       ['a', 60, 20], ['b', 60, 32], ['c', 60, 44],
     ]);
-    // Clip = box plus room for the halo/outline (0.6 em), never the whole canvas.
-    expect(calls.find(c => c.method === 'rect')?.args).toEqual([4, 14, 62, 16]);
+    // Clip = box grown to every laid-out line, plus room for the halo/outline (0.6 em),
+    // never the whole canvas.
+    expect(calls.find(c => c.method === 'rect')?.args).toEqual([4, 14, 62, 48]);
     expect(input.text).toBe('a\nb\nc');
   });
 

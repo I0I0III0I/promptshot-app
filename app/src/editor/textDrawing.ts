@@ -19,7 +19,9 @@ export const TEXT_WEIGHT = 600;
 const BOX_STYLES = new Set<TextAnnotation['style']>(['filled', 'banner', 'speech']);
 export function isBoxStyle(style: TextAnnotation['style']): boolean { return BOX_STYLES.has(style); }
 
-function textFont(annotation: TextAnnotation, size = annotation.fontSize): string {
+/** Police CSS d'une annotation texte : UNIQUE source pour la mesure du cadre (éditeur),
+ * la zone de saisie HTML et le rendu canevas (aperçu et export). Graisse 600 comprise. */
+export function textFont(annotation: Pick<TextAnnotation, 'style' | 'fontFamily' | 'fontSize'>, size = annotation.fontSize): string {
   const family = annotation.style === 'mono' ? 'Geist Mono Variable' : annotation.fontFamily;
   return `${TEXT_WEIGHT} ${size}px ${JSON.stringify(family)}`;
 }
@@ -110,23 +112,29 @@ export function fitTextBox(annotation: TextAnnotation, measureText: (text: strin
   return { w: Math.ceil(contentW + m.padX * 2), h: Math.ceil(lines.length * annotation.fontSize * 1.2 + m.padY * 2 + m.tail) };
 }
 
-/** Background silhouette of a box style, as ONE path (one fill, one shadow). */
+/** Background silhouette of a box style, as ONE path (one fill, one shadow). The speech
+ * bubble is ONE closed contour whose bottom edge detours through the tail (A5): no seam
+ * between two overlapping sub-paths. */
 function boxPath(ctx: CanvasRenderingContext2D, style: TextAnnotation['style'], box: Rect, fontSize: number): void {
   const m = textBoxMetrics(style, fontSize);
   const r = Math.max(0, Math.min(m.radius, box.w / 2, box.h / 2));
   ctx.beginPath();
-  ctx.roundRect(box.x, box.y, box.w, box.h, r);
-  if (style === 'speech' && box.w > 0 && box.h > 0) {
-    // Soft tail under the bottom-left corner, wound like roundRect (positive area).
-    const tail = m.tail, bottom = box.y + box.h - 0.5;
-    const a = Math.min(box.x + r + fontSize * 0.15, box.x + box.w / 2), b = Math.min(a + fontSize * 0.75, box.x + box.w - r);
-    const tip = { x: a - fontSize * 0.12, y: bottom + tail };
-    ctx.moveTo(b, bottom);
-    ctx.lineTo(a, bottom);
-    ctx.quadraticCurveTo(a + fontSize * 0.02, bottom + tail * 0.55, tip.x, tip.y);
-    ctx.quadraticCurveTo(a + fontSize * 0.45, bottom + tail * 0.75, b, bottom);
-    ctx.closePath();
+  if (style !== 'speech' || !(box.w > 0 && box.h > 0)) {
+    ctx.roundRect(box.x, box.y, box.w, box.h, r);
+    return;
   }
+  const { x, y, w, h } = box, bottom = y + h, tail = m.tail;
+  const a = Math.min(x + r + fontSize * 0.15, x + w / 2), b = Math.min(a + fontSize * 0.75, x + w - r);
+  const tip = { x: a - fontSize * 0.12, y: bottom + tail };
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, bottom, r);
+  ctx.arcTo(x + w, bottom, x, bottom, r);
+  ctx.lineTo(Math.max(b, a), bottom);
+  ctx.quadraticCurveTo(a + fontSize * 0.45, bottom + tail * 0.75, tip.x, tip.y);
+  ctx.quadraticCurveTo(a + fontSize * 0.02, bottom + tail * 0.55, a, bottom);
+  ctx.arcTo(x, bottom, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 }
 
 /** A7 : halo de lisibilité du style « ombre », adapté à la luminance de l'encre.
@@ -138,6 +146,17 @@ export function shadowContour(color: string, fontSize: number): { color: string;
   const luminance = relativeLuminance(color);
   const alpha = Math.round(Math.min(0.75, Math.max(0.15, 0.15 + (luminance - 0.2) * 0.9)) * 100) / 100;
   return { color: `rgba(0,0,0,${alpha})`, width, blur, alpha };
+}
+
+/** A7 : contour de lisibilité du style simple : sombre sous une encre claire, clair sous
+ * une encre très sombre, aucun pour une encre moyenne (l'ombre douce suffit). */
+export function legibilityRing(color: string, fontSize: number): { color: string; width: number } | null {
+  const width = Math.max(1.25, fontSize * 0.085);
+  if (isDarkColor(color)) return { color: 'rgba(255,255,255,0.5)', width };
+  const luminance = relativeLuminance(color);
+  if (luminance < 0.45) return null;
+  const alpha = Math.round(Math.min(0.5, 0.28 + (luminance - 0.45) * 0.45) * 100) / 100;
+  return { color: `rgba(0,0,0,${alpha})`, width };
 }
 
 /** Reusable Canvas2D renderer shared by the Konva preview and the export, with no
@@ -193,8 +212,10 @@ export function drawText(
       ctx.clip();
     } else {
       // Room for the outline/halo around the glyphs, but never the whole canvas.
+      // Never truncate text vertically: the clip covers every laid-out line.
       const margin = size * 0.6;
-      const { x, y, w, h } = annotation;
+      const { x, y, w } = annotation;
+      const h = Math.max(annotation.h, layout.lines.length * layout.lineHeight);
       ctx.beginPath();
       ctx.rect(x - margin, y - margin, w + margin * 2, h + margin * 2);
       ctx.clip();
@@ -215,20 +236,39 @@ export function drawText(
         // et à l'export (drawText est partagé).
         const contour = shadowContour(annotation.color, size);
         const k = deviceScale(ctx);
+        // Petit texte : contour net (sans flou) et ombre resserrée, sinon le halo gris
+        // déborde et salit les lettres (A7).
+        const small = size < 28;
         ctx.strokeStyle = contour.color;
         ctx.lineWidth = contour.width;
         ctx.shadowColor = contour.color;
-        ctx.shadowBlur = contour.blur * k;
+        ctx.shadowBlur = small ? 0 : contour.blur * k;
         ctx.shadowOffsetY = 0;
         for (const line of layout.lines) ctx.strokeText(line.text, line.x, line.y);
-        halo(0.55, Math.max(3, size * 0.3), dark ? 0 : Math.max(1, size * 0.07));
+        if (small) halo(0.42, Math.max(1.5, size * 0.16), dark ? 0 : Math.max(0.75, size * 0.06));
+        else halo(0.55, Math.max(3, size * 0.3), dark ? 0 : Math.max(1, size * 0.07));
         break;
       }
       case 'plain':
       case 'mono':
         // Legibility halo (switchable with the annotation shadow); stronger behind light
         // text, which would otherwise vanish on a light capture.
-        if (hasShadow(annotation)) halo(light ? 0.6 : 0.38, Math.max(2, size * 0.14));
+        if (hasShadow(annotation)) {
+          // A7 : halo de lisibilité adapté à la luminance de l'encre. Encre claire (blanc,
+          // jaune, lime) ou très sombre : fin contour net de contraste (lisible sur une
+          // capture de même luminance), puis une ombre douce discrète. Encre moyenne : ombre seule.
+          const ring = legibilityRing(annotation.color, size);
+          if (ring) {
+            const k = deviceScale(ctx);
+            ctx.strokeStyle = ring.color;
+            ctx.lineWidth = ring.width;
+            ctx.shadowColor = ring.color;
+            ctx.shadowBlur = 0.6 * k;
+            ctx.shadowOffsetY = 0;
+            for (const line of layout.lines) ctx.strokeText(line.text, line.x, line.y);
+          }
+          halo(light ? 0.45 : 0.38, Math.max(2, size * (light ? 0.1 : 0.14)));
+        }
         break;
       case 'filled':
       case 'banner':

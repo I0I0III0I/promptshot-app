@@ -2,30 +2,33 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import { annotationNodeMatrix } from './annotationTransform';
 import { multiply } from './model/ops';
 import type { TextAnnotation } from './model/types';
-import { layoutText } from './textDrawing';
+import { fitTextBox as fitNaturalBox, isBoxStyle, layoutText, textFont } from './textDrawing';
 
 let measureCtx: CanvasRenderingContext2D | null | undefined;
+/** Mesure de largeur dans la police CSS donnée (utiliser textFont : même graisse que le rendu). */
 export function measurer(font: string): (text: string) => number {
   measureCtx ??= typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;
-  if (!measureCtx) return text => text.length * (parseFloat(font) || 16) * 0.55;
+  if (!measureCtx) {
+    const size = Number(/(\d+(?:\.\d+)?)px/u.exec(font)?.[1] ?? 16);
+    return text => text.length * size * 0.55;
+  }
   const ctx = measureCtx;
   return text => { ctx.font = font; return ctx.measureText(text).width; };
 }
 
-/** Cadre qui épouse le texte (création par simple clic) ou s'allonge en hauteur (cadre tracé). */
+/** Cadre qui épouse le texte (création par simple clic) ou s'allonge en hauteur (cadre tracé).
+ * Mesure avec la police du rendu (textFont, graisse 600) et les marges du rendu
+ * (textBoxMetrics) : le cadre ne tronque jamais le texte ; il ne fait que grandir en hauteur. */
 export function fitTextBox(a: TextAnnotation, auto: boolean): TextAnnotation {
-  const family = a.style === 'mono' ? 'Geist Mono Variable' : a.fontFamily;
-  const measure = measurer(`${a.fontSize}px ${JSON.stringify(family)}`);
-  const framed = a.style === 'banner' || a.style === 'speech';
-  const padX = framed ? a.fontSize * (a.style === 'banner' ? 1.4 : 0.6) : a.fontSize * 0.1;
-  const padY = framed ? a.fontSize * (a.style === 'speech' ? 1.1 : 0.5) : 0;
-  const lines = (a.text || ' ').split(/\r\n|[\r\n]/u);
+  const measure = measurer(textFont(a));
   if (auto) {
-    const w = Math.max(a.fontSize, ...lines.map(l => measure(l))) + padX;
-    return { ...a, w: Math.ceil(w), h: Math.ceil(lines.length * a.fontSize * 1.2 + padY) };
+    // +1 px : marge d'arrondi entre moteurs de mesure (aperçu, export).
+    const natural = fitNaturalBox(a, measure);
+    return { ...a, w: natural.w + 1, h: natural.h };
   }
-  const plain = layoutText({ ...a, style: 'plain', w: Math.max(1, a.w - padX) }, measure);
-  return { ...a, h: Math.max(a.h, Math.ceil(plain.lines.length * plain.lineHeight + padY)) };
+  if (isBoxStyle(a.style)) return { ...a, h: Math.max(a.h, fitNaturalBox(a, measure, a.w).h) };
+  const plain = layoutText(a, measure);
+  return { ...a, h: Math.max(a.h, Math.ceil(plain.lines.length * plain.lineHeight)) };
 }
 
 /**
@@ -39,8 +42,7 @@ export function TextEditor({ annotation, zoom, origin, caret, onChange, onDone }
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const layout = useMemo(() => {
-    const family = annotation.style === 'mono' ? 'Geist Mono Variable' : annotation.fontFamily;
-    return layoutText(annotation, measurer(`${annotation.fontSize}px ${JSON.stringify(family)}`));
+    return layoutText(annotation, measurer(textFont(annotation)));
   }, [annotation]);
   useLayoutEffect(() => {
     const el = ref.current; if (!el) return;

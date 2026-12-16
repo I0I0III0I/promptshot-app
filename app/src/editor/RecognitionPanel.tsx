@@ -2,13 +2,15 @@ import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Badge,Button,Icon,IconButton,PanelSection,Segmented,Skeleton,Toggle,GooeyScroll} from '../ds/components';
 import {readQrFinalDocument,type QrResult} from './qr';
 import './recognition.css';
-import {localOcrCapabilities,recognizeFinalDocument,type OcrCapabilities,type OcrLanguage,type OcrResult} from './ocr';
+import {localOcrCapabilities,recognizeFinalDocument,type OcrBox,type OcrCapabilities,type OcrLanguage,type OcrResult} from './ocr';
 import type {EditorDocument} from './model/types';
 import type {OcrLanguageSetting} from '../settings/model';
 export interface RecognitionSnapshot {doc:EditorDocument;source:CanvasImageSource;colors:{light:string;dark:string};sources:ReadonlyMap<string,CanvasImageSource>}
 export interface FrozenRecognitionSnapshot {capabilities:()=>Promise<OcrCapabilities>;recognize:(language:OcrLanguage)=>Promise<OcrResult>}
 type Snapshot=RecognitionSnapshot|FrozenRecognitionSnapshot;
-type Outcome<T>={snapshot:Snapshot;language:OcrLanguage;value?:T;error?:string};
+type Outcome<T>={snapshot:Snapshot;language:OcrLanguage;value?:T;error?:string;regions?:OcrRegions};
+/** Zones de texte reconnues (E15), en pixels de l'image reconnue de taille w × h. */
+export interface OcrRegions {w:number;h:number;boxes:readonly OcrBox[]}
 /** Preferred order: the first locally installed language is recognized automatically. */
 const PREFERRED:readonly OcrLanguage[]=['fr-FR','en-US'];
 const LABEL:Record<OcrLanguage,string>={'fr-FR':'Français','en-US':'Anglais'};
@@ -24,7 +26,7 @@ function failure(error:unknown):string {
 }
 /** `preferredLanguage` comes from Réglages > Reconnaissance de texte: « auto » keeps the
  * first installed language (French first); an explicit language is always requested as is. */
-export function RecognitionPanel({snapshot,onClose,preferredLanguage='auto'}: {snapshot:Snapshot;onClose:()=>void;preferredLanguage?:OcrLanguageSetting}) {
+export function RecognitionPanel({snapshot,onClose,preferredLanguage='auto',onRegions}: {snapshot:Snapshot;onClose:()=>void;preferredLanguage?:OcrLanguageSetting;onRegions?:(regions:OcrRegions|null)=>void}) {
  const frozen='recognize' in snapshot;
  const [chosen,setChosen]=useState<OcrLanguage>();
  const [capabilities,setCapabilities]=useState<OcrCapabilities>();
@@ -74,7 +76,8 @@ export function RecognitionPanel({snapshot,onClose,preferredLanguage='auto'}: {s
    if(!valid())return;
    const result='recognize' in held?await held.recognize(lang):await recognizeFinalDocument(held.doc,held.source,held.colors,ref=>held.sources.get(ref),lang);
    if(result.language!==lang)throw new Error('Résultat étranger');
-   if(valid())setOutcome({snapshot:held,language:lang,value:result.text});
+   const regions=result.boxes&&result.w&&result.h?{w:result.w,h:result.h,boxes:result.boxes.filter(b=>b[2]>0&&b[3]>0)}:undefined;
+   if(valid())setOutcome({snapshot:held,language:lang,value:result.text,regions});
   }catch(error){if(valid())setOutcome({snapshot:held,language:lang,error:failure(error)});}
   finally{if(running.current===token)running.current=null;if(mounted.current)setBusy(undefined);}
  };
@@ -119,6 +122,11 @@ export function RecognitionPanel({snapshot,onClose,preferredLanguage='auto'}: {s
  const qrText=qr?.kind==='text'?qr.text:qr?.kind==='binary'?Array.from(qr.bytes,b=>b.toString(16).padStart(2,'0')).join(' '):undefined;
  const qrLink=qr?.kind==='text'&&/^https?:\/\/\S+$/i.test(qr.text.trim());
  const visible=outcome?.snapshot===snapshot&&outcome.language===language?outcome:undefined;
+ // Surlignage des zones reconnues sur l'image, tant que ce résultat est affiché.
+ const regions=visible?.regions;
+ const notify=useRef(onRegions);notify.current=onRegions;
+ useEffect(()=>{notify.current?.(regions??null);},[regions]);
+ useEffect(()=>()=>notify.current?.(null),[]);
  const lines=visible?.value?visible.value.split(/\r?\n/).filter(line=>line.trim()).length:0;
  const pending=checking||(!capError&&available&&!visible);
  const noLanguage=!checking&&!capError&&!!capabilities&&!language;
@@ -128,8 +136,7 @@ export function RecognitionPanel({snapshot,onClose,preferredLanguage='auto'}: {s
   <header className="ed-recognition-head">
    <Icon name="ocr"/>
    <h2 className="ed-recognition-title">Texte reconnu</h2>
-   {language&&<Badge>{LABEL[language]}</Badge>}
-   <Badge>100 % local</Badge>
+   <div className="ed-recognition-meta">{language&&<Badge>{LABEL[language]}</Badge>}<Badge>100 % local</Badge></div>
    <IconButton className="ed-recognition-close" icon="close" size="sm" label="Fermer la reconnaissance" onClick={onClose}/>
   </header>
   <GooeyScroll className="ed-panel-scroll" ariaLabel="Propriétés de reconnaissance">

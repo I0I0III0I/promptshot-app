@@ -9,6 +9,6 @@ export function FontPicker({value,choices,onChange,onImport,busy}:{value:string;
  return <div ref={ref} className="ed-font-picker" onKeyDown={e=>{if(e.key==='Escape'&&open){e.preventDefault();e.stopPropagation();setOpen(false);trigger.current?.focus();}}}>
  <Button ref={trigger} aria-label="Police de texte" aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={()=>setOpen(!open)}>{label}</Button>
  {open&&<GooeyScroll className="ed-font-picker__scroll" ariaLabel="Défilement des polices"><Menu ariaLabel="Polices de texte" items={choices.map(c=>({label:c.label,onSelect:()=>{onChange(c.family);setOpen(false);trigger.current?.focus();}}))}/></GooeyScroll>}
- <label className="ps-btn ps-btn--ghost ps-btn--sm">Importer une police<input aria-label="Importer une police locale" type="file" accept=".ttf,.otf,.woff,.woff2" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)onImport(f);}}/></label>
+ <label className="ps-btn ps-btn--ghost ps-btn--sm" data-tip="Importer une police locale (.ttf, .otf, .woff)">Importer…<input aria-label="Importer une police locale" type="file" accept=".ttf,.otf,.woff,.woff2" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)onImport(f);}}/></label>
  </div>;
 }

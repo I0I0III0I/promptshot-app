@@ -90,6 +90,14 @@ export function commonControls(types: readonly string[], controls: readonly Styl
   return controls.filter(c => types.every(t => (c.types as readonly string[]).includes(t)));
 }
 
+/** Réglages affichés pour une sélection (E8/E9) : un seul type → tous ses réglages ; types
+ * mélangés → réglages partagés par au moins deux des types (ombre, épaisseur…), jamais un
+ * réglage propre à un seul type. */
+export function selectionControls(types: readonly string[], controls: readonly StyleControl[] = STYLE_CONTROLS): StyleControl[] {
+  if (types.length <= 1) return commonControls(types, controls);
+  return controls.filter(c => types.filter(t => (c.types as readonly string[]).includes(t)).length >= 2);
+}
+
 /** Valeurs par défaut des prochains tracés, appliquées à l'annotation créée. */
 export function applyDefaults<A extends Annotation>(a: A, defaults: Readonly<Record<string, StyleValue>>, controls: readonly StyleControl[] = STYLE_CONTROLS): A {
   let out: Annotation = a;

@@ -2,6 +2,7 @@ import type { EditorDocument, SpotlightAnnotation } from './model/types';
 import { redactPreview } from './privacyPreview';
 import { drawAnnotation, isLocalAnnotation } from './annotationDrawing';
 import { deviceScale } from './annotationStyle';
+import { paintHighlighter } from './highlighterDrawing';
 
 /** Offscreen layer factory (export passes its own; browsers use OffscreenCanvas). */
 export type LayerFactory = (w: number, h: number) => { getContext(type: '2d'): unknown } | null;
@@ -85,6 +86,10 @@ function drawVeil(ctx: CanvasRenderingContext2D, spots: readonly SpotlightAnnota
  * also uses. Spotlights between two privacy effects share ONE veil, painted at the
  * first of them (see spotlightGroup).
  */
+function readReference(ctx: CanvasRenderingContext2D, w: number, h: number): ImageData | undefined {
+  try { return typeof ctx.getImageData === 'function' && w > 0 && h > 0 ? ctx.getImageData(0, 0, w, h) : undefined; } catch { return undefined; }
+}
+
 export function renderComposite(
   ctx: CanvasRenderingContext2D,
   doc: EditorDocument,
@@ -119,7 +124,12 @@ export function renderComposite(
       finally {ctx.restore();}
     }
     let veiled = false;
+    // Luminance de référence des surligneurs : pixels composés avant une suite de surligneurs
+    // (relue dès qu'une autre annotation a modifié les pixels), pour qu'un croisement de
+    // surligneurs garde le mode de son fond réel.
+    let reference: ImageData | undefined;
     doc.annotations.forEach((annotation, index) => {
+      if (annotation.type !== 'highlighter') reference = undefined;
       ctx.save();
       try {
         if (annotation.type === 'blur' || annotation.type === 'pixelate') {
@@ -133,6 +143,8 @@ export function renderComposite(
         } else if (annotation.type === 'spotlight') {
           if (!veiled) drawVeil(ctx, spotlightGroup(doc.annotations, index), doc.w, doc.h, colors.dark, createLayer);
           veiled = true;
+        } else if (annotation.type === 'highlighter' && (ctx.setTransform(1, 0, 0, 1, 0, 0), paintHighlighter(ctx, annotation, createLayer, () => reference ??= readReference(ctx, doc.w, doc.h)))) {
+          // A13 : mélange adapté à la luminance locale, un seul passage par tracé.
         } else if (isLocalAnnotation(annotation)) {
           ctx.setTransform(...annotation.transform);
           drawAnnotation(ctx, annotation, colors);
