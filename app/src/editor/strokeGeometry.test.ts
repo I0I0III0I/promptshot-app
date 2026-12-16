@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { smoothStroke, estimateTextHeight } from './strokeGeometry';
+import { smoothStroke, estimateTextHeight, pencilOutline } from './strokeGeometry';
 import type { RasterImage } from './raster';
 
 function raster(width = 100, height = 100, background = 255): RasterImage {
@@ -82,7 +82,10 @@ describe('smoothStroke', () => {
     const points = [{ x: 0, y: 0 }, { x: 2, y: 8 }, { x: 4, y: 0 }];
     expect(smoothStroke(points, -3)).toEqual(points);
     expect(smoothStroke(points, 5)).toEqual(smoothStroke(points, 1));
-    expect(smoothStroke(points, 0.5)[1].y).toBe(6);
+    // Smoothing is now arc-length based (resampled every 2 px, A12): stronger = flatter.
+    const peak = (amount: number) => Math.max(...smoothStroke(points, amount).map(p => p.y));
+    expect(peak(0.5)).toBeLessThan(8);
+    expect(peak(1)).toBeLessThan(peak(0.5));
     for (const value of [NaN, Infinity, -Infinity]) {
       expect(() => smoothStroke(points, value)).toThrow(RangeError);
       expect(() => smoothStroke([{ x: value, y: 0 }], 0)).toThrow(RangeError);
@@ -95,9 +98,31 @@ describe('smoothStroke', () => {
       Object.freeze({ x: 4, y: -4 }), Object.freeze({ x: 6, y: 0 }),
     ]);
     const result = smoothStroke(points, 1);
-    expect(result).toEqual([{ x: 0, y: 0 }, { x: 2, y: 1 }, { x: 4, y: -1 }, { x: 6, y: 0 }]);
+    expect(result[0]).toEqual({ x: 0, y: 0 });
+    expect(result.at(-1)).toEqual({ x: 6, y: 0 });
+    expect(Math.max(...result.map(p => Math.abs(p.y)))).toBeLessThan(2);
     expect(smoothStroke(points, 1)).toEqual(result);
     expect(result[0]).not.toBe(points[0]);
     expect(points[1].y).toBe(4);
+  });
+});
+
+describe('pencilOutline (A12)', () => {
+  const stroke = Array.from({ length: 40 }, (_, i) => ({ x: i * 5, y: Math.sin(i / 4) * 20 }));
+  it('is a closed, finite polygon whose width varies but never drops under 45 %', () => {
+    const outline = pencilOutline(stroke, 8, 0.5);
+    expect(outline.length).toBeGreaterThan(stroke.length);
+    for (const p of outline) expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
+    const centre = smoothStroke(stroke, 0.5);
+    const mid = centre[Math.floor(centre.length / 2)];
+    const nearest = Math.min(...outline.map(p => Math.hypot(p.x - mid.x, p.y - mid.y)));
+    expect(nearest).toBeGreaterThan(8 * 0.45 / 2 - 0.5);
+    expect(nearest).toBeLessThanOrEqual(4 + 0.5);
+  });
+  it('draws a round dot for a single point and nothing for an empty stroke', () => {
+    const dot = pencilOutline([{ x: 3, y: 4 }], 6, 1);
+    expect(dot).toHaveLength(24);
+    for (const p of dot) expect(Math.hypot(p.x - 3, p.y - 4)).toBeCloseTo(3, 9);
+    expect(pencilOutline([], 6, 1)).toEqual([]);
   });
 });
