@@ -25,14 +25,14 @@ async function setup(){
  await act(async()=>root.render(<Editor id={1}/>));
  expect(document.fonts.load).toHaveBeenCalledWith('16px "Geist Variable"');
  expect(document.fonts.load).toHaveBeenCalledWith('16px "Geist Mono Variable"');
- return {host,button:(label:string)=>Array.from(host.querySelectorAll('button')).find(x=>x.getAttribute('aria-label')===label||x.textContent===label)!,click:async(label:string)=>{const el=Array.from(host.querySelectorAll('button')).find(x=>x.getAttribute('aria-label')===label||x.textContent===label);expect(el,label).toBeDefined();await act(async()=>el!.click());},dispose:async()=>{await act(async()=>root.unmount());host.remove();vi.restoreAllMocks();vi.unstubAllGlobals();}};
+ return {host,button:(label:string)=>Array.from(host.querySelectorAll('button')).find(x=>x.getAttribute('aria-label')===label||x.textContent===label)!,click:async(label:string)=>{const el=Array.from(host.querySelectorAll('button')).find(x=>x.getAttribute('aria-label')===label||x.textContent===label);expect(el,label).toBeDefined();await act(async()=>el!.click());},menu:async(item:string)=>{const p=host.querySelector<HTMLButtonElement>('button[aria-label="Projet"]');expect(p,'Projet').not.toBeNull();await act(async()=>p!.click());const el=Array.from(host.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')).find(x=>x.textContent?.includes(item));expect(el,item).toBeDefined();await act(async()=>el!.click());},dispose:async()=>{await act(async()=>root.unmount());host.remove();vi.restoreAllMocks();vi.unstubAllGlobals();}};
 }
 it('copies and saves only final pixels through one output command, with undo applied',async()=>{
  const s=await setup();try{
  await s.click('Rotation 90°');await s.click('Copier');
  expect(b.raster.mock.calls[0][0].w).toBe(100);
  await act(async()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true})));
- b.invoke.mockImplementation(async()=>({status:'saved',path:'SYNTH.png'}));await s.click('Enregistrer en PNG');
+ b.invoke.mockImplementation(async()=>({status:'saved',path:'SYNTH.png'}));await s.click('Exporter');
  expect(b.raster.mock.calls[1][0].w).toBe(200);
  const outputs=b.invoke.mock.calls.filter(([c])=>c==='editor_export');
  expect(outputs.map(([,p])=>p)).toEqual([{action:'copy',w:1,h:1,rgba:'AQID/w=='},{action:'save',w:1,h:1,rgba:'AQID/w=='}]);
@@ -46,7 +46,7 @@ it('copies and saves only final pixels through one output command, with undo app
 it('takes a coherent action snapshot before font loading and rejects concurrent output',async()=>{
  const s=await setup();try{
  let ready!:()=>void;Object.defineProperty(document,'fonts',{value:{ready:new Promise<void>(r=>{ready=r;})}});
- await s.click('Copier');await s.click('Rotation 90°');await s.click('Enregistrer en PNG');
+ await s.click('Copier');await s.click('Rotation 90°');await s.click('Exporter');
  expect(b.raster).not.toHaveBeenCalled();expect(s.host.querySelector('[role="alert"]')?.textContent).toMatch(/cours/);
  await act(async()=>ready());expect(b.raster.mock.calls[0][0].w).toBe(200);
  expect(b.invoke.mock.calls.filter(([c])=>c==='editor_export')).toHaveLength(1);
@@ -54,10 +54,15 @@ it('takes a coherent action snapshot before font loading and rejects concurrent 
 });
 it('reports render/native errors and cancellations with no original fallback',async()=>{
  const s=await setup();try{
- b.raster.mockImplementation(()=>{throw new Error('source absente');});await s.click('Copier');expect(s.host.querySelector('[role="alert"]')?.textContent).toContain('source absente');
+ // friendlyError : une erreur technique de rendu est remplacée par un message générique lisible…
+ b.raster.mockImplementation(()=>{throw new TypeError('Cannot read properties of undefined (reading \'width\')');});await s.click('Copier');
+ expect(s.host.querySelector('[role="alert"]')?.textContent).toBe('L’image n’a pas pu être préparée. Réessayez.');expect(s.host.textContent).not.toContain('undefined');
  expect(b.invoke.mock.calls.some(([c])=>c==='editor_export')).toBe(false);
- b.raster.mockReturnValue({w:1,h:1,rgba:new Uint8ClampedArray(4)});b.invoke.mockRejectedValue(new Error('disque plein'));await s.click('Enregistrer en PNG');expect(s.host.querySelector('[role="alert"]')?.textContent).toContain('disque plein');
- b.invoke.mockResolvedValue({status:'cancelled'});await s.click('Enregistrer en PNG');expect(s.host.querySelector('[role="status"]')?.textContent).toMatch(/annul/);
+ // … tandis qu'un message français lisible (rendu ou natif) est conservé.
+ b.raster.mockImplementation(()=>{throw new Error('Image source introuvable');});await s.click('Copier');expect(s.host.querySelector('[role="alert"]')?.textContent).toContain('Image source introuvable');
+ expect(b.invoke.mock.calls.some(([c])=>c==='editor_export')).toBe(false);
+ b.raster.mockReset();b.raster.mockReturnValue({w:1,h:1,rgba:new Uint8ClampedArray(4)});b.invoke.mockRejectedValue(new Error('Écriture impossible : disque plein'));await s.click('Exporter');expect(s.host.querySelector('[role="alert"]')?.textContent).toContain('Écriture impossible : disque plein');
+ b.invoke.mockResolvedValue({status:'cancelled'});await s.click('Exporter');expect(s.host.querySelector('[role="status"]')?.textContent).toMatch(/annul/);
  }finally{await s.dispose();}
 });
 it('waits for imports instead of exporting an incomplete source batch',async()=>{
@@ -72,7 +77,7 @@ it('waits for imports instead of exporting an incomplete source batch',async()=>
 it('does not close or save an editable project while final output is preparing',async()=>{
  const s=await setup();try{
  let ready!:()=>void;Object.defineProperty(document,'fonts',{value:{ready:new Promise<void>(r=>{ready=r;})}});
- await s.click('Copier');await s.click('Fermer');await s.click('Enregistrer le projet (Ctrl+S)');
+ await s.click('Copier');await s.click('Fermer');await s.menu('Enregistrer le projet');
  expect(b.close).not.toHaveBeenCalled();expect(b.invoke.mock.calls.some(([c])=>c==='project_original'||c==='project_save')).toBe(false);
  await act(async()=>ready());
  expect(b.invoke.mock.calls.filter(([c])=>c==='editor_export')).toHaveLength(1);

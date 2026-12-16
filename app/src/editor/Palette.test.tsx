@@ -30,8 +30,17 @@ it('libère un abonnement dont l’enregistrement termine après le démontage',
   expect(host.textContent).toBe(''); expect(native.invoke).not.toHaveBeenCalled();
 });
 it('une erreur d’abonnement est visible et ne déclenche pas une lecture sans abonnement', async () => {
-  native.listen.mockRejectedValue(new Error('abonnement indisponible'));
-  await mount(); expect(host.querySelector('[role="alert"]')?.textContent).toContain('abonnement indisponible');
+  // Message français lisible : conservé tel quel (friendlyError).
+  native.listen.mockRejectedValue(new Error('Abonnement aux réglages impossible'));
+  await mount(); expect(host.querySelector('[role="alert"]')?.textContent).toContain('Abonnement aux réglages impossible');
+  expect(native.invoke).not.toHaveBeenCalled();
+});
+it('une erreur technique d’abonnement est remplacée par un message générique lisible', async () => {
+  native.listen.mockRejectedValue(new Error('TypeError: undefined is not a function'));
+  await mount();
+  const alert = host.querySelector('[role="alert"]')?.textContent ?? '';
+  expect(alert).toContain('Favoris indisponibles pour le moment');
+  expect(alert).not.toContain('TypeError');
   expect(native.invoke).not.toHaveBeenCalled();
 });
 it.each(['red', '#12', '#abcdef'])('refuse le résultat pipette invalide %s', async value => {
@@ -62,10 +71,12 @@ it('nettoie une pipette en vol au démontage et ignore son résultat tardif', as
 
 it('les erreurs natives ne changent pas la couleur ni les favoris et sont affichées', async () => {
   native.invoke.mockImplementation(async command => { if (command === 'get_settings') return defaults(); throw new Error('indisponible'); });
+  // Erreurs natives sans phrase française : message générique propre à chaque action (friendlyError).
   await mount(); await click('Pipette écran'); expect(changed).not.toHaveBeenCalled();
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('indisponible');
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Pipette indisponible pour le moment');
   await click('Ajouter aux favoris'); expect(host.querySelectorAll('.ps-swatch')).toHaveLength(10);
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('indisponible');
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Le favori n’a pas pu être enregistré');
+  expect(host.querySelector('[aria-label="Retirer des favoris"]')).toBeNull();
 });
 
 it('abonne avant la lecture, conserve un événement plus récent que le snapshot et nettoie un abonnement tardif', async () => {
@@ -136,18 +147,43 @@ it('compose le readout dans l’en-tête Couleur et les favoris sous les teintes
   expect(host.querySelectorAll('.ps-section')).toHaveLength(1);
   const section = host.querySelector('.ps-section')!;
   const heading = section.querySelector('.t-cap')!;
-  const readout = section.querySelector('.t-mono')!;
+  // Le readout est désormais le champ hexadécimal éditable, compact, dans l’en-tête.
+  const readout = section.querySelector<HTMLInputElement>('input[aria-label="Couleur personnalisée"]')!;
   expect(heading.textContent).toBe('Couleur');
+  expect(readout).not.toBeNull();
+  expect(readout.classList.contains('t-mono')).toBe(true);
   expect(heading.parentElement).toBe(readout.parentElement);
-  expect(readout.textContent).toBe('#123456');
-  expect(section.querySelector('input')?.closest('.ps-input')).not.toBeNull();
-  expect(section.querySelector('label')?.textContent).toBe('Couleur personnalisée');
+  expect(readout.value).toBe('#123456');
+  expect(section.querySelectorAll('input')).toHaveLength(1);
+  expect(section.querySelector('button[aria-label="Appliquer la couleur"]')).toBeNull();
   const spectrumRow = section.querySelector('[aria-label="Rose"]')!.parentElement!;
   const favoritesRow = section.querySelector('[aria-label="Favori #ABCDEF"]')!.parentElement!;
+  expect(spectrumRow.classList.contains('ed-swatches')).toBe(true);
   expect(spectrumRow.parentElement).toBe(section);
   expect(favoritesRow.parentElement).toBe(section);
   expect(favoritesRow.querySelector('.t-sm.t-3')?.textContent).toBe('Favoris');
   expect(spectrumRow.nextElementSibling).toBe(favoritesRow);
   expect(favoritesRow.querySelector('[aria-label="Ajouter aux favoris"]')).not.toBeNull();
   expect(favoritesRow.querySelector('[aria-label="Pipette écran"]')).not.toBeNull();
+});
+
+it('le champ hexadécimal s’applique sur Entrée ou à la sortie, avec ou sans #, et refuse un format invalide', async () => {
+  await mount();
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Couleur personnalisée"]')!;
+  const type = async (value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await type('abcdef');
+  await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+  expect(changed).toHaveBeenLastCalledWith('#ABCDEF');
+  changed.mockClear();
+  await type('#00ff7f'); await act(async () => { input.focus(); input.blur(); });
+  expect(changed).toHaveBeenLastCalledWith('#00FF7F');
+  changed.mockClear();
+  await type('#12');
+  await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+  expect(changed).not.toHaveBeenCalled();
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe('Format attendu : #RRGGBB');
+  expect(input.getAttribute('aria-invalid')).toBe('true');
 });

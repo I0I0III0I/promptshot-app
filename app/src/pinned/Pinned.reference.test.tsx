@@ -32,18 +32,21 @@ it('reprend la barre horizontale glass et le NumberField officiel, sans panneau 
     expect(host.querySelector('input[role="spinbutton"]')!.getAttribute('aria-valuemax')).toBe('150');
   } finally { await act(async () => root.unmount()); host.remove(); style.remove(); }
 });
-it('les composants et utilitaires raccordés restent identiques aux blobs officiels c30773c', () => {
+// Empreintes des fichiers du DS (contenu normalisé LF : indépendant de core.autocrlf).
+// Mises à jour par le lot B premium : barre de défilement fine et neutre (E10).
+it('les composants et utilitaires raccordés restent identiques aux blobs officiels du design system', () => {
   const files = {
-    'components/GooeyScroll.tsx': '39b5fb4081b1e465f9b5b06520bd5c0c9e174bc11af98d7ebd3b3062fb79c161',
+    'components/GooeyScroll.tsx': '942f66e572749d8b5d2b526a4338812f6005383660015424a54058dab38eb1cb',
     'components/NumberField.tsx': '7262eb4a89874d8e1e656e8709de1a6ad33cb24e7abbabf9e61770d06063ff68',
-    'lib/liquidPhysics.ts': '640217fb6ab992c24dd1f5c21980caf2152e91bad7e5fc3b8ca9d1ece13f4f62',
+    'lib/liquidPhysics.ts': '0b9374ff2e5bbea3bc35fb3fcc688aeb4a67eef8f225a72cc815afa7f4ba0caf',
     'lib/numberUtils.ts': 'e8900dbccb083bad5c7f9e656c296b2d1147022a0fc119151f475257610934ac',
-    'styles/promptshot.css': '3b0dbbe8f5e29419d750442c06406b1269121665b99477b985e809f4a4c3e2c5',
+    'styles/promptshot.css': '46b1a8a9139a35b5ecf10fdd56e3a255204226dac90a3cfba119a10ee685fc2d',
   };
   for (const [file, hash] of Object.entries(files)) {
+    const lf = (bytes: Uint8Array) => new TextEncoder().encode(new TextDecoder().decode(bytes).replace(/\r\n/g, '\n'));
     const source = readFileSync('../design/promptshot-ui/src/' + file);
-    expect(createHash('sha256').update(source).digest('hex')).toBe(hash);
-    expect(createHash('sha256').update(readFileSync('src/ds/' + file)).digest('hex')).toBe(hash);
+    expect(createHash('sha256').update(lf(source)).digest('hex')).toBe(hash);
+    expect(createHash('sha256').update(lf(readFileSync('src/ds/' + file))).digest('hex')).toBe(hash);
   }
   expect(readFileSync('scripts/sync-ds.mjs', 'utf8')).toContain("'flow', 'lib'");
 });

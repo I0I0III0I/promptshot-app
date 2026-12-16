@@ -135,6 +135,10 @@
 .i-background{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'><rect x='3' y='3' width='18' height='18' rx='3'/><rect x='7.5' y='7.5' width='9' height='9' rx='1'/></svg>")}
 .i-lock{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><rect x='5' y='11' width='14' height='10' rx='2'/><path d='M8 11V7a4 4 0 0 1 8 0v4'/></svg>")}
 .i-opacity{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6'><circle cx='12' cy='12' r='8.5'/><path d='M12 3.5a8.5 8.5 0 0 1 0 17z' fill='black'/></svg>")}
+.i-eye{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z'/><circle cx='12' cy='12' r='3'/></svg>")}
+.i-eye-off{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M10.6 5.6A9.7 9.7 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16.5 16.5 0 0 1-2.6 3.4M6.5 6.9C3.9 8.6 2.5 12 2.5 12S6 18.5 12 18.5c1.9 0 3.5-.6 4.9-1.5M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18'/></svg>")}
+.i-unlock{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><rect x='5' y='11' width='14' height='10' rx='2'/><path d='M8 11V7a4 4 0 0 1 7.7-1.5'/></svg>")}
+.i-sidebar{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='4.5' width='18' height='15' rx='2.5'/><path d='M15 4.5v15'/></svg>")}
 .i-trash{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3'/></svg>")}
 .i-filter{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 5h16l-6 7.5V19l-4 1.5v-8z'/></svg>")}
 .i-search{--i:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'><circle cx='11' cy='11' r='6.5'/><path d='M20 20l-4.4-4.4'/></svg>")}
@@ -251,6 +255,7 @@
 .ps-menu__item .i{color:var(--tx-2)} .ps-menu__item .ps-kbd{margin-left:auto}
 .ps-menu__sep{height:1px;background:var(--line);margin:4px 2px}
 .ps-tip{display:inline-flex;align-items:center;gap:8px;height:24px;padding:0 8px;border-radius:var(--ps-r-sm);background:var(--ps-white);color:var(--ps-black);font-size:var(--ps-fs-sm);font-weight:500;white-space:nowrap;box-shadow:0 6px 16px -4px rgba(0,0,0,.6)}
+.ps-tip--float{position:fixed;z-index:90;pointer-events:none;animation:ps-tip-in var(--ps-d-2) var(--ps-ease-out)}
 .ps-tip .ps-kbd{background:rgba(0,0,0,.06);border-color:rgba(0,0,0,.1);color:var(--ps-ink-500)}
 .ps-kbd{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;border-radius:var(--ps-r-xs);border:1px solid var(--line-2);background:var(--s3);color:var(--tx-2);font-family:var(--ps-mono);font-size:11px;font-weight:500;line-height:1}
 .ps-badge{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:var(--ps-r-xs);background:var(--s4);color:var(--tx-2);font-size:var(--ps-fs-cap);font-weight:500;white-space:nowrap}
@@ -265,6 +270,7 @@
 .ps-swatch{flex:none;width:20px;height:20px;border-radius:5px;border:0;padding:0;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);transition:transform var(--ps-d-2) var(--ps-ease-spring)}
 .ps-swatch:hover{transform:scale(1.12)}
 .ps-swatch.is-on{box-shadow:0 0 0 2px var(--s1),0 0 0 3.5px var(--tx)}
+.ps-light .ps-swatch{box-shadow:inset 0 0 0 1px rgba(12,12,15,.16)} .ps-light .ps-swatch.is-on{box-shadow:inset 0 0 0 1px rgba(12,12,15,.16),0 0 0 2px var(--s1),0 0 0 3.5px var(--tx)}
 
 /* 5.9 Surfaces : carte, panneau, fenêtre */
 .ps-card{background:var(--s1);border:1px solid var(--line);border-radius:var(--ps-r-md)}
@@ -352,6 +358,7 @@
 /* ---------- 7. KEYFRAMES + MOUVEMENT RÉDUIT ---------- */
 @keyframes ps-shimmer{to{transform:translateX(100%)}}
 @keyframes ps-spin{to{transform:rotate(360deg)}}
+@keyframes ps-tip-in{from{opacity:0;transform:translateY(-2px)}to{opacity:1;transform:none}}
 @keyframes ps-in{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){
   .ps *,.ps *::before,.ps *::after{animation:none !important;transition-duration:0ms !important}
@@ -360,25 +367,28 @@
 }
 
 /* ---------- 9. SCROLLBAR LIQUIDE (composant GooeyScroll) ---------- */
-.ps-lscroll{display:flex;min-width:0;min-height:0}
+.ps-lscroll{position:relative;display:flex;min-width:0;min-height:0}
 .ps-lscroll--v{flex-direction:row}
 .ps-lscroll--h{flex-direction:column}
 .ps-lscroll__vp{flex:1;min-width:0;min-height:0;scrollbar-width:none;-ms-overflow-style:none;outline:none}
 .ps-lscroll--v .ps-lscroll__vp{overflow-y:auto;overflow-x:hidden}
 .ps-lscroll--h .ps-lscroll__vp{overflow-x:auto;overflow-y:hidden}
 .ps-lscroll__vp::-webkit-scrollbar{display:none}
-.ps-lscroll__bar{position:relative;flex:none;cursor:pointer;outline:none;border-radius:8px;touch-action:none;user-select:none}
-.ps-lscroll--v .ps-lscroll__bar{width:32px}
-.ps-lscroll--h .ps-lscroll__bar{height:32px}
+/* Barre fine superposée au contenu, neutre, visible au survol et pendant le défilement (façon macOS / Figma). */
+.ps-lscroll__bar{position:absolute;z-index:2;cursor:pointer;outline:none;border-radius:8px;touch-action:none;user-select:none;opacity:0;transition:opacity var(--ps-d-3) var(--ps-ease-out)}
+.ps-lscroll--v > .ps-lscroll__bar{top:2px;bottom:2px;right:0;width:12px}
+.ps-lscroll--h > .ps-lscroll__bar{left:2px;right:2px;bottom:0;height:12px}
+.ps-lscroll:hover > .ps-lscroll__bar,.ps-lscroll__bar.is-active,.ps-lscroll__bar.is-held,.ps-lscroll__bar:focus-visible{opacity:1}
 .ps-lscroll__bar.is-held{cursor:grabbing}
 .ps-lscroll__bar:focus{outline:none}
 .ps-lscroll__bar:focus-visible{box-shadow:0 0 0 2px var(--focus)}
-.ps-lscroll__line{position:absolute;background:var(--line-2);border-radius:1px;transition:background-color var(--ps-d-2) var(--ps-ease-out)}
-.ps-lscroll--v .ps-lscroll__line{left:15px;top:0;bottom:0;width:2px}
-.ps-lscroll--h .ps-lscroll__line{top:15px;left:0;right:0;height:2px}
-.ps-lscroll__bar:hover .ps-lscroll__line,.ps-lscroll__bar.is-held .ps-lscroll__line{background:var(--s4)}
+.ps-lscroll__line{position:absolute;background:transparent;border-radius:1px;transition:background-color var(--ps-d-2) var(--ps-ease-out)}
+.ps-lscroll--v .ps-lscroll__line{left:5px;top:0;bottom:0;width:2px}
+.ps-lscroll--h .ps-lscroll__line{top:5px;left:0;right:0;height:2px}
+.ps-lscroll__bar:hover .ps-lscroll__line,.ps-lscroll__bar.is-held .ps-lscroll__line{background:var(--line-2)}
 .ps-lscroll__goo{position:absolute;inset:0;pointer-events:none}
-.ps-lscroll__blob{position:absolute;background:var(--sel);border-radius:999px}
+.ps-lscroll__blob{position:absolute;background:var(--tx-3);border-radius:999px;opacity:.7}
+.ps-lscroll__bar:hover .ps-lscroll__blob,.ps-lscroll__bar.is-held .ps-lscroll__blob{background:var(--tx-2);opacity:1}
 .ps-lscroll__bar.is-hidden{visibility:hidden}
 @media (prefers-reduced-motion:reduce){.ps-lscroll__blob{transition:none !important}}
 /* (voir aussi section 8) */

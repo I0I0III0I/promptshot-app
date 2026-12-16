@@ -91,16 +91,18 @@ it('SYNTH mounted import -> PNG -> save/reopen -> margin undo/redo, with decoded
   async function mount(){host=document.createElement('div');document.body.append(host);root=createRoot(host);await act(async()=>root!.render(<Editor id={0} project={assignment}/>));await until(()=>host!.textContent!.includes('Projet ouvert :'));}
   async function unmount(){if(root){await act(async()=>root!.unmount());root=undefined;}host?.remove();host=undefined;}
   async function click(label:string){const buttons=[...host!.querySelectorAll<HTMLButtonElement>('button')].filter(el=>el.getAttribute('aria-label')===label);expect(buttons,label).toHaveLength(1);expect(buttons[0].disabled,label).toBe(false);await act(async()=>buttons[0].click());}
+  // Enregistrer le projet : menu DS « Projet » de la barre de titre, puis l'élément de menu.
+  async function saveProject(){await click('Projet');const items=[...host!.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')].filter(el=>el.textContent?.includes('Enregistrer le projet'));expect(items,'Enregistrer le projet').toHaveLength(1);expect(items[0].disabled).toBe(false);await act(async()=>items[0].click());}
   await mount();
   const before=await observe();expect(before.actualDecodedCanvas).toBe(true);expect(before.document).toEqual(file.document);
   expect([before.w,before.h]).toEqual([160,100]);
   const input=await loadImage(`data:image/png;base64,${file.image.png}`),oracle=createCanvas(160,100);oracle.getContext('2d').drawImage(input,0,0);
   const source=Uint8Array.from(oracle.getContext('2d').getImageData(0,0,160,100).data);expect(bytes(before.rgba)).toEqual(source);
   receipt('import-decoded',{dimensions:[before.w,before.h],assignmentIdentity:'offline only',documentEqual:true});
-  await click('Enregistrer en PNG');await until(()=>exports===1&&report()?.outputStatus?.includes('SYNTH-export-1.png'));
+  await click('Exporter');await until(()=>exports===1&&report()?.outputStatus?.includes('SYNTH-export-1.png'));
   const output=await loadImage(join(out,'SYNTH-export-1.png')),check=createCanvas(160,100);check.getContext('2d').drawImage(output,0,0);expect(Uint8Array.from(check.getContext('2d').getImageData(0,0,160,100).data)).toEqual(source);
   receipt('png-command',{command:'editor_export',action:'save',dimensions:[output.width,output.height],allSourcePixelsEqual:true,io:'test encoder, NOT Rust editor_export/dialog'});
-  await click('Enregistrer le projet (Ctrl+S)');await until(()=>saves===1&&host!.textContent!.includes('Enregistré'));
+  await saveProject();await until(()=>saves===1&&host!.textContent!.includes('Enregistré'));
   const saved=readFileSync(join(out,'SYNTH-project-1.pshot'),'utf8');expect(parse(saved)).toEqual(file);
   await unmount();assignment={json:saved,path:join(out,'SYNTH-project-1.pshot')};await mount();
   const reopened=await observe();expect(reopened.document).toEqual(before.document);expect(reopened.rgba).toEqual(before.rgba);
@@ -108,13 +110,13 @@ it('SYNTH mounted import -> PNG -> save/reopen -> margin undo/redo, with decoded
   await click('Arrière-plan');
   await setNumber(numberInput(host!,'Marge')!,'12');expect((await observe()).document.background.padding).toBe(12);
   const margin=(await observe()).document;
-  await click('Enregistrer en PNG');await until(()=>exports===2&&report()?.outputStatus?.includes('SYNTH-export-2.png'));
+  await click('Exporter');await until(()=>exports===2&&report()?.outputStatus?.includes('SYNTH-export-2.png'));
   const padded=await loadImage(join(out,'SYNTH-export-2.png'));expect([padded.width,padded.height]).toEqual([184,124]);
   const paddedCanvas=createCanvas(184,124),pc=paddedCanvas.getContext('2d');pc.drawImage(padded,0,0);expect(Uint8Array.from(pc.getImageData(12,12,160,100).data)).toEqual(source);expect([...pc.getImageData(0,0,1,1).data]).toEqual([255,0,0,255]);
   await setNumber(numberInput(host!,'Marge')!,'0');expect((await observe()).document.background.padding).toBe(0);
-  await click('Annuler (Ctrl+Z)');expect((await observe()).document).toEqual(margin);
-  await click('Rétablir (Ctrl+Y)');expect((await observe()).document).toEqual(before.document);
-  await click('Enregistrer le projet (Ctrl+S)');await until(()=>saves===2&&host!.textContent!.includes('Enregistré'));
+  await click('Annuler');expect((await observe()).document).toEqual(margin);
+  await click('Rétablir');expect((await observe()).document).toEqual(before.document);
+  await saveProject();await until(()=>saves===2&&host!.textContent!.includes('Enregistré'));
   expect(parse(readFileSync(join(out,'SYNTH-project-2.pshot'),'utf8'))).toEqual(file);
   receipt('margin-undo-redo',{padding:12,dimensions:[184,124],contentPixelsEqual:true,undoRestored12:true,redoRestored0:true,savedRoundtripEqual:true});
   // Second existing fixture: non-empty editable annotations, not only a blank
@@ -124,12 +126,12 @@ it('SYNTH mounted import -> PNG -> save/reopen -> margin undo/redo, with decoded
   assignment={json:readFileSync(curvedPath,'utf8'),path:curvedPath};
   const curved=parse(assignment.json);expect(curved.document.annotations.length).toBeGreaterThan(0);
   await mount();expect((await observe()).document).toEqual(curved.document);
-  await click('Enregistrer en PNG');await until(()=>exports===3&&report()?.outputStatus?.includes('SYNTH-export-3.png'));
-  await click('Enregistrer le projet (Ctrl+S)');await until(()=>saves===3&&host!.textContent!.includes('Enregistré'));
+  await click('Exporter');await until(()=>exports===3&&report()?.outputStatus?.includes('SYNTH-export-3.png'));
+  await saveProject();await until(()=>saves===3&&host!.textContent!.includes('Enregistré'));
   const curvedSaved=readFileSync(join(out,'SYNTH-project-3.pshot'),'utf8');expect(parse(curvedSaved)).toEqual(curved);
   await unmount();assignment={json:curvedSaved,path:join(out,'SYNTH-project-3.pshot')};await mount();
   expect((await observe()).document).toEqual(curved.document);
-  await click('Enregistrer en PNG');await until(()=>exports===4&&report()?.outputStatus?.includes('SYNTH-export-4.png'));
+  await click('Exporter');await until(()=>exports===4&&report()?.outputStatus?.includes('SYNTH-export-4.png'));
   const pre=await loadImage(join(out,'SYNTH-export-3.png')),post=await loadImage(join(out,'SYNTH-export-4.png'));
   expect([post.width,post.height]).toEqual([pre.width,pre.height]);
   const rgba=(image:Awaited<ReturnType<typeof loadImage>>)=>{const c=createCanvas(image.width,image.height);c.getContext('2d').drawImage(image,0,0);return c.getContext('2d').getImageData(0,0,image.width,image.height).data;};

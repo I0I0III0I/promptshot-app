@@ -32,9 +32,9 @@ it('shows distinct flip axes without swapping actions and edits all three arrow 
  const horizontal=host.querySelector('[aria-label="Retournement horizontal"]')!,vertical=host.querySelector('[aria-label="Retournement vertical"]')!;
  expect(vertical.classList.contains('ed-flip-vertical')).toBe(true);expect(horizontal.classList.contains('ed-flip-vertical')).toBe(false);
  expect(readFileSync('src/editor/editor.css','utf8')).toMatch(/\.ed-flip-vertical\s+\.i-flip\s*\{\s*transform:\s*rotate\(90deg\)/);
- await click('Retournement horizontal');expect(boundary.images.at(-1)).toMatchObject({x:400,y:0,scaleX:1,scaleY:-1,rotation:-180});await click('Annuler (Ctrl+Z)');
- await click('Retournement vertical');expect(boundary.images.at(-1)).toMatchObject({x:0,y:300,scaleX:1,scaleY:-1,rotation:-0});await click('Annuler (Ctrl+Z)');
- await click('Flèche (A)');const event={target:{getAttr:()=>undefined,getParent:()=>null,getStage:()=>({getPointerPosition:()=>boundary.point})}};
+ await click('Retournement horizontal');expect(boundary.images.at(-1)).toMatchObject({x:400,y:0,scaleX:1,scaleY:-1,rotation:-180});await click('Annuler');
+ await click('Retournement vertical');expect(boundary.images.at(-1)).toMatchObject({x:0,y:300,scaleX:1,scaleY:-1,rotation:-0});await click('Annuler');
+ await click('Flèche');const event={evt:{button:0,shiftKey:false},target:{getAttr:()=>undefined,getParent:()=>null,getStage:()=>({getPointerPosition:()=>boundary.point})}};
  await act(async()=>{boundary.point={x:100,y:100};boundary.stage.onMouseDown(event);});await act(async()=>{boundary.point={x:500,y:300};boundary.stage.onMouseUp(event);});
  const original=report().annotations[0];
  expect(boundary.shapes.filter(p=>p.annId===original.id).at(-1)).toMatchObject({lineCap:'round',lineJoin:'round'});
@@ -46,7 +46,7 @@ it('shows distinct flip axes without swapping actions and edits all three arrow 
   expect(report().annotations[0]).toEqual(original); // preview is not history
   await act(async()=>handle().onDragEnd(e));const edited=report().annotations[0];expect(edited).not.toEqual(original);
   if(name==='middle')expect(edited.style).toBe('curved');else expect(edited[name==='start'?'end':'start']).toEqual(original[name==='start'?'end':'start']);
-  await click('Annuler (Ctrl+Z)');expect(report().annotations[0]).toEqual(original);await click('Rétablir (Ctrl+Y)');expect(report().annotations[0]).toEqual(edited);await click('Annuler (Ctrl+Z)');
+  await click('Annuler');expect(report().annotations[0]).toEqual(original);await click('Rétablir');expect(report().annotations[0]).toEqual(edited);await click('Annuler');
  }
  const middle=()=>boundary.circles.filter(p=>p.name==='arrow-handle-middle').at(-1);
  const cancelEvent={cancelBubble:false,target:{position:()=>({x:210,y:180})}};

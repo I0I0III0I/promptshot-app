@@ -25,15 +25,16 @@ it('uses official number/scroll controls, only two arrow types, and validates an
  const report=()=>boundary.invoke.mock.calls.filter(([c])=>c==='editor_report').at(-1)![1].data;
  const click=async(label:string)=>{const b=host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);expect(b,label).not.toBeNull();await act(async()=>b!.click());};
  const crop=()=>boundary.rects.filter(p=>p.name==='crop-preview').at(-1);
- const event={target:{getAttr:()=>undefined,getParent:()=>null,getStage:()=>({getPointerPosition:()=>boundary.point})}};
+ const event={evt:{button:0,shiftKey:false},target:{getAttr:()=>undefined,getParent:()=>null,getStage:()=>({getPointerPosition:()=>boundary.point})}};
  try{
  await act(async()=>root.render(<Editor id={1}/>));
+ // Réglages numériques : curseurs DS (input range) de l'inspecteur, jamais de champ number natif.
  expect(host.querySelector('input[type="number"]')).toBeNull();
- expect(host.querySelector('[role="spinbutton"]')).not.toBeNull();expect(host.querySelectorAll('[role="scrollbar"]').length).toBeGreaterThanOrEqual(2);
- await click('Flèche (A)');
- const types=host.querySelector('[aria-label="Style de flèche"]')!;
+ expect(host.querySelector('aside input[type="range"][aria-label="Épaisseur"]')).not.toBeNull();expect(host.querySelectorAll('[role="scrollbar"]').length).toBeGreaterThanOrEqual(2);
+ await click('Flèche');
+ const types=host.querySelector('[role="radiogroup"][aria-label="Pointes"]')!;
  expect(Array.from(types.querySelectorAll('[role="radio"]')).map(e=>e.textContent)).toEqual(['Simple','Double']);
- await click('Recadrer (C)');
+ await click('Recadrer');
  await act(async()=>{boundary.point={x:150,y:150};boundary.stage.onMouseDown(event);});
  await act(async()=>{boundary.point={x:450,y:350};boundary.stage.onMouseMove(event);});
  expect(crop()).toBeDefined();expect(report().crop).toBeNull();expect(report().canUndo).toBe(false);
@@ -48,7 +49,14 @@ it('uses official number/scroll controls, only two arrow types, and validates an
  await act(async()=>{boundary.point={x:150,y:150};boundary.stage.onMouseDown(event);});
  await act(async()=>{boundary.point={x:450,y:350};boundary.stage.onMouseUp(event);});
  await click('Valider le recadrage');expect(report().crop).not.toBeNull();expect(report().canUndo).toBe(true);
- await click('Annuler (Ctrl+Z)');expect(report().crop).toBeNull();expect(report().canUndo).toBe(false);
- await click('Rétablir (Ctrl+Y)');expect(report().crop).not.toBeNull();
+ await click('Annuler');expect(report().crop).toBeNull();expect(report().canUndo).toBe(false);
+ await click('Rétablir');expect(report().crop).not.toBeNull();
+ // Validation au clavier (Entrée) : même effet, une seule entrée d'annulation.
+ await click('Annuler');expect(report().crop).toBeNull();
+ await act(async()=>{boundary.point={x:150,y:150};boundary.stage.onMouseDown(event);});
+ await act(async()=>{boundary.point={x:450,y:350};boundary.stage.onMouseUp(event);});
+ await act(async()=>{window.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));});
+ expect(report().crop).not.toBeNull();
+ await click('Annuler');expect(report().crop).toBeNull();expect(report().canUndo).toBe(false);
  }finally{await act(async()=>root.unmount());host.remove();vi.restoreAllMocks();vi.unstubAllGlobals();}
 });

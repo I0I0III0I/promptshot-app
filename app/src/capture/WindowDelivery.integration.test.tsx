@@ -80,7 +80,9 @@ it('keeps the normal Quick ID → Annoter → original alpha PNG/editor output �
     const output = boundary.invoke.mock.calls.find(([cmd]) => cmd === 'editor_export')![1];
     expect([output.w, output.h]).toEqual([4, 1]);
     expect(Array.from(atob(output.rgba), c => c.charCodeAt(0))).toEqual([0, 0, 0, 0, 255, 0, 0, 64, 0, 255, 0, 128, 0, 0, 255, 255]);
-    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Enregistrer le projet (Ctrl+S)"]')!.click());
+    // Enregistrer le projet : menu DS « Projet » de la barre de titre.
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Projet"]')!.click());
+    await act(async () => [...host.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')].find(b => b.textContent?.includes('Enregistrer le projet'))!.click());
     const saved = parse(boundary.invoke.mock.calls.find(([cmd]) => cmd === 'project_save')![1].json);
     expect(saved.image.png).toBe(png);
     expect(saved.document.background).toBeUndefined();

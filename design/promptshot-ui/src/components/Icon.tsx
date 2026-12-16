@@ -9,6 +9,7 @@ export const ICONS = [
   'search', 'chevron', 'check', 'plus', 'minus', 'max', 'more', 'folder', 'image', 'info', 'restore',
   'monitors', 'ratio', 'padding', 'align', 'wand', 'sun', 'moon', 'keyboard', 'loupe', 'freeze',
   'crosshair', 'layers', 'share', 'file', 'apps', 'resize', 'star', 'warn', 'cursor', 'hand',
+  'eye', 'eye-off', 'unlock', 'sidebar',
 ] as const;
 
 export type IconName = (typeof ICONS)[number];

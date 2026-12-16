@@ -38,8 +38,8 @@ export interface Geo { L: number; len: number; max: number; }
 
 /** Paramètres réglables. Toute la « sensation » tient ici. */
 export const PARAMS = {
-  thickness: 32,              // zone cliquable
-  thumb: 10, thumbHover: 12,  // épaisseur du pouce
+  thickness: 12,              // zone cliquable (superposée au contenu)
+  thumb: 4, thumbHover: 8,    // épaisseur du pouce : fin au repos, épaissi au survol
   minThumb: 40,
   bubbleR: 9, bubbleMaxR: 14, // bulle saisie : Ø 18 → 28
   fragsMin: 5, fragsMax: 10, fragPerPx: 1 / 16,

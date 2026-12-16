@@ -41,6 +41,12 @@ function layerName(v: RecordValue, path: string): string[] {
   if (!name.trim() || name.length > 128 || /[\u0000-\u001f\u007f]/.test(name)) fail(`${path}.name`, 'expected single-line name, 1–128 characters');
   return ['name'];
 }
+function layerFlags(v: RecordValue, path: string): string[] {
+  return (['hidden', 'locked'] as const).filter(key => Object.hasOwn(v, key)).map(key => {
+    if (typeof v[key] !== 'boolean') fail(`${path}.${key}`, 'expected boolean');
+    return key;
+  });
+}
 function matrix(v: unknown, path: string): void {
   if (!Array.isArray(v) || v.length !== 6) fail(path, 'expected affine matrix');
   Array.from(v).forEach((n, i) => number(n, `${path}[${i}]`));
@@ -60,7 +66,7 @@ function annotation(v: unknown, path: string): RecordValue {
   string(a.id, `${path}.id`); matrix(a.transform, `${path}.transform`);
   if (!/^#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/i.test(string(a.color, `${path}.color`))) fail(`${path}.color`, 'expected hex color');
   positive(a.thickness, `${path}.thickness`); number(a.opacity, `${path}.opacity`, 0, 1);
-  const base = ['id', 'type', 'transform', 'color', 'thickness', 'opacity', ...layerName(a, path)];
+  const base = ['id', 'type', 'transform', 'color', 'thickness', 'opacity', ...layerName(a, path), ...layerFlags(a, path)];
   if (Object.hasOwn(a, 'shadow')) { if (typeof a.shadow !== 'boolean') fail(`${path}.shadow`, 'expected boolean'); base.push('shadow'); }
   let fields: string[];
   switch (a.type) {

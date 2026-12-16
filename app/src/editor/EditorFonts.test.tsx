@@ -15,7 +15,7 @@ it('chooses bundled fonts before creation and on selection, saves them and suppo
  vi.stubGlobal('ResizeObserver',class{constructor(private cb:()=>void){}observe(){this.cb();}disconnect(){}});
  vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(800);vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(600);
  Object.defineProperty(HTMLImageElement.prototype,'decode',{configurable:true,value:async()=>{}});
- vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({drawImage:()=>{}} as any);
+ vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({drawImage:()=>{},measureText:(t:string)=>({width:t.length*10})} as any);
  vi.spyOn(window,'getComputedStyle').mockReturnValue({getPropertyValue:()=> '#ff0000'} as any);
  boundary.invoke.mockImplementation(async c=>c==='quick_info'?{id:1,w:400,h:300,at:0,bytes:0}:c==='project_original'?createCanvas(400,300).toBuffer('image/png').toString('base64'):c==='project_save'?'SYNTH.pshot':null);
  const load=vi.fn(async()=>[]);
@@ -26,18 +26,25 @@ it('chooses bundled fonts before creation and on selection, saves them and suppo
  try{
  await act(async()=>root.render(<Editor id={1}/>));
  expect(load.mock.calls).toEqual([['16px "Geist Variable"'],['16px "Geist Mono Variable"']]);
- await click('Texte (T)');
+ await click('Texte');
  expect(host.querySelector('[aria-label="Police de texte"]')).not.toBeNull();
  await click('Geist Mono');
- const e={target:{getAttr:()=>undefined,getParent:()=>null,getStage:()=>({getPointerPosition:()=>boundary.point})}};
+ const e={evt:{button:0,shiftKey:false},target:{getAttr:()=>undefined,getParent:()=>null,getStage:()=>({getPointerPosition:()=>boundary.point})}};
  await act(async()=>boundary.stage.onMouseDown(e));await act(async()=>{boundary.point={x:300,y:200};boundary.stage.onMouseUp(e);});
+ // Saisie directe sur le canevas : le texte est créé à la validation (sortie du champ).
+ const field=host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Texte de l’annotation"]')!;expect(field).not.toBeNull();
+ await act(async()=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(field,'Bonjour');field.dispatchEvent(new Event('input',{bubbles:true}));});
+ await act(async()=>field.blur());
+ expect(host.querySelector('textarea[aria-label="Texte de l’annotation"]')).toBeNull();
  expect(font()).toBe('Geist Mono Variable');
  await click('Geist');expect(font()).toBe('Geist Variable');
- await click('Annuler (Ctrl+Z)');expect(font()).toBe('Geist Mono Variable');
- await click('Rétablir (Ctrl+Y)');expect(font()).toBe('Geist Variable');
+ await click('Annuler');expect(font()).toBe('Geist Mono Variable');
+ await click('Rétablir');expect(font()).toBe('Geist Variable');
  expect(host.querySelector('[aria-label="mono"]')).toBeNull();
  await click('Ombre portée');await click('Sans effet');await click('Geist');
- await click('Enregistrer le projet (Ctrl+S)');
+ await click('Projet');
+ const item=Array.from(host.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')).find(b=>b.textContent?.includes('Enregistrer le projet'));expect(item).toBeDefined();
+ await act(async()=>item!.click());
  const saved=parse(boundary.invoke.mock.calls.filter(([c])=>c==='project_save').at(-1)![1].json).document.annotations[0];
  expect(saved.type).toBe('text');if(saved.type==='text'){expect(saved.fontFamily).toBe('Geist Variable');expect(saved.style).toBe('plain');}
  }finally{await act(async()=>root.unmount());host.remove();vi.restoreAllMocks();vi.unstubAllGlobals();}
