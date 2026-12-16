@@ -19,7 +19,7 @@ import {BackgroundPreview} from './BackgroundPreview';
 import {readBackgroundAsset} from './backgroundAsset';
 import {presentationGeometry} from './presentationShadow';
 import {backgroundContentSize} from './backgroundContentSize';
-import type {Background} from './model/types';
+import type {Background,PresentationShadowStyle} from './model/types';
 import { renderComposite } from './compositeDrawing';
 import {rgbaBase64} from './exportRaster';
 import { canRedo, canUndo, createHistory, push, redo, undo, type History } from './model/history';
@@ -534,6 +534,10 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
       presentationGeometry(w,h,d.background,enabled);
       assetEpoch.current++;setImageError('');commit({...d,presentationShadow:enabled});setEditingContent(false);
     }catch{setImageError('Ombre refusée : l’image finale dépasserait la taille maximale (16 384 px de côté).');}
+  };
+  const changeShadowStyle=(style:PresentationShadowStyle)=>{
+    const d=latestDoc.current;if(!d||JSON.stringify(d.presentationShadowStyle)===JSON.stringify(style))return;
+    assetEpoch.current++;setImageError('');commit({...d,presentationShadowStyle:style});setEditingContent(false);
   };
   const importBackground=async(file:File)=>{
     if(importing.current||saving.current||exporting.current||!latestDoc.current)return;
@@ -1219,7 +1223,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
           const d=latestDoc.current;if(!d)return;
           try{const {w,h}=backgroundContentSize(d);const presentationShadow=shadow??d.presentationShadow;presentationGeometry(w,h,background,presentationShadow);setMarginPreview({base:d,background,presentationShadow});setImageError('');}
           catch{setImageError('Fond refusé : l’image finale dépasserait la taille maximale (16 384 px de côté).');}
-        }} presentationShadow={doc.presentationShadow??false} onPresentationShadowChange={changePresentationShadow} onClose={()=>{setMarginPreview(null);closeBackground();}} onImport={importBackground} busy={importBusy}/></div>
+        }} presentationShadow={doc.presentationShadow??false} onPresentationShadowChange={changePresentationShadow} shadowStyle={doc.presentationShadowStyle} onShadowStyleChange={changeShadowStyle} onClose={()=>{setMarginPreview(null);closeBackground();}} onImport={importBackground} busy={importBusy}/></div>
         :inspectorVisible&&doc?<div className={narrow?'ed-drawer':'ed-side'}><aside className="ps-panel ed-panel" aria-label="Inspecteur"><GooeyScroll ariaLabel="Propriétés de l’éditeur" className="ed-panel-scroll">
           <PanelSection>
             <div className="ed-inspector-head">

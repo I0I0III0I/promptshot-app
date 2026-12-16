@@ -1,9 +1,10 @@
 import {useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent} from 'react';
-import {Button,IconButton,Icon,PanelSection,Segmented,NumberField,GooeyScroll,Toggle} from '../ds/components';
+import {Button,IconButton,Icon,PanelSection,Segmented,NumberField,GooeyScroll,Toggle,Slider} from '../ds/components';
 import {BACKGROUND_ALIGNMENTS,BACKGROUND_RATIOS,backgroundWithMargin} from './model/background';
 import {parse,snap} from '../ds/lib/numberUtils';
 import {BACKGROUND_PRESETS,type BackgroundPresetId} from './model/backgroundPresets';
-import type {Background} from './model/types';
+import type {Background,PresentationShadowStyle} from './model/types';
+import {LEGACY_SHADOW_STYLE} from './presentationShadow';
 import {LayoutPresets} from './LayoutPresets';
 import './background.css';
 export const DEFAULT_BACKGROUND:Background={version:1,padding:64,ratio:'16:9',alignment:'center',fill:{type:'preset',id:'tide'}};
@@ -37,7 +38,7 @@ function AlignmentGrid({value,onChange}:{value:Background['alignment'];onChange:
 }
 /** Controls commit immutable model values; Apply activates the default only if absent.
  * No separate unpersisted appearance state or invented raster options. */
-export function BackgroundPanel({value,revision,onChange,onMarginPreview,onClose,onImport,busy,presentationShadow=false,onPresentationShadowChange}:{value:Background|undefined;revision?:unknown;onChange:(value:Background|undefined,shadow?:boolean)=>void;onMarginPreview?:(value:Background|null,shadow?:boolean)=>void;onClose:()=>void;onImport:(file:File)=>Promise<void>;busy:boolean;presentationShadow?:boolean;onPresentationShadowChange?:(value:boolean)=>void}) {
+export function BackgroundPanel({value,revision,onChange,onMarginPreview,onClose,onImport,busy,presentationShadow=false,onPresentationShadowChange,shadowStyle,onShadowStyleChange}:{value:Background|undefined;revision?:unknown;onChange:(value:Background|undefined,shadow?:boolean)=>void;onMarginPreview?:(value:Background|null,shadow?:boolean)=>void;onClose:()=>void;onImport:(file:File)=>Promise<void>;busy:boolean;presentationShadow?:boolean;onPresentationShadowChange?:(value:boolean)=>void;shadowStyle?:PresentationShadowStyle;onShadowStyleChange?:(value:PresentationShadowStyle)=>void}) {
  const panel=useRef<HTMLElement>(null),picker=useRef<HTMLInputElement>(null);
  const [marginDraft,setMarginDraft]=useState<Background|null>(null);
  const [shadowDraft,setShadowDraft]=useState<boolean|undefined>();
@@ -62,6 +63,10 @@ export function BackgroundPanel({value,revision,onChange,onMarginPreview,onClose
  <Segmented className="ed-bg-ratios" ariaLabel="Ratio du fond" value={marginDraft?.ratio??b.ratio} options={BACKGROUND_RATIOS.map(value=>({value,label:value==='auto'?'Auto':value}))} onChange={ratio=>onChange({...b,ratio})}/>
  <MarginSlider value={b} revision={revision} busy={busy} onChange={(next,zero)=>onChange(next,zero?false:undefined)} onPreview={(next,zero)=>{setMarginDraft(next);setShadowDraft(zero?false:undefined);onMarginPreview?.(next,zero?false:undefined);}}/>
  {onPresentationShadowChange&&<div className="ed-bg-row"><span className="t-body t-2">Ombre</span><Toggle label="Ombre de présentation" checked={shadow} disabled={busy||(zeroAuto&&!shadow)} onChange={onPresentationShadowChange}/></div>}
+ {onShadowStyleChange&&shadow&&<GroupedSlider label="Intensité" min={10} max={100} step={5} format={v=>`${v} %`} value={Math.round((shadowStyle??LEGACY_SHADOW_STYLE).opacity*100)} disabled={busy} onCommit={v=>onShadowStyleChange({...(shadowStyle??LEGACY_SHADOW_STYLE),opacity:v/100})}/>}
+ {onShadowStyleChange&&shadow&&<GroupedSlider label="Douceur" min={1} max={17} format={v=>String(v)} value={(shadowStyle??LEGACY_SHADOW_STYLE).blur} disabled={busy} onCommit={v=>onShadowStyleChange({...(shadowStyle??LEGACY_SHADOW_STYLE),blur:v})}/>}
+ <GroupedSlider label="Coins" min={0} max={64} format={v=>`${v} px`} value={b.radius??0} disabled={busy} onCommit={radius=>onChange({...b,radius})}/>
+ {b.fill.type==='preset'&&BACKGROUND_PRESETS[b.fill.id as BackgroundPresetId]?.kind==='linear'&&<GroupedSlider label="Angle" min={0} max={355} step={5} format={v=>`${v}°`} value={b.angle??135} disabled={busy} onCommit={angle=>onChange({...b,angle})}/>}
  {onPresentationShadowChange&&zeroAuto&&<p className="ps-help ed-bg-hint">{shadow?'L’ombre ajoute un peu d’espace autour de la capture.':'Ajoutez une marge pour afficher l’ombre.'}</p>}
  </PanelSection>
  <PanelSection title="Alignement" last>
@@ -91,5 +96,15 @@ function MarginSlider({value,revision,busy,onChange,onPreview}:{value:Background
  const keys=['ArrowUp','ArrowDown','Home','End','PageUp','PageDown'];
  return <div onPointerDownCapture={()=>{blocked.current=false;begin('pointer');}} onInput={e=>{if(!(e.target instanceof HTMLInputElement))return;blocked.current=false;begin('text');const n=parse(e.target.value,'px');if(n!==null)update(snap(n,{min:0,max:16384,step:1,decimals:0}),false);else if(active.current){active.current.next=active.current.base;active.current.zero=false;setPadding(value.padding);latest.current.onPreview?.(null);}}} onWheelCapture={e=>{if(e.target!==document.activeElement||busy)return;blocked.current=false;begin('wheel');clearWheel();wheel.current=setTimeout(()=>finishRef.current(),200);}} onKeyDownCapture={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();blocked.current=true;finish(true);}else if(keys.includes(e.key)){blocked.current=false;begin('key');if(e.key==='Home')update(0);}}} onKeyDown={e=>{if(e.key==='Enter'&&active.current?.kind==='text')finish();}} onKeyUp={e=>{if(keys.includes(e.key)&&active.current?.kind==='key')finish();}} onBlur={()=>{if(!blocked.current)finish();}}>
  <NumberField key={epoch} label="Marge" value={padding} min={0} max={16384} step={1} unit="px" disabled={busy} onChange={n=>{if(epoch===generation.current)update(n);}}/>
+ </div>;
+}
+
+/** Slider du DS dont le geste entier (glisser, flèches) ne crée qu'une seule entrée d'historique. */
+function GroupedSlider({label,value,min,max,step=1,format,disabled,onCommit}:{label:string;value:number;min:number;max:number;step?:number;format:(v:number)=>string;disabled?:boolean;onCommit:(v:number)=>void}){
+ const [draft,setDraft]=useState<number|null>(null);
+ const pending=useRef<number|null>(null);
+ const commit=()=>{const v=pending.current;pending.current=null;setDraft(null);if(v!==null&&v!==value)onCommit(v);};
+ return <div className={`ed-bg-grouped${disabled?' is-disabled':''}`} onPointerUp={commit} onKeyUp={commit} onBlur={commit} aria-disabled={disabled||undefined}>
+  <Slider label={label} min={min} max={max} step={step} format={format} value={draft??value} onChange={v=>{if(disabled)return;pending.current=v;setDraft(v);}}/>
  </div>;
 }

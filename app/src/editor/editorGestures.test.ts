@@ -87,7 +87,7 @@ describe('textes lisibles (E11, X1)', () => {
 
 describe('inspecteur extensible (E7, E9)', () => {
   it('ne propose que les réglages communs à toute la sélection', () => {
-    expect(commonControls(['rect']).map(c => c.id)).toEqual(['thickness', 'radius']);
+    expect(commonControls(['rect']).map(c => c.id)).toEqual(['thickness', 'radius', 'shadow']);
     expect(commonControls(['rect', 'arrow']).map(c => c.id)).toEqual(['thickness']);
     expect(commonControls(['rect', 'blur'])).toEqual([]);
     expect(commonControls([])).toEqual([]);

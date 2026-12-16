@@ -3,6 +3,7 @@
 // l'éditeur l'affiche pour les types concernés, l'applique à toute la sélection en une seule
 // entrée d'historique, et s'en sert comme valeur par défaut des prochains tracés.
 import { RECT_RADIUS_MAX, type Annotation, type ArrowStyle } from './model/types';
+import { hasShadow } from './annotationStyle';
 
 export type StyleValue = number | string | boolean;
 export type StyleTarget = Annotation['type'];
@@ -67,6 +68,15 @@ export const STYLE_CONTROLS: readonly StyleControl[] = [
   {
     id: 'blockSize', kind: 'slider', label: 'Blocs', types: ['pixelate'], min: 4, max: 64, fallback: 16, format: px,
     read: a => has(a, 'blockSize') ? a.blockSize : 16, write: (a, blockSize) => a.type === 'pixelate' ? { ...a, blockSize: Math.round(blockSize) } : a,
+  },
+  {
+    id: 'blurMode', kind: 'choice', label: 'Mode', types: ['blur'], fallback: 'secure',
+    options: [{ value: 'soft', label: 'Doux' }, { value: 'secure', label: 'Masquage sûr' }],
+    read: a => a.type === 'blur' ? a.mode : 'secure', write: (a, mode) => a.type === 'blur' ? { ...a, mode: mode === 'soft' ? 'soft' : 'secure' } : a,
+  },
+  {
+    id: 'shadow', kind: 'toggle', label: 'Ombre', types: ['rect', 'rectFill', 'ellipse', 'line', 'arrow', 'pencil', 'counter', 'text'], fallback: true,
+    read: a => hasShadow(a), write: (a, shadow) => ({ ...a, shadow }),
   },
 ];
 
