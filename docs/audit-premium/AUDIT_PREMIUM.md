@@ -6,6 +6,23 @@ Barème : niveau CleanShot X, Figma, Linear, Raycast.
 **B** = bloque le premium · **N** = notable · **F** = finition.
 Chaque constat a un identifiant pour pouvoir décider ligne par ligne (garder / modifier / abandonner).
 
+## Statut au 16 décembre 2026 — chantier premium terminé (branche `premium`)
+
+Les 68 constats ont été traités par 4 lots en parallèle, puis deux vérificateurs indépendants les ont contrôlés un par un sur le code fusionné (rendus régénérés et regardés, aperçu comparé à l'export). Tout ce qu'ils ont trouvé (constats partiels et nouveaux défauts) a été corrigé dans une seconde passe.
+
+| Statut | Constats |
+|---|---|
+| **Corrigé et vérifié** | A1–A16, E1–E18, C1, C2, C4–C8, C11–C15, S1–S3, S5–S13, X1–X3 |
+| **Écarté par décision du propriétaire** | C10 : la barre reste sur l'écran principal (retour du 4 novembre, point 9) |
+| **Corrigé, préparation seule** | S4 : installeur en français et à la marque ; la signature de code attend un certificat au nom du propriétaire (procédure dans `app/DECISIONS_V3.md`) |
+| **Corrigé dans le code, à confirmer sur Windows réel** | C3 (flottante au pixel près selon le DPI), C9 (son, animations, flash), S14 (mémoire au repos < 150 Mo), menu de notification et dialogues natifs, minuteur en mode Fenêtre, surlignage OCR avec le vrai moteur |
+
+**Nouveaux défauts trouvés par la contre-vérification, tous corrigés :** texte coupé (police mesurée en 400 et dessinée en 600), lasso aveugle aux flèches et traits, panneau Arrière-plan qui recouvrait la barre à 720×480, ombre de présentation invisible à l'écran, surligneur boueux sur fond sombre, échec d'enregistrement silencieux dans 5 réglages, message de défilante tronqué, finitions (loupe, infobulles natives, noms de fonds en double, image d'installeur).
+
+**Reste connu :** aucun dans le code ; l’icône « restaurer » (flèche d’export) a été redessinée en flèche de retour autour d’une capture.
+
+---
+
 ## Comment ça a été testé
 
 - Quatre sous-agents ont rendu le vrai code de l'app hors de Windows : le moteur d'export pour les annotations, et React dans Edge headless avec les appels Tauri simulés. Les images de test sont synthétiques.
