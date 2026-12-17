@@ -1,6 +1,7 @@
 //! Automatic acquisition orchestration, private child of capture.rs.
-//! Sync command entrypoints run on the recorded GUI thread. Only owned bytes
-//! leave that thread; registration/encoding never run in a GUI acquisition loop.
+//! Sync command entrypoints run on the recorded GUI thread. The GUI only validates the
+//! generation and hands the core to one worker: acquisition GDI, registration and encoding
+//! all run on that worker, so ~60 acquisitions/s never load the GUI thread.
 use super::{
     scroll_auto::Auto, scroll_clock::Clock, scroll_codec, scroll_gdi, scroll_session, CaptureState,
     Mode, Rect, ScrollAxis,
@@ -44,7 +45,6 @@ pub(super) struct Live {
     owner: String,
     rect: Rect,
     monitor: Monitor,
-    gui: std::thread::ThreadId,
     started: Instant,
     active: bool,
     core: Option<Auto>,
@@ -57,12 +57,16 @@ pub(super) struct Live {
     /// C5 : dernier état visuel publié (taille cumulée, aperçu), rejoué par `step`.
     view: Option<serde_json::Value>,
     preview_at: u64,
+    /// Dernier statut émis : à ~60 vues/s, on n'émet que les changements (et les aperçus).
+    emitted: &'static str,
 }
 /// C5 : aperçu latéral, largeur et hauteur maximales (pixels de l'aperçu).
 const PREVIEW_W: usize = 176;
 const PREVIEW_H: usize = 1200;
 /// Un aperçu au plus toutes les 300 ms : l'encodage reste négligeable devant l'acquisition.
 const PREVIEW_MS: u64 = 300;
+/// Pas du minuteur : l'échéance réelle vient d'`Auto` (16 ms en mouvement, 33 ms au repos).
+const POLL_MS: u64 = 2;
 fn preview_json(core: &Auto) -> Option<serde_json::Value> {
     use base64::Engine;
     let (w, h) = core.extent()?;
@@ -117,7 +121,7 @@ pub(super) fn start(
     axis: ScrollAxis,
 ) -> Result<(), String> {
     let st = app.state::<CaptureState>();
-    let thread = gui(&st)?;
+    gui(&st)?;
     if worker_busy() || st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some() || st.transparent.lock().unwrap_or_else(std::sync::PoisonError::into_inner).busy()
     {
         return Err("Capture défilante occupée".into());
@@ -163,7 +167,6 @@ pub(super) fn start(
         owner: window.label().into(),
         rect,
         monitor,
-        gui: thread,
         started: Instant::now(),
         active: false,
         core: Some(Auto::new(
@@ -180,6 +183,7 @@ pub(super) fn start(
         cancelled: Arc::new(AtomicBool::new(false)),
         view: None,
         preview_at: 0,
+        emitted: "",
     });
     if let Err(e) = app.emit(
         "scroll-started",
@@ -246,7 +250,7 @@ fn arm_timer(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<(), 
         .name("scroll-timer".into())
         .spawn(move || {
             loop {
-                std::thread::sleep(std::time::Duration::from_millis(100));
+                std::thread::sleep(std::time::Duration::from_millis(POLL_MS));
                 if clock.cancelled.load(Ordering::SeqCst) {
                     break;
                 }
@@ -254,6 +258,10 @@ fn arm_timer(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<(), 
                 // Watchdog runs independently of GUI/worker progress. Expiration is
                 // sticky, so even an already encoded late reply cannot publish.
                 let valid = clock.valid(now);
+                // Pas de post GUI avant l'échéance publiée par le worker (aucun réveil inutile).
+                if valid && !clock.due_hint(now) {
+                    continue;
+                }
                 if valid && !clock.admit(now) {
                     continue;
                 }
@@ -301,10 +309,10 @@ pub(super) fn step(app: &AppHandle, window: &WebviewWindow, id: String) -> Resul
         "prepared"
     } else if s.failed || !s.clock.valid(elapsed(s)) {
         "error"
+    } else if let Some(core) = s.core.as_ref() {
+        status_of(s, core)
     } else if s.stop_at.is_some() {
         "finishing"
-    } else if s.core.as_ref().is_some_and(|c| c.moves > 0) {
-        "moved"
     } else {
         "first"
     };
@@ -331,14 +339,22 @@ fn process_sample(
     if let Some(t) = stop_at {
         core.request_stop(t)?;
     }
-    core.sample(at, rgb)?;
-    if core.quarantined_now() {
-        core.cancel();
-        return Err(
-            "Contenu instable ou raccord perdu : session abandonnée, aucun résultat publié.".into(),
-        );
+    // Raccord perdu : plus d'abandon immédiat. Rien n'est engagé, le statut « lost » invite à
+    // remonter un peu ; `Auto` refuse lui-même au-delà de son délai, ou si l'on termine ainsi.
+    core.sample(at, rgb)
+}
+fn status_of(s: &Live, core: &Auto) -> &'static str {
+    if core.full() {
+        "full"
+    } else if s.stop_at.is_some() {
+        "finishing"
+    } else if core.quarantined_now() {
+        "lost"
+    } else if core.moves > 0 {
+        "moved"
+    } else {
+        "first"
     }
-    Ok(())
 }
 fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
     let st = app.state::<CaptureState>();
@@ -347,7 +363,7 @@ fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
         clock.release();
         return;
     }
-    let (bytes, mut core, cancel, at, stop_at, preview_after) = {
+    let (rect, started, mut core, cancel, stop_at, preview_after) = {
         let mut guard = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(s) = guard.as_mut().filter(|s| is_current(s, id, owner)) else {
             clock.release();
@@ -379,21 +395,12 @@ fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
             clock.release();
             return;
         }
-        let bytes = match scroll_gdi::grab(s.gui, region(s.rect)) {
-            Ok(v) => v,
-            Err(e) => {
-                WORKER.store(false, Ordering::SeqCst);
-                fail(app, s, e);
-                clock.release();
-                return;
-            }
-        };
         s.busy = true;
         (
-            bytes,
+            region(s.rect),
+            s.started,
             s.core.take().unwrap(),
             s.cancelled.clone(),
-            elapsed(s),
             s.stop_at,
             if s.view.is_some() { s.preview_at.saturating_add(PREVIEW_MS) } else { 0 },
         )
@@ -410,19 +417,16 @@ fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
                 if cancel.load(Ordering::SeqCst) {
                     return Err("Annulé".to_string());
                 }
-                let mut rgb = Vec::new();
-                rgb.try_reserve_exact(bytes.len() / 4 * 3)
-                    .map_err(|_| "Mémoire insuffisante")?;
-                for p in bytes.chunks_exact(4) {
-                    rgb.extend_from_slice(&[p[2], p[1], p[0]]);
-                }
+                // Acquisition GDI sur ce worker (handles locaux au thread), horodatée après la copie.
+                let rgb = scroll_gdi::grab(rect)?;
+                let at = started.elapsed().as_millis() as u64;
                 process_sample(&mut core, at, rgb, stop_at)?;
                 if cancel.load(Ordering::SeqCst) {
                     return Err("Annulé".to_string());
                 }
                 // C5 : aperçu encodé ici (thread de travail), jamais sur le thread GUI.
                 let view = if at >= preview_after { preview_json(&core) } else { None };
-                Ok::<_, String>((core, view))
+                Ok::<_, String>((core, view, at))
             }))
             .unwrap_or_else(|_| Err("Assemblage interrompu : aucun résultat publié".into()));
             let b = a.clone();
@@ -438,7 +442,8 @@ fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
                             fail(&b, s, "Délai dépassé : aucun résultat publié.".into());
                         } else {
                             match result {
-                                Ok((mut core, view)) => {
+                                Ok((mut core, view, at)) => {
+                                    let fresh = view.is_some();
                                     if let Some(view) = view {
                                         s.view = Some(view);
                                         s.preview_at = at;
@@ -450,18 +455,22 @@ fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
                                             let _ = core.request_stop(t.max(at.saturating_add(1)));
                                         }
                                     }
+                                    // Taille maximale atteinte : arrêt implicite. Sans lui, la
+                                    // publication serait refusée (« Queue expirée ») faute de
+                                    // queue arrêtée, d'où « La capture a expiré ».
+                                    if core.full() && s.stop_at.is_none() {
+                                        let now = elapsed(s);
+                                        s.stop_at = Some(now);
+                                        s.clock.stop(now);
+                                    }
                                     publish = core.ready();
-                                    let status = if s.stop_at.is_some() {
-                                        "finishing"
-                                    } else if core.quarantined_now() {
-                                        "quarantine"
-                                    } else if core.moves > 0 {
-                                        "moved"
-                                    } else {
-                                        "first"
-                                    };
+                                    let status = status_of(s, &core);
+                                    c.set_next(core.next_due());
                                     s.core = Some(core);
-                                    progress(&b, s, status, None);
+                                    if fresh || status != s.emitted {
+                                        s.emitted = status;
+                                        progress(&b, s, status, None);
+                                    }
                                 }
                                 Err(e) => fail(&b, s, e),
                             }

@@ -1,6 +1,8 @@
 //! Generation-owned admission: at most one posted GUI tick or worker.
+//! Le minuteur ne poste un tick que lorsque l'échéance publiée par le worker est atteinte
+//! (`next_due`) : cadence élevée sans réveils inutiles du thread GUI, toujours sans backlog.
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Mutex,
 };
 
@@ -18,6 +20,7 @@ pub struct Clock {
     pub cancelled: AtomicBool,
     pub expired: AtomicBool,
     pending: AtomicBool,
+    next: AtomicU64,
     lease: Mutex<Lease>,
 }
 impl Clock {
@@ -26,6 +29,7 @@ impl Clock {
             cancelled: AtomicBool::new(false),
             expired: AtomicBool::new(false),
             pending: AtomicBool::new(false),
+            next: AtomicU64::new(0),
             lease: Mutex::new(Lease {
                 deadline: GLOBAL_MS,
                 stopped: false,
@@ -74,6 +78,13 @@ impl Clock {
                 .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
                 .is_ok()
     }
+    /// Indice seulement : l'échéance réelle reste vérifiée par `Auto::due` sur le GUI.
+    pub fn set_next(&self, at: u64) {
+        self.next.store(at, Ordering::SeqCst);
+    }
+    pub fn due_hint(&self, now: u64) -> bool {
+        now >= self.next.load(Ordering::SeqCst)
+    }
     pub fn release(&self) {
         self.pending.store(false, Ordering::SeqCst);
     }
@@ -81,6 +92,14 @@ impl Clock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn encode_requires_a_stopped_tail_so_a_full_result_must_stop_first() {
+        // Résultat plein publié sans Terminer : l'arrêt implicite doit précéder l'encodage.
+        let c = Clock::new();
+        assert!(!c.begin_encode(1_000), "jamais d'encodage sans arrêt");
+        c.stop(1_000);
+        assert!(c.begin_encode(1_010));
+    }
     #[test]
     fn no_backlog_and_delay_is_one_fresh_tick() {
         let c = Clock::new();
@@ -126,6 +145,20 @@ mod tests {
         assert!(new.admit(0));
         old.release();
         assert!(!new.admit(100));
+    }
+    #[test]
+    fn next_due_hint_gates_posts_without_touching_admission() {
+        let c = Clock::new();
+        assert!(c.due_hint(0));
+        c.set_next(116);
+        assert!(!c.due_hint(115));
+        assert!(c.due_hint(116));
+        // L'indice ne remplace ni la validité ni l'admission unique.
+        assert!(c.admit(116));
+        assert!(!c.admit(117));
+        c.cancelled.store(true, Ordering::SeqCst);
+        c.release();
+        assert!(!c.admit(200));
     }
     #[test]
     fn lifetime_expires_without_samples() {

@@ -19,7 +19,7 @@ export function ScrollCapture({ sessionId, axis = 'vertical' }: { sessionId: str
   const arrow = axis === 'horizontal' ? '→' : '↓';
   const [ready, setReady] = useState(false), [listening, setListening] = useState(false), [moved, setMoved] = useState(false);
   const [busy, setBusy] = useState(false), [failed, setFailed] = useState(false), [error, setError] = useState('');
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState(''), [lost, setLost] = useState(false);
   const [view, setView] = useState<View>({});
   const [panel, setPanel] = useState(() => window.innerHeight >= 200);
   const live = useRef(false), pending = useRef(false), cancelling = useRef(false), begun = useRef(false);
@@ -32,12 +32,16 @@ export function ScrollCapture({ sessionId, axis = 'vertical' }: { sessionId: str
     const un = listen<Progress>('scroll-progress', ({ payload: p }) => {
       if (!live.current || p.sessionId !== sessionId || cancelling.current) return;
       if (p.view) setView(p.view);
+      // Raccord perdu : récupérable tant que l'on remonte jusqu'à la dernière partie capturée.
+      setLost(p.status === 'lost');
       switch (p.status) {
         case 'error': setFailed(true); setError(friendly(p.error, 'La capture défilante a échoué. Annulez puis recommencez.')); break;
-        case 'finishing': pending.current = true; setBusy(true); break;
+        case 'finishing': pending.current = true; setBusy(true); setStatus(''); break;
         case 'prepared': setListening(false); break;
         case 'moved': setListening(true); setMoved(true); setStatus(''); break;
         case 'quarantine': setStatus('Contenu en mouvement : vérification…'); break;
+        case 'lost': setListening(true); setStatus(''); break;
+        case 'full': pending.current = true; setBusy(true); setStatus('Taille maximale atteinte (8192 px) : l’image est enregistrée jusqu’ici.'); break;
         case 'no_motion': setStatus('Aucun défilement détecté. Défilez, ou terminez.'); break;
         default: setListening(true); setStatus('');
       }
@@ -58,7 +62,7 @@ export function ScrollCapture({ sessionId, axis = 'vertical' }: { sessionId: str
     return () => { live.current = false; un.then(f => f(), () => {}); };
   }, [sessionId]);
   const finish = async () => {
-    if (!ready || !moved || pending.current || failed || cancelling.current) return;
+    if (!ready || !moved || lost || pending.current || failed || cancelling.current) return;
     pending.current = true; setBusy(true); setError('');
     try { await captureApi.scrollStop(sessionId); }
     catch (e) { if (live.current && !cancelling.current) { pending.current = false; setBusy(false); setError(friendly(e, 'La capture n’a pas pu être terminée. Réessayez.')); } }
@@ -76,14 +80,16 @@ export function ScrollCapture({ sessionId, axis = 'vertical' }: { sessionId: str
     };
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
   });
-  const message = busy ? 'Assemblage de l’image…'
+  const back = axis === 'horizontal' ? 'revenez un peu vers la gauche' : 'remontez un peu';
+  const message = busy ? status || 'Assemblage de l’image…'
+    : lost ? `Raccord perdu : ${back} jusqu’à la fin de l’aperçu, puis reprenez ${arrow}.`
     : status || (moved ? `Continuez ${arrow}, puis Terminer.` : listening ? `Faites défiler ${arrow} : la capture démarre au premier cran.` : 'Préparation…');
   const size = view.extent ? `${fmt(view.extent[0])} × ${fmt(view.extent[1])} px` : '';
   const title = `Défilement ${axis === 'horizontal' ? 'horizontal' : 'vertical'} automatique : contenu statique, sans retour arrière.`;
   const actions = <>
     <Button size="sm" variant="ghost" onClick={() => void cancel()}>Annuler<Kbd keys="Échap" /></Button>
     {/* Après un échec, Terminer est sans effet : en barre compacte il cède sa place au message. */}
-    {!(failed && !panel) && <Button size="sm" variant="primary" disabled={!ready || !moved || busy || failed} onClick={() => void finish()}>Terminer<Kbd keys="↵" /></Button>}
+    {!(failed && !panel) && <Button size="sm" variant="primary" disabled={!ready || !moved || lost || busy || failed} onClick={() => void finish()}>Terminer<Kbd keys="↵" /></Button>}
   </>;
   return <div className={`ps-scroll-hud${panel ? ' is-panel' : ''}`}>
     <div className="ps-float ps-scroll ps-anim-float-in" role="toolbar" aria-label="Capture défilante" data-tip={title}>
