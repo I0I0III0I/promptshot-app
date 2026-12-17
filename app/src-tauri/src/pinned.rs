@@ -1,7 +1,6 @@
 //! F01: an independent window owns an immutable Quick snapshot, never a card ID URL.
 use crate::quick::{EditorSnapshot, QuickState};
 
-use base64::Engine;
 use std::{
     collections::HashMap,
     sync::{atomic::{AtomicU64, Ordering}, Arc, Mutex},
@@ -120,11 +119,16 @@ pub async fn quick_pin(app: AppHandle, window: WebviewWindow, id: u64) -> Result
     Ok(()) // Quick, history, project and export state are deliberately untouched.
 }
 
+/// Octets PNG bruts (ArrayBuffer côté front, affiché via une URL blob:) : ni base64, ni data-URL (axe 7).
 #[tauri::command]
-pub fn pinned_read(window: WebviewWindow, st: State<'_, PinnedState>) -> Result<String, String> {
+pub fn pinned_read(window: WebviewWindow, st: State<'_, PinnedState>) -> Result<tauri::ipc::Response, String> {
     // Caller identity is injected by Tauri, not an arbitrary label/ID argument.
-    let png = st.original(window.label()).ok_or("aucun original attribué à cette fenêtre")?;
-    Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png.as_slice())))
+    read_original(&st, window.label())
+}
+
+fn read_original(st: &PinnedState, label: &str) -> Result<tauri::ipc::Response, String> {
+    let png = st.original(label).ok_or("aucun original attribué à cette fenêtre")?;
+    Ok(tauri::ipc::Response::new(png.as_ref().clone()))
 }
 
 #[tauri::command]

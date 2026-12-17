@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { call, reported } from '../ipc';
 import { listen } from '@tauri-apps/api/event';
 import { getSettings } from '../settings/api';
 import { migrateSettings } from '../settings/model';
@@ -37,7 +37,7 @@ export function Palette({ color, onChange }: { color: string; onChange: (color: 
     const token = crypto.randomUUID(); request.current = token;
     setPicking(true); setError('');
     try {
-      const value = await invoke<string | null>('pick_screen_color', { request: token });
+      const value = await call('pick_screen_color', { request: token });
       if (live.current && request.current === token && value !== null) {
         if (!/^#[0-9A-F]{6}$/.test(value)) throw new Error('Couleur de pipette invalide');
         latestChange.current(value);
@@ -62,11 +62,12 @@ export function Palette({ color, onChange }: { color: string; onChange: (color: 
       const settings = await getSettings();
       if (alive && revision.current === before) { setFavorites(settings.favoriteColors); setLoaded(true); }
     }).catch(e => { if (alive) setError(friendlyError(e, 'Favoris indisponibles pour le moment.')); });
-    return () => { alive = false; live.current = false; unlisten.then(un => un()).catch(() => {}); };
+    return () => { alive = false; live.current = false; unlisten.then(un => un()).catch(reported('désabonnement settings-changed')); };
   }, []);
   useEffect(() => () => {
     const token = request.current; request.current = null;
-    if (token) void invoke('cancel_screen_color', { request: token }).catch(() => {});
+    // Démontage : plus d'interface où l'afficher, l'échec reste journalisé.
+    if (token) void call('cancel_screen_color', { request: token }).catch(reported('annulation de la pipette'));
   }, []);
   const favorite = favorites.includes(color);
   const saveFavorite = async () => {
@@ -74,7 +75,7 @@ export function Palette({ color, onChange }: { color: string; onChange: (color: 
     setSaving(true); setError('');
     const before = revision.current;
     try {
-      const saved = await invoke<string[]>('set_favorite_color', { color, present: !favorite });
+      const saved = await call('set_favorite_color', { color, present: !favorite });
       if (live.current && revision.current === before) setFavorites(saved);
     } catch (e) { if (live.current) setError(friendlyError(e, 'Le favori n’a pas pu être enregistré.')); }
     finally { if (live.current) setSaving(false); }

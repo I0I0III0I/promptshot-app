@@ -14,6 +14,7 @@ vi.mock('react-konva',async()=>{const {forwardRef,useImperativeHandle}=await imp
 import {Editor} from './Editor';
 import {parse} from './model/pshot';
 import {defaults} from '../settings/model';
+import {exportCall} from '../ipcTestKit';
 
 it('SYNTH mounted import -> PNG -> save/reopen -> margin undo/redo, with decoded receipts',async()=>{
  // Like EditorProject.test, keep Node test IO outside the browser TS type set.
@@ -64,7 +65,7 @@ it('SYNTH mounted import -> PNG -> save/reopen -> margin undo/redo, with decoded
    return new Proxy(ctx,{get(target,key){if(key==='drawImage')return (source:any,...args:any[])=>{const native=source instanceof HTMLCanvasElement?surface(source):source instanceof HTMLImageElement?images.get(source):source;if(!native)throw Error('decoded image absent');return (target.drawImage as any)(native,...args);};const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;},set(target,key,value){return Reflect.set(target,key,value,target);}}) as any;
   } as any);
   b.invoke.mockReset();
-  b.invoke.mockImplementation(async(command:string,args:any)=>{
+  b.invoke.mockImplementation(async(command:string,args:any,options?:any)=>{
    if(command==='get_settings')return defaults();
    if(command==='editor_pending')return assignment;
    if(['editor_report','editor_ready','project_accept'].includes(command))return null;
@@ -74,7 +75,9 @@ it('SYNTH mounted import -> PNG -> save/reopen -> margin undo/redo, with decoded
     expect(parse(readFileSync(path,'utf8'))).toEqual(saved);return path;
    }
    if(command==='editor_export'){
-    expect(args.action).toBe('save');const rgba=bytes(args.rgba);expect(rgba.length).toBe(args.w*args.h*4);
+    // Axe 7 : pixels en corps binaire, métadonnées en en-têtes.
+    args=exportCall([command,args,options]);
+    expect(args.action).toBe('save');const rgba=Uint8Array.from(args.rgba);expect(rgba.length).toBe(args.w*args.h*4);
     const canvas=createCanvas(args.w,args.h),ctx=canvas.getContext('2d'),pixels=ctx.createImageData(args.w,args.h);pixels.data.set(rgba);ctx.putImageData(pixels,0,0);
     const path=join(out,`SYNTH-export-${++exports}.png`);writeFileSync(path,canvas.toBuffer('image/png'),{flag:'wx'});
     const decoded=await loadImage(path),check=createCanvas(decoded.width,decoded.height);check.getContext('2d').drawImage(decoded,0,0);

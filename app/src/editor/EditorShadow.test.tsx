@@ -12,6 +12,7 @@ vi.mock('react-konva',async()=>{const {forwardRef,useImperativeHandle}=await imp
 import {Editor} from './Editor';
 import {createDocument} from './model/ops';
 import {serialize,parse} from './model/pshot';
+import {exportCall} from '../ipcTestKit';
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
 it.each(['project','quick-on','quick-off','legacy-quick','admission-shadow','admission-background'])('shadow history, final preview/export and intact original via %s',async assignment=>{
  (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
@@ -60,7 +61,7 @@ it.each(['project','quick-on','quick-off','legacy-quick','admission-shadow','adm
  if(assignment==='quick-on'){
    expect([preview()!.width,preview()!.height]).toEqual([122,117]);
    const initial=await save();expect(initial.document.presentationShadow).toBe(true);expect(initial.image.png).toBe(png);
-   await click('Copier');expect(native.invoke.mock.calls.find(c=>c[0]==='editor_export')![1]).toMatchObject({w:122,h:117});
+   await click('Copier');expect(exportCall(native.invoke.mock.calls.find(c=>c[0]==='editor_export')!)).toMatchObject({w:122,h:117});
    await act(async()=>root.render(<Editor key="reopened" id={0} project={{path:'REOPENED.pshot',json:serialize(initial)}}/>));
    expect([preview()!.width,preview()!.height]).toEqual([122,117]);expect((await save()).image.png).toBe(png);
    await click('Arrière-plan');await click('Ombre de présentation');expect((await save()).document.presentationShadow).toBe(false);
@@ -76,8 +77,8 @@ it.each(['project','quick-on','quick-off','legacy-quick','admission-shadow','adm
  expect(saved.document.presentationShadowStyle).toEqual(SOFT_SHADOW_STYLE);expect(saved.image.png).toBe(png);expect(saved.document.image).toEqual(doc.image);expect(saved.document.annotations).toEqual(doc.annotations);
  await click('Annuler');expect((await save()).document.presentationShadow??false).toBe(false);expect([preview()!.width,preview()!.height]).toEqual([20,15]);
  await click('Rétablir');await act(async()=>document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));expect([preview()!.width,preview()!.height]).toEqual([122,117]);
- await click('Copier');const exported=native.invoke.mock.calls.find(c=>c[0]==='editor_export')![1];expect([exported.w,exported.h]).toEqual([122,117]);
- const pixels=backing.get(preview()!)!.getContext('2d').getImageData(0,0,122,117).data;expect(Array.from(atob(exported.rgba),(c:string)=>c.charCodeAt(0))).toEqual(Array.from(pixels));expect(Array.from(pixels).some((v,i)=>i%4===3&&v>0&&v<255)).toBe(true);
+ await click('Copier');const exported=exportCall(native.invoke.mock.calls.find(c=>c[0]==='editor_export')!);expect([exported.w,exported.h]).toEqual([122,117]);
+ const pixels=backing.get(preview()!)!.getContext('2d').getImageData(0,0,122,117).data;expect(Array.from(exported.rgba)).toEqual(Array.from(pixels));expect(Array.from(pixels).some((v,i)=>i%4===3&&v>0&&v<255)).toBe(true);
  await click('Arrière-plan');await click('Ombre de présentation');saved=await save();expect(saved.document.presentationShadow).toBe(false);expect(saved.image.png).toBe(png);
  }finally{await act(async()=>root.unmount());host.remove();}
 });

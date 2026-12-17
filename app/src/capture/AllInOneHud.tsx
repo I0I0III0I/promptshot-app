@@ -7,6 +7,7 @@ import { captureApi, type Monitor, type ScrollAxis } from './api';
 import { contains, move, nudge, toEdge, toPhys, type Handle, type Pt, type Rect } from './geometry';
 import { RecognitionPanel, type FrozenRecognitionSnapshot } from '../editor/RecognitionPanel';
 import { getSettings } from '../settings/api';
+import { reported } from '../ipc';
 import type { OcrLanguageSetting } from '../settings/model';
 import '../editor/editor.css';
 import './allInOneHud.css';
@@ -75,7 +76,7 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, initialMode, co
   const [recognition,setRecognition]=useState<FrozenRecognitionSnapshot>();
   // Réglages > Reconnaissance de texte : lu une fois par session (lecture seule).
   const [ocrLanguage,setOcrLanguage]=useState<OcrLanguageSetting>('auto');
-  useEffect(()=>{let live=true;getSettings().then(s=>{if(live)setOcrLanguage(s.ocrLanguage);}).catch(()=>{});return()=>{live=false;};},[]);
+  useEffect(()=>{let live=true;getSettings().then(s=>{if(live)setOcrLanguage(s.ocrLanguage);}).catch(reported('langue OCR des réglages (langue par défaut conservée)'));return()=>{live=false;};},[]);
   const [error, setError] = useState('');
   const [dimensionErrors, setDimensionErrors] = useState({ w: '', h: '' });
   const dimensionError = [dimensionErrors.w, dimensionErrors.h].filter(Boolean).join(' · ');
@@ -336,7 +337,7 @@ export function AllInOne({ mon, onEnd, sessionId, initialActive, initialMode, co
   },[linked,sessionId,mon.index]);
   useEffect(()=>{
     if(!linked||!relayReady||!owner)return;
-    void relay('snapshot',{state:localState,dimensions,dimensionErrors,busy,error,timerOn,scrollAxis,recognition:!!recognition}).catch(()=>{});
+    void relay('snapshot',{state:localState,dimensions,dimensionErrors,busy,error,timerOn,scrollAxis,recognition:!!recognition}).catch(reported('relais de l’état du HUD'));
   },[linked,relayReady,owner,localState,dimensions,dimensionErrors,busy,error,timerOn,scrollAxis,recognition]);
 
   const r = state.rect;

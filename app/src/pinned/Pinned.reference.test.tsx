@@ -5,7 +5,9 @@ import { expect, it, vi } from 'vitest';
 const { readFileSync } = await vi.importActual<{ readFileSync: { (path: string, encoding: string): string; (path: string): Uint8Array } }>('node:fs');
 const { createHash } = await vi.importActual<{ createHash: (algorithm: string) => { update: (bytes: Uint8Array) => { digest: (encoding: string) => string } } }>('node:crypto');
 const pinnedCss = readFileSync('src/pinned/pinned.css', 'utf8');
-const native = vi.hoisted(() => ({ invoke: vi.fn(() => Promise.resolve('data:image/png;base64,U1lOVEg=')) }));
+// pinned_read renvoie des octets PNG bruts (axe 7), affichés via une URL blob:.
+const native = vi.hoisted(() => ({ invoke: vi.fn(() => Promise.resolve(new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer)) }));
+Object.assign(URL, { createObjectURL: () => 'blob:http://tauri.localhost/SYNTH', revokeObjectURL: () => {} });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: native.invoke }));
 import { Pinned } from './Pinned';
 // C8 : la barre noire opaque I06 au-dessus de l'image est remplacée par la matière flottante commune

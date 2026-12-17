@@ -13,6 +13,7 @@ import {Editor} from './Editor';
 import {createDocument} from './model/ops';
 import {serialize,parse} from './model/pshot';
 import type {Background} from './model/types';
+import {exportCall} from '../ipcTestKit';
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
 it('uses final confidential raster for preview/export, registers personal project assets, preserves undo and exclusive recognition focus',async()=>{
  (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
@@ -47,11 +48,11 @@ it('uses final confidential raster for preview/export, registers personal projec
  expect(preview()).not.toBeNull();expect([preview()!.width,preview()!.height]).toEqual([4,4]);
  const pixels=()=>Array.from(backing.get(preview()!)!.getContext('2d').getImageData(0,0,4,4).data);
  expect(pixels().slice(0,4)).toEqual([0,255,0,255]);expect(pixels().slice(20,24)).toEqual([255,255,255,255]);expect(pixels().filter((_,i)=>i%4===1)).not.toContain(0);
- await act(async()=>button('Copier').click());const exported=native.invoke.mock.calls.find(c=>c[0]==='editor_export')![1];expect([exported.w,exported.h]).toEqual([4,4]);expect(Array.from(atob(exported.rgba),(c:string)=>c.charCodeAt(0))).toEqual(pixels());
+ await act(async()=>button('Copier').click());const exported=exportCall(native.invoke.mock.calls.find(c=>c[0]==='editor_export')!);expect([exported.w,exported.h]).toEqual([4,4]);expect(Array.from(exported.rgba)).toEqual(pixels());
  // The project has no document.sources entry for the personal image. Exercise
  // real Editor resolver snapshots through both recognition adapters after reopen.
  expect(doc.sources??[]).toEqual([]);expect(native.invoke.mock.calls.some(c=>c[0]==='project_accept')).toBe(true);
- const expectedPixels=Array.from(atob(exported.rgba),(c:string)=>c.charCodeAt(0));
+ const expectedPixels=Array.from(exported.rgba);
  // E15: opening the panel recognizes automatically (only en-US is installed here), then reads the QR code.
  let qrRaster:any;
  vi.stubGlobal('Worker',class{onmessage:any;terminate(){}postMessage(raster:any){qrRaster=raster;queueMicrotask(()=>this.onmessage({data:{ok:true,result:{kind:'absent'}}}));}});

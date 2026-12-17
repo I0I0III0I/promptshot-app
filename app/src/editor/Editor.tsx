@@ -25,7 +25,7 @@ import {presentationGeometry,SOFT_SHADOW_STYLE} from './presentationShadow';
 import {backgroundContentSize} from './backgroundContentSize';
 import type {Background,PresentationShadowStyle} from './model/types';
 import { renderComposite } from './compositeDrawing';
-import {rgbaBase64} from './exportRaster';
+import {call,exportPixels} from '../ipc';
 import { canRedo, canUndo, createHistory, push, redo, undo, type History } from './model/history';
 import { receiveAssignment } from './assignment';
 import { createOpeningTrace, type OpeningTrace } from './openingTrace';
@@ -590,12 +590,12 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
     try{
       if(!original.current){
         // Immutable native snapshot bytes, never Canvas.toDataURL/composite.
-        const png=await invoke<string>('project_original');
+        const png=await call('project_original');
         const d=latestDoc.current!;original.current={w:d.image.w,h:d.image.h,png};
       }
       const d=latestDoc.current!;
       const json=serialize({format:'pshot',version:1,image:original.current,document:d});
-      const path=await invoke<string|null>('project_save',{json,saveAs});
+      const path=await call('project_save',{json,saveAs});
       if(!path){setProjectStatus('Enregistrement annulé');return false;}
       savedDoc.current=d;setProjectPath(path);setProjectStatus(`Projet enregistré : ${path}`);notify('Projet enregistré');return true;
     }catch(e){const m=friendlyError(e,'Le projet n’a pas pu être enregistré.');setImageError(m);setProjectStatus('Échec de l’enregistrement');notify(m,{tone:'danger'});return false;}
@@ -614,7 +614,7 @@ export function Editor({ id, project, openingTrace }: { id: number; project?: Pr
       await document.fonts?.ready;
       if(!mounted.current)return;
       const raster=exportWorkspaceRaster(createWorkspace(visibleDocument(current)),source,colors,ref=>sources.get(ref));
-      const result=await invoke<{status:string;path?:string}>('editor_export',{action,w:raster.w,h:raster.h,rgba:rgbaBase64(raster.rgba)});
+      const result=await exportPixels({action,w:raster.w,h:raster.h},raster.rgba);
       if(!mounted.current)return;
       // Avec le toast, le pied de page ne répète pas la confirmation (sans toast : statut accessible).
       if(toast&&(result.status==='copied'||result.status==='saved'))setProjectStatus('');

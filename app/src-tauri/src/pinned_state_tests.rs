@@ -31,3 +31,17 @@ fn refused_close_restores_owner_and_destroy_during_close_is_safe() {
     assert!(st.original(&a).is_none());
 }
 
+#[test]
+fn read_returns_the_raw_png_bytes_of_its_own_original_only() {
+    use tauri::ipc::{InvokeResponseBody, IpcResponse};
+    let st = PinnedState::default(); let a = assigned(&st);
+    let expected = st.original(&a).unwrap();
+    // Axe 7 : octets bruts, plus de data-URL base64 sérialisé en JSON.
+    match read_original(&st, &a).unwrap().body().unwrap() {
+        InvokeResponseBody::Raw(bytes) => assert_eq!(bytes, *expected),
+        InvokeResponseBody::Json(json) => panic!("réponse JSON inattendue : {json}"),
+    }
+    assert!(read_original(&st, "pinned-999").is_err());
+    st.forget(&a);
+    assert!(read_original(&st, &a).is_err());
+}

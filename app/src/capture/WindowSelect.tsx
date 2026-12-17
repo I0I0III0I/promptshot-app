@@ -5,6 +5,7 @@ import { friendly } from './messages';
 import { useWindowCapture } from './useWindowCapture';
 import { captureApi, type Monitor, type SelectionMessage } from './api';
 import { toPhys } from './geometry';
+import { reported } from '../ipc';
 import './windowSelect.css';
 import { windowAt, type WinInfo } from './windowHit';
 
@@ -76,7 +77,7 @@ export function WindowSelect({ mon, windows, onEnd, sessionId, initialActive }: 
   }, [linked, sessionId, mon.index]);
   useEffect(() => {
     if (!linked || !relayReady || !owner) return;
-    void relay('snapshot', {source, shadow, busy:localBusy, consumed:localConsumed, error:localError}).catch(() => {});
+    void relay('snapshot', {source, shadow, busy:localBusy, consumed:localConsumed, error:localError}).catch(reported('relais de l’état de la sélection de fenêtre'));
   }, [linked, relayReady, owner, source, shadow, localBusy, localConsumed, localError]);
 
   const pick = (e: { clientX: number; clientY: number }) => {

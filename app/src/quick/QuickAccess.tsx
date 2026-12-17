@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { call, reportError, reported, type QuickItem } from '../ipc';
 import { listen } from '@tauri-apps/api/event';
 import { Badge, GooeyButton, IconButton, Icon, ToastProvider, useToast } from '../ds/components';
 import { observeSettings } from '../settings/observe';
@@ -10,17 +10,17 @@ import { QA_REPORTS } from '../qa';
 import { friendly } from '../capture/messages';
 import { animateOut } from '../capture/motion';
 
-interface Item { id: number; w: number; h: number; bytes: number; at: number; mode: string; saved: string | null; copied: boolean; presentationShadow?: boolean }
+type Item = QuickItem;
 
 const api = {
-  list: () => invoke<Item[]>('quick_list'),
-  copy: (id: number) => invoke<void>('quick_copy', { id }),
-  save: (id: number) => invoke<string>('quick_save', { id }),
-  close: (id: number) => invoke<void>('quick_close', { id }),
-  drag: (id: number) => invoke<void>('quick_drag', { id }),
-  annotate: (id: number) => invoke<void>('quick_annotate', { id }),
-  pin: (id: number) => invoke<void>('quick_pin', { id }),
-  layout: (w: number, h: number, rects: unknown) => invoke<void>('quick_layout', { w, h, rects }),
+  list: () => call('quick_list'),
+  copy: (id: number) => call('quick_copy', { id }),
+  save: (id: number) => call('quick_save', { id }),
+  close: (id: number) => call('quick_close', { id }),
+  drag: (id: number) => call('quick_drag', { id }),
+  annotate: (id: number) => call('quick_annotate', { id }),
+  pin: (id: number) => call('quick_pin', { id }),
+  layout: (w: number, h: number, rects: unknown) => call('quick_layout', { w, h, rects }),
 };
 
 const MODE_LABEL: Record<string, string> = { area: 'Zone', window: 'Fenêtre', screen: 'Plein écran', timer: 'Minuteur', scroll: 'Défilante' };
@@ -31,7 +31,7 @@ const FAILED: Record<Action, string> = {
   close: 'La carte ne s’est pas fermée. Réessayez.', drag: 'Le glisser-déposer a échoué.', pin: 'La capture n’a pas pu être épinglée. Réessayez.',
 };
 const failure = (action: Action, error: unknown) => action === 'copy' || action === 'save' ? friendly(error, FAILED[action])
-  : (console.debug('[PromptShot]', FAILED[action], error), FAILED[action]);
+  : (reportError(FAILED[action], error), FAILED[action]);
 
 /** Pile de cartes après capture (la plus récente en bas, design « Quick Access Overlay »). */
 export function QuickAccess() {
@@ -43,12 +43,12 @@ export function QuickAccess() {
   useEffect(() => {
     let live = true, revision = 0;
     const a = listen<Item[]>('quick-changed', (e) => { if (live) { revision++; setItems(e.payload); } });
-    a.then(async () => { const at = revision; const list = await api.list(); if (live && at === revision) setItems(list); }).catch(console.error);
+    a.then(async () => { const at = revision; const list = await api.list(); if (live && at === revision) setItems(list); }).catch(reported('lecture de la pile d’accès rapide'));
     const stop = observeSettings(s => { setSettings(s); setSettingsError(''); }, error => {
       console.debug('[PromptShot] réglages', error);
       setSettings(s => s ?? defaults()); setSettingsError('Réglages indisponibles : valeurs par défaut utilisées.');
     });
-    return () => { live = false; stop(); a.then((f) => f()).catch(() => {}); };
+    return () => { live = false; stop(); a.then((f) => f()).catch(reported('désabonnement quick-changed')); };
   }, []);
 
   // Taille de la fenêtre = taille de la pile ; rectangles des boutons transmis pour les bancs de test.
@@ -64,7 +64,7 @@ export function QuickAccess() {
       });
       // offsetHeight rounds away fractional text height, creating both scrollbars.
       const bounds = el.getBoundingClientRect();
-      api.layout(Math.ceil(bounds.width), Math.ceil(bounds.height), rects);
+      void api.layout(Math.ceil(bounds.width), Math.ceil(bounds.height), rects).catch(reported('placement de la pile d’accès rapide'));
     };
     report();
     const ro = new ResizeObserver(report);

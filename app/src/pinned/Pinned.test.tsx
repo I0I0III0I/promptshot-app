@@ -12,7 +12,10 @@ const native = vi.hoisted(() => ({ invoke: vi.fn(), startDragging: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: native.invoke }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ startDragging: native.startDragging }) }));
 let host: HTMLDivElement, root: Root;
-const SRC = 'data:image/png;base64,U1lOVEg=';
+// Axe 7 : pinned_read renvoie les octets PNG bruts ; la flottante les affiche via une URL blob:.
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x53, 0x59, 0x4e]).buffer;
+const SRC = 'blob:http://tauri.localhost/SYNTH-pinned';
+const blobs = vi.hoisted(() => ({ create: vi.fn(), revoke: vi.fn() }));
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`[aria-label^="${label}"]`)!;
 const section = () => host.querySelector<HTMLElement>('.ps-pinned')!;
 const key = (k: string, extra: KeyboardEventInit = {}) => act(async () => { section().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...extra })); });
@@ -29,10 +32,12 @@ async function render(natural = { w: 800, h: 450 }) {
   await act(async () => { img.dispatchEvent(new Event('load')); });
 }
 beforeEach(() => {
+  blobs.create.mockReset().mockReturnValue(SRC); blobs.revoke.mockReset();
+  Object.assign(URL, { createObjectURL: blobs.create, revokeObjectURL: blobs.revoke });
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   viewport(800 + 2 * PAD, 450 + 2 * PAD);
   native.invoke.mockReset(); native.startDragging.mockReset().mockResolvedValue(undefined);
-  native.invoke.mockImplementation(c => Promise.resolve(c === 'pinned_read' ? SRC : c === 'pinned_action' ? null : undefined));
+  native.invoke.mockImplementation(c => Promise.resolve(c === 'pinned_read' ? PNG : c === 'pinned_action' ? null : undefined));
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
@@ -117,7 +122,7 @@ it('glisser l’image déplace la fenêtre ; flèches 1 px, Maj 10 px', async ()
 });
 it('coalesce les tailles rapides et ignore le travail restant après démontage', async () => {
   let resolve!: () => void;
-  native.invoke.mockImplementation(c => c === 'pinned_read' ? Promise.resolve(SRC) : new Promise<void>(r => { resolve = r; }));
+  native.invoke.mockImplementation(c => c === 'pinned_read' ? Promise.resolve(PNG) : new Promise<void>(r => { resolve = r; }));
   await render();
   await key('+', { ctrlKey: true }); await key('+', { ctrlKey: true }); await key('+', { ctrlKey: true });
   expect(native.invoke.mock.calls.filter(([c]) => c === 'pinned_resize')).toHaveLength(1);
@@ -145,7 +150,7 @@ it('X1 : copie refusée par le presse-papiers → phrase actionnable', async () 
 it('bloque la double fermeture et rend le refus récupérable', async () => {
   let reject!: (reason: string) => void;
   const pending = new Promise<void>((_, r) => { reject = r; });
-  native.invoke.mockImplementation(c => c === 'pinned_close' ? pending : Promise.resolve(SRC));
+  native.invoke.mockImplementation(c => c === 'pinned_close' ? pending : Promise.resolve(PNG));
   await render();
   await act(async () => { button('Fermer').click(); button('Fermer').click(); });
   expect(native.invoke.mock.calls.filter(([c]) => c === 'pinned_close')).toHaveLength(1);
@@ -161,10 +166,30 @@ it('C13 : liseré et poignée seulement au survol/focus, poignée réellement ac
   expect(pinnedCss).not.toMatch(/pointer-events: none; visibility: hidden/);
 });
 it('ignore une lecture arrivée après démontage', async () => {
-  let resolve!: (v: string) => void;
+  let resolve!: (v: ArrayBuffer) => void;
   native.invoke.mockImplementation(() => new Promise(r => { resolve = r; }));
   await act(async () => root.render(<Pinned />));
   await act(async () => root.render(null));
-  await act(async () => resolve(SRC));
+  await act(async () => resolve(PNG));
   expect(host.querySelector('img')).toBeNull();
+  expect(blobs.create).not.toHaveBeenCalled();
+});
+it('axe 7 : affiche les octets bruts via une URL blob: libérée au démontage', async () => {
+  await render();
+  expect(blobs.create).toHaveBeenCalledTimes(1);
+  const blob = blobs.create.mock.calls[0][0] as Blob;
+  expect(blob.type).toBe('image/png');
+  expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array(PNG));
+  expect(blobs.revoke).not.toHaveBeenCalled();
+  await act(async () => root.render(null));
+  expect(blobs.revoke).toHaveBeenCalledWith(SRC);
+});
+it('lecture refusée : journalisée et expliquée, jamais avalée', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    native.invoke.mockImplementation(() => Promise.reject('aucun original attribué à cette fenêtre'));
+    await act(async () => root.render(<Pinned />));
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Cette capture n’est plus disponible.');
+    expect(log).toHaveBeenCalledWith('[PromptShot] lecture de la flottante', 'aucun original attribué à cette fenêtre');
+  } finally { log.mockRestore(); }
 });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { call, reportError } from '../ipc';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Icon, IconButton, Menu, type MenuEntry } from '../ds/components';
 import { friendly } from '../capture/messages';
@@ -52,7 +52,7 @@ export function Pinned() {
       const next = requestedSize.current;
       requestedSize.current = null;
       try {
-        await invoke('pinned_resize', { percent: next });
+        await call('pinned_resize', { percent: next });
         appliedSize.current = next;
         if (live.current) setError('');
       } catch (e) {
@@ -69,10 +69,11 @@ export function Pinned() {
     const root = surface.current?.closest('.ps-root');
     root?.classList.add('ps-pinned-root');
     live.current = true;
-    let current = true;
-    invoke<string>('pinned_read').then(value => { if (current) setSource(value); })
-      .catch(e => { if (current) setError(friendly(e, 'Cette capture n’est plus disponible.')); });
-    return () => { current = false; live.current = false; window.clearTimeout(noticeTimer.current); root?.classList.remove('ps-pinned-root'); };
+    let current = true, url = '';
+    // Octets PNG bruts → URL blob: (libérée au démontage) : plus de data-URL base64 en mémoire.
+    call('pinned_read').then(bytes => { if (current) { url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' })); setSource(url); } })
+      .catch(e => reportError('lecture de la flottante', e, err => { if (current) setError(friendly(err, 'Cette capture n’est plus disponible.')); }));
+    return () => { current = false; live.current = false; if (url) URL.revokeObjectURL(url); window.clearTimeout(noticeTimer.current); root?.classList.remove('ps-pinned-root'); };
   }, []);
   // La taille affichée se déduit de la fenêtre réelle (redimensionnement natif, DPI) une fois l'image connue.
   useEffect(() => {
@@ -90,28 +91,29 @@ export function Pinned() {
     if (closing.current) return;
     closing.current = true;
     await animateOut(frame.current, 'ps-anim-pop-out', 140);
-    try { await invoke('pinned_close'); }
-    catch (e) { frame.current?.classList.remove('ps-anim-pop-out'); if (live.current) setError(friendly(e, 'La fenêtre ne s’est pas fermée. Réessayez.')); }
+    try { await call('pinned_close'); }
+    catch (e) { frame.current?.classList.remove('ps-anim-pop-out'); reportError('fermeture de la flottante', e, err => { if (live.current) setError(friendly(err, 'La fenêtre ne s’est pas fermée. Réessayez.')); }); }
     finally { closing.current = false; }
   };
   const act = async (action: 'copy' | 'save' | 'annotate' | 'topmost', on?: boolean) => {
     setMenu(null);
     try {
-      const result = await invoke<string | null>('pinned_action', on === undefined ? { action } : { action, on });
+      const result = await call('pinned_action', on === undefined ? { action } : { action, on });
       if (!live.current) return;
       setError('');
       if (action === 'copy') show('Copiée');
       if (action === 'save') show(result ? `Enregistrée · ${result.split(/[\\/]/).pop()}` : 'Enregistrée');
       if (action === 'topmost') setTopmost(on ?? true);
     } catch (e) {
+      reportError(`action ${action} de la flottante`, e);
       if (live.current) setError(friendly(e, action === 'copy' ? 'La copie a échoué. Réessayez.' : action === 'save' ? 'L’enregistrement a échoué.' : action === 'annotate' ? 'L’éditeur n’a pas pu s’ouvrir.' : 'Réglage impossible.'));
     }
   };
   const nudge = (direction: string, accelerated: boolean) => {
     if (moving.current || sizing.current || closing.current) return;
     moving.current = true;
-    void invoke('pinned_move', { direction, accelerated })
-      .catch(err => { if (live.current) setError(friendly(err, 'Déplacement impossible.')); })
+    void call('pinned_move', { direction, accelerated })
+      .catch(err => reportError('déplacement de la flottante', err, e => { if (live.current) setError(friendly(e, 'Déplacement impossible.')); }))
       .finally(() => { moving.current = false; });
   };
   const items: MenuEntry[] = [
@@ -133,7 +135,7 @@ export function Pinned() {
           .map(i => ({ id: i.label, text: i.label, enabled: !i.disabled, action: () => i.onSelect() })) });
         await native.popup();
         return;
-      } catch { /* repli sur le menu intégré */ }
+      } catch (e) { reportError('menu natif de la flottante (repli sur le menu intégré)', e); }
     }
     setMenu({ x: Math.max(4, Math.min(x, window.innerWidth - 232)), y: Math.max(4, Math.min(y, window.innerHeight - 246)) });
   };
@@ -143,7 +145,7 @@ export function Pinned() {
     if ((e.target as HTMLElement).closest('button, input, [role="menu"], .pt-grip')) return;
     e.currentTarget.focus({ preventScroll: true });
     // Glisser l'image déplace la fenêtre (geste natif).
-    void getCurrentWindow().startDragging().catch(() => {});
+    void getCurrentWindow().startDragging().catch(e => reportError('glisser de la flottante', e));
   };
   const gripDown = (e: RPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !natural) return;

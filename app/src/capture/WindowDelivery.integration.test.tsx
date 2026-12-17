@@ -24,6 +24,7 @@ import { QuickAccess } from '../quick/QuickAccess';
 import { Editor } from '../editor/Editor';
 import { defaults } from '../settings/model';
 import { parse } from '../editor/model/pshot';
+import { exportCall } from '../ipcTestKit';
 
 it('keeps the normal Quick ID → Annoter → original alpha PNG/editor output → optional Background route', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -77,9 +78,9 @@ it('keeps the normal Quick ID → Annoter → original alpha PNG/editor output �
     await act(async () => root.render(<Editor id={888} />));
     expect(boundary.invoke).toHaveBeenCalledWith('quick_info', { id: 888 });
     await act(async () => button('Copier').click());
-    const output = boundary.invoke.mock.calls.find(([cmd]) => cmd === 'editor_export')![1];
+    const output = exportCall(boundary.invoke.mock.calls.find(([cmd]) => cmd === 'editor_export')!);
     expect([output.w, output.h]).toEqual([4, 1]);
-    expect(Array.from(atob(output.rgba), c => c.charCodeAt(0))).toEqual([0, 0, 0, 0, 255, 0, 0, 64, 0, 255, 0, 128, 0, 0, 255, 255]);
+    expect(Array.from(output.rgba)).toEqual([0, 0, 0, 0, 255, 0, 0, 64, 0, 255, 0, 128, 0, 0, 255, 255]);
     // Enregistrer le projet : menu DS « Projet » de la barre de titre.
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Projet"]')!.click());
     await act(async () => [...host.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')].find(b => b.textContent?.includes('Enregistrer le projet'))!.click());
@@ -91,9 +92,9 @@ it('keeps the normal Quick ID → Annoter → original alpha PNG/editor output �
     expect(host.querySelector('[aria-label="Aperçu de sortie confidentiel"]')).not.toBeNull();
     await act(async () => host.querySelector<HTMLButtonElement>('[data-background-preset="noir"]')!.click());
     await act(async () => button('Copier').click());
-    const withBackground = boundary.invoke.mock.calls.filter(([cmd]) => cmd === 'editor_export').at(-1)![1];
+    const withBackground = exportCall(boundary.invoke.mock.calls.filter(([cmd]) => cmd === 'editor_export').at(-1)!);
     expect([withBackground.w, withBackground.h]).not.toEqual([4, 1]);
-    expect(Array.from(atob(withBackground.rgba), c => c.charCodeAt(0)).filter((_, i) => i % 4 === 3).every(a => a === 255)).toBe(true);
+    expect(Array.from(withBackground.rgba).filter((_, i) => i % 4 === 3).every(a => a === 255)).toBe(true);
   } finally {
     await act(async () => root.unmount()); host.remove(); boundary.listeners.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals();
   }

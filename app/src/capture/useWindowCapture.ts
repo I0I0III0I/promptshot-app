@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { captureApi } from './api';
 import { friendly } from './messages';
+import { reported } from '../ipc';
 
 type Operation = {
   transparent: boolean; id?: number; dispatched: boolean; cancelled: boolean;
@@ -32,7 +33,7 @@ export function useWindowCapture(onEnd: () => void, sessionId?: string) {
       const op = operation.current;
       if (!op) return;
       op.cancelled = true; release(op);
-      if (op.id !== undefined && !op.settled) void captureApi.cancelWindowTransparent(op.id).catch(() => {});
+      if (op.id !== undefined && !op.settled) void captureApi.cancelWindowTransparent(op.id).catch(reported('libération de la capture de fenêtre transparente'));
     };
   }, []);
   const capture = async (hwnd: number, transparent: boolean, presentationShadow?: boolean) => {
@@ -89,7 +90,7 @@ export function useWindowCapture(onEnd: () => void, sessionId?: string) {
       // Correlated terminal events are authoritative, even before IPC acknowledgement.
       if (op.settled) return;
       release(op);
-      if (op.id !== undefined && !op.settled) void captureApi.cancelWindowTransparent(op.id).catch(() => {});
+      if (op.id !== undefined && !op.settled) void captureApi.cancelWindowTransparent(op.id).catch(reported('libération de la capture de fenêtre transparente'));
       op.settled = true;
       if (current(op)) {
         setBusy(false); setError(friendly(e, 'La fenêtre n’a pas pu être capturée. Réessayez.'));

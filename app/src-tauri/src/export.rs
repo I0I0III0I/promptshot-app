@@ -1,5 +1,9 @@
 //! Flattened editor output. No capture IDs, project JSON, source paths or originals.
-fn canonical_png(w: u32, h: u32, mut rgba: Vec<u8>) -> Result<Vec<u8>, String> {
+//! Axe 7 de l'audit : les pixels arrivent en corps binaire brut (InvokeBody::Raw), jamais en base64.
+
+/// Pixels « canoniques » : dimensions et longueur validées, RVB remis à zéro sous un alpha nul.
+/// Copier les reçoit tels quels ; Enregistrer / Glisser les encodent en PNG (sans perte : mêmes pixels).
+fn canonical_pixels(w: u32, h: u32, mut rgba: Vec<u8>) -> Result<Vec<u8>, String> {
     if w == 0
         || h == 0
         || w > 16384
@@ -14,15 +18,23 @@ fn canonical_png(w: u32, h: u32, mut rgba: Vec<u8>) -> Result<Vec<u8>, String> {
             p[..3].fill(0);
         }
     }
+    Ok(rgba)
+}
+/// PNG neuf (IHDR, IDAT, IEND seulement) à partir de pixels déjà canoniques.
+fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     {
         let mut e = png::Encoder::new(&mut out, w, h);
         e.set_color(png::ColorType::Rgba);
         e.set_depth(png::BitDepth::Eight);
         let mut writer = e.write_header().map_err(|e| e.to_string())?;
-        writer.write_image_data(&rgba).map_err(|e| e.to_string())?;
+        writer.write_image_data(rgba).map_err(|e| e.to_string())?;
     }
     Ok(out)
+}
+#[cfg(test)]
+fn canonical_png(w: u32, h: u32, rgba: Vec<u8>) -> Result<Vec<u8>, String> {
+    encode_png(w, h, &canonical_pixels(w, h, rgba)?)
 }
 use std::{
     collections::HashSet,
@@ -59,25 +71,45 @@ impl ExportState {
 fn drag_allowed(pressed: bool, owner_foreground: bool) -> bool {
     pressed && owner_foreground
 }
-fn decode_pixels(w: u32, h: u32, encoded: &str) -> Result<Vec<u8>, String> {
-    use base64::Engine;
+/// Métadonnées de la sortie, portées par les en-têtes `x-export-*` (le corps ne contient que les pixels).
+struct ExportMeta {
+    action: OutputAction,
+    w: u32,
+    h: u32,
+}
+fn read_meta(headers: &tauri::http::HeaderMap) -> Result<ExportMeta, String> {
+    let header = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .ok_or("Image illisible : l’export a été annulé.")
+    };
+    let size = |name: &str| -> Result<u32, String> {
+        let v = header(name)?;
+        // Décimal strict : ni signe, ni espace, ni zéro de tête.
+        if v.is_empty() || v.len() > 5 || !v.bytes().all(|b| b.is_ascii_digit()) || (v.len() > 1 && v.starts_with('0')) {
+            return Err("Image illisible : l’export a été annulé.".into());
+        }
+        v.parse().map_err(|_| "Image illisible : l’export a été annulé.".into())
+    };
+    let action = match header("x-export-action")? {
+        "copy" => OutputAction::Copy,
+        "save" => OutputAction::Save,
+        "drag" => OutputAction::Drag,
+        _ => return Err("Image illisible : l’export a été annulé.".into()),
+    };
+    Ok(ExportMeta { action, w: size("x-export-w")?, h: size("x-export-h")? })
+}
+/// Corps brut uniquement (jamais du JSON ni du base64), longueur exacte vérifiée AVANT toute copie.
+fn raw_pixels(w: u32, h: u32, body: &tauri::ipc::InvokeBody) -> Result<Vec<u8>, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = body else {
+        return Err("Image illisible : l’export a été annulé.".into());
+    };
     let count = u64::from(w) * u64::from(h) * 4;
-    if w == 0
-        || h == 0
-        || w > 16384
-        || h > 16384
-        || count > 67108864 * 4
-        || encoded.len() as u64 != count.div_ceil(3) * 4
-    {
+    if w == 0 || h == 0 || w > 16384 || h > 16384 || count > 67108864 * 4 || bytes.len() as u64 != count {
         return Err("Image illisible : l’export a été annulé.".into());
     }
-    let pixels = base64::prelude::BASE64_STANDARD
-        .decode(encoded)
-        .map_err(|e| e.to_string())?;
-    if pixels.len() as u64 != count {
-        return Err("Image illisible : l’export a été annulé.".into());
-    }
-    Ok(pixels)
+    Ok(bytes.clone())
 }
 fn write_png(path: &Path, png: &[u8]) -> Result<(), String> {
     if !path
@@ -91,15 +123,15 @@ fn write_png(path: &Path, png: &[u8]) -> Result<(), String> {
     file.write_all(png).map_err(|e| user("Impossible d’enregistrer l’image à cet emplacement.", e))?;
     file.as_file().sync_all().map_err(|e| user("Impossible d’enregistrer l’image à cet emplacement.", e))?;
     file.persist(path).map_err(|e| user("Impossible d’enregistrer l’image à cet emplacement.", e))?;
-    if std::fs::read(path).map_err(|e| user("Impossible d’enregistrer l’image à cet emplacement.", e))? != png {
+    // Plus de relecture complète : write_all + sync_all + renommage atomique garantissent le contenu.
+    // Seule la taille est recontrôlée (métadonnées, sans relire les octets) contre une troncature.
+    if std::fs::metadata(path).map_err(|e| user("Impossible d’enregistrer l’image à cet emplacement.", e))?.len() != png.len() as u64 {
         return Err("L’image enregistrée ne correspond pas à l’original : réessayez.".into());
     }
     Ok(())
 }
-fn prepare_drag(png: &[u8], dir: &Path) -> Result<(std::path::PathBuf, Vec<u8>), String> {
-    let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
-        .map_err(|e| e.to_string())?
-        .to_rgba8();
+/// Fichier = PNG final ; vignette = ces mêmes pixels finaux (aucun redécodage du PNG).
+fn prepare_drag(png: &[u8], image: &image::RgbaImage, dir: &Path) -> Result<(std::path::PathBuf, Vec<u8>), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     // Never enlarge tiny exports; preserve their exact flattened pixels
     // when already below the thumbnail size.
@@ -107,7 +139,7 @@ fn prepare_drag(png: &[u8], dir: &Path) -> Result<(std::path::PathBuf, Vec<u8>),
         .min(210.0 / image.height() as f64)
         .min(1.0);
     let thumb = image::imageops::thumbnail(
-        &image,
+        image,
         ((image.width() as f64 * k).round() as u32).max(1),
         ((image.height() as f64 * k).round() as u32).max(1),
     );
@@ -119,8 +151,6 @@ fn prepare_drag(png: &[u8], dir: &Path) -> Result<(std::path::PathBuf, Vec<u8>),
         &crate::editor::output_names::file_name(std::time::SystemTime::now(), "png")?, png)?;
     Ok((path, out.into_inner()))
 }
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
 pub enum OutputAction {
     Copy,
     Save,
@@ -137,43 +167,38 @@ impl OutputResult {
         Self { status, path: None }
     }
 }
-/// Only the final RGBA raster crosses this boundary. All destinations receive the
-/// same new canonical PNG / its decoded pixels; source lookup is impossible here.
+/// Only the final RGBA raster crosses this boundary, as a raw binary body (no JSON, no base64).
+/// All destinations receive the same canonical pixels / their new PNG; source lookup is impossible here.
 #[tauri::command]
 pub async fn editor_export(
     window: tauri::WebviewWindow,
-    action: OutputAction,
-    w: u32,
-    h: u32,
-    rgba: String,
+    request: tauri::ipc::Request<'_>,
 ) -> Result<OutputResult, String> {
     if !window.label().starts_with("editor-") {
         return Err("Action non autorisée depuis cette fenêtre.".into());
     }
+    let ExportMeta { action, w, h } = read_meta(request.headers())?;
     let guard = window.state::<ExportState>().enter(window.label())?;
     let drag_guard = if matches!(action, OutputAction::Drag) {
         Some(window.state::<ExportState>().enter_drag()?)
     } else {
         None
     };
-    let png = tauri::async_runtime::spawn_blocking(move || {
-        let pixels = decode_pixels(w, h, &rgba)?;
-        canonical_png(w, h, pixels)
-    })
-    .await
-    .map_err(|e| user("L’export a été interrompu. Réessayez.", e))??;
+    // Longueur validée avant la seule copie du corps (le tampon IPC reste emprunté par Tauri).
+    let pixels = raw_pixels(w, h, request.body())?;
+    let pixels = tauri::async_runtime::spawn_blocking(move || canonical_pixels(w, h, pixels))
+        .await
+        .map_err(|e| user("L’export a été interrompu. Réessayez.", e))??;
     match action {
+        // Pixels → presse-papiers directement : ni encodage PNG, ni redécodage.
         OutputAction::Copy => tauri::async_runtime::spawn_blocking(move || {
             let _guard = guard;
-            let image = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
-                .map_err(|e| user("L’export a été interrompu. Réessayez.", e))?
-                .to_rgba8();
             arboard::Clipboard::new()
                 .and_then(|mut c| {
                     c.set_image(arboard::ImageData {
                         width: w as usize,
                         height: h as usize,
-                        bytes: image.into_raw().into(),
+                        bytes: pixels.into(),
                     })
                 })
                 .map_err(|e| user("Le presse-papiers est occupé par une autre application. Réessayez.", e))?;
@@ -192,7 +217,7 @@ pub async fn editor_export(
             else {
                 return Ok(OutputResult::status("cancelled"));
             };
-            write_png(&path, &png)?;
+            write_png(&path, &encode_png(w, h, &pixels)?)?;
             Ok(OutputResult {
                 status: "saved",
                 path: Some(path.to_string_lossy().into_owned()),
@@ -203,8 +228,11 @@ pub async fn editor_export(
         OutputAction::Drag => {
             // Prepare the actual file and thumbnail before entering OLE's reentrant loop.
             let (path, thumb) = tauri::async_runtime::spawn_blocking(move || {
+                let png = encode_png(w, h, &pixels)?;
+                let image = image::RgbaImage::from_raw(w, h, pixels)
+                    .ok_or("L’export a été interrompu. Réessayez.")?;
                 let dir = std::env::temp_dir().join("PromptShot").join("flattened");
-                prepare_drag(&png, &dir)
+                prepare_drag(&png, &image, &dir)
             })
             .await
             .map_err(|e| user("L’export a été interrompu. Réessayez.", e))??;
@@ -310,8 +338,10 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/export-tests");
         std::fs::create_dir_all(&dir).unwrap();
         let temp = tempfile::tempdir_in(dir).unwrap();
-        let png = canonical_png(2, 1, vec![0, 255, 0, 255, 0, 255, 0, 255]).unwrap();
-        let (path, thumb) = prepare_drag(&png, temp.path()).unwrap();
+        let pixels = canonical_pixels(2, 1, vec![0, 255, 0, 255, 0, 255, 0, 255]).unwrap();
+        let png = encode_png(2, 1, &pixels).unwrap();
+        let image = image::RgbaImage::from_raw(2, 1, pixels).unwrap();
+        let (path, thumb) = prepare_drag(&png, &image, temp.path()).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), png);
         let thumbnail = image::load_from_memory(&thumb).unwrap().to_rgba8();
         assert!(thumbnail.width() <= 336 && thumbnail.height() <= 210);
@@ -350,16 +380,67 @@ mod tests {
         assert!(!drag_allowed(true, false));
         assert!(drag_allowed(true, true));
     }
+    fn headers(pairs: &[(&'static str, &str)]) -> tauri::http::HeaderMap {
+        let mut map = tauri::http::HeaderMap::new();
+        for (k, v) in pairs {
+            map.insert(*k, v.parse().unwrap());
+        }
+        map
+    }
     #[test]
-    fn payload_is_bounded_and_never_accepted_as_encoded_source() {
+    fn metadata_comes_from_strict_headers_only() {
+        let meta = read_meta(&headers(&[("x-export-action", "save"), ("x-export-w", "1920"), ("x-export-h", "1080")])).unwrap();
+        assert!(matches!(meta.action, OutputAction::Save));
+        assert_eq!((meta.w, meta.h), (1920, 1080));
+        for (action, w, h) in [
+            ("SAVE", "1", "1"),
+            ("delete", "1", "1"),
+            ("copy", "-1", "1"),
+            ("copy", "+1", "1"),
+            ("copy", "01", "1"),
+            ("copy", " 1", "1"),
+            ("copy", "1", "123456"),
+            ("copy", "1", ""),
+            ("copy", "1.5", "1"),
+        ] {
+            assert!(read_meta(&headers(&[("x-export-action", action), ("x-export-w", w), ("x-export-h", h)])).is_err(), "{action} {w} {h}");
+        }
+        assert!(read_meta(&headers(&[("x-export-action", "copy"), ("x-export-w", "1")])).is_err());
+        assert!(read_meta(&tauri::http::HeaderMap::new()).is_err());
+    }
+    #[test]
+    fn payload_is_a_bounded_raw_body_never_json_or_base64() {
         use base64::Engine;
-        assert!(decode_pixels(2, 1, "AQIDBA==").is_err());
-        assert!(decode_pixels(0, 1, "").is_err());
-        assert!(decode_pixels(1, 1, "data:image/png;base64,AQIDBA==").is_err());
-        assert_eq!(
-            decode_pixels(1, 1, &base64::prelude::BASE64_STANDARD.encode([1, 2, 3, 4])).unwrap(),
-            vec![1, 2, 3, 4]
-        );
+        use tauri::ipc::InvokeBody;
+        assert_eq!(raw_pixels(1, 1, &InvokeBody::Raw(vec![1, 2, 3, 4])).unwrap(), vec![1, 2, 3, 4]);
+        // Longueur exacte w × h × 4 exigée, dimensions bornées.
+        assert!(raw_pixels(2, 1, &InvokeBody::Raw(vec![1, 2, 3, 4])).is_err());
+        assert!(raw_pixels(1, 1, &InvokeBody::Raw(vec![1, 2, 3, 4, 5])).is_err());
+        assert!(raw_pixels(0, 1, &InvokeBody::Raw(vec![])).is_err());
+        assert!(raw_pixels(16385, 1, &InvokeBody::Raw(vec![0; 16385 * 4])).is_err());
+        // L'ancien transport (JSON avec chaîne base64) est refusé, même de la bonne longueur.
+        let encoded = base64::prelude::BASE64_STANDARD.encode([1, 2, 3, 4]);
+        assert!(raw_pixels(1, 1, &InvokeBody::Json(serde_json::json!({ "rgba": encoded }))).is_err());
+        assert!(raw_pixels(2, 2, &InvokeBody::Raw(format!("{encoded}{encoded}").into_bytes())).is_ok_and(|p| p.len() == 16));
+    }
+    #[test]
+    fn copied_pixels_equal_the_saved_png_pixels() {
+        // Copier saute le PNG : ses pixels doivent être exactement ceux qu'Enregistrer encode.
+        let raw = vec![123, 45, 67, 0, 10, 20, 30, 255, 1, 2, 3, 128, 9, 9, 9, 0];
+        let pixels = canonical_pixels(2, 2, raw).unwrap();
+        assert_eq!(pixels, vec![0, 0, 0, 0, 10, 20, 30, 255, 1, 2, 3, 128, 0, 0, 0, 0]);
+        let decoded = image::load_from_memory(&encode_png(2, 2, &pixels).unwrap()).unwrap().to_rgba8();
+        assert_eq!(decoded.into_raw(), pixels);
+    }
+    #[test]
+    fn save_checks_the_written_length_from_metadata() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/export-tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        let temp = tempfile::tempdir_in(dir).unwrap();
+        let png = canonical_png(3, 2, vec![7; 24]).unwrap();
+        let path = temp.path().join("SYNTH.png");
+        write_png(&path, &png).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), png.len() as u64);
     }
     #[test]
     fn canonical_png_contains_only_new_pixels_and_no_private_chunks() {

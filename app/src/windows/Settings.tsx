@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { invoke } from '@tauri-apps/api/core';
+import { call, reported } from '../ipc';
 import { getVersion } from '@tauri-apps/api/app';
 import { Button, GooeyScroll, Icon, IconButton, Input, NumberField, Segmented, Swatch, Toggle, SettingRow, TitleBar, PanelSection, Skeleton, useTheme, type IconName } from '../ds/components';
 import { getSettings, setSettings } from '../settings/api';
@@ -80,8 +80,9 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
       getSettings().then(s => { if (live) { setLocal(s); saved.current = s; setPref(s.theme); } })
         .catch(e => { if (live) setLoadError(settingsError(e)); });
     }
-    invoke<string[]>('shortcut_conflicts').then(list => { if (live && Array.isArray(list)) setConflicts(list); }).catch(() => {});
-    getVersion().then(v => { if (live && typeof v === 'string') setVersion(v); }).catch(() => {});
+    // Échecs non bloquants (avertissement de conflits, numéro de version) : journalisés, sans message à l'écran.
+    call('shortcut_conflicts').then(list => { if (live && Array.isArray(list)) setConflicts(list); }).catch(reported('conflits de raccourcis'));
+    getVersion().then(v => { if (live && typeof v === 'string') setVersion(v); }).catch(reported('version de l’application'));
     return () => { live = false; window.clearTimeout(savedTimer.current); };
   }, [initialSettings, setPref]);
 
@@ -117,21 +118,21 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
   async function chooseDirectory() {
     setError('');
     try {
-      const directory = await invoke<string | null>('choose_save_directory', { directory: settings?.saveDirectory ?? '' });
+      const directory = await call('choose_save_directory', { directory: settings?.saveDirectory ?? '' });
       if (directory) change('saveDirectory', directory);
     } catch (e) { setError(settingsError(e)); }
   }
   async function favorite(color: string, present: boolean) {
     setError('');
     try {
-      const list = await invoke<string[]>('set_favorite_color', { color, present });
+      const list = await call('set_favorite_color', { color, present });
       setLocal(s => s && ({ ...s, favoriteColors: list }));
       if (saved.current) saved.current = { ...saved.current, favoriteColors: list };
     } catch (e) { setError(settingsError(e)); }
   }
-  async function command(name: string, args?: Record<string, unknown>) {
+  async function command(request: SettingsCommand) {
     setError('');
-    try { await invoke(name, args); } catch (e) { setError(settingsError(e)); }
+    try { await (request.name === 'open_folder' ? call(request.name, request.args) : call(request.name)); } catch (e) { setError(settingsError(e)); }
   }
   // X3 : sortie animée (jetons DS), immédiate en mouvement réduit.
   function close() {
@@ -248,7 +249,7 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
       history: [
         { title: 'Conservation', rows: [
           { label: 'Durée de conservation', keywords: 'historique trente jours supprimer purge', render: () => <SettingRow label="Durée de conservation" description="Les captures de plus de 30 jours sont effacées automatiquement. Les projets .pshot ne sont jamais supprimés."><span className="t-mono settings-value">30 jours</span></SettingRow> },
-          { label: 'Ouvrir l’historique', keywords: 'historique captures récentes', render: () => <SettingRow label="Captures récentes" description="Retrouvez, copiez, annotez ou épinglez une capture."><Button variant="secondary" size="sm" icon="history" onClick={() => void command('open_history')}>Ouvrir l’historique</Button></SettingRow> },
+          { label: 'Ouvrir l’historique', keywords: 'historique captures récentes', render: () => <SettingRow label="Captures récentes" description="Retrouvez, copiez, annotez ou épinglez une capture."><Button variant="secondary" size="sm" icon="history" onClick={() => void command({ name: 'open_history' })}>Ouvrir l’historique</Button></SettingRow> },
         ] },
       ],
       about: [],
@@ -314,14 +315,16 @@ function BackgroundChoice({ value, onChange }: { value: DefaultBackground; onCha
 }
 
 function checkShortcut(value: string) {
-  return invoke<'free' | 'ours' | 'taken'>('check_shortcut', { value });
+  return call('check_shortcut', { value });
 }
 function suspend(recording: boolean) {
   // Les raccourcis de PromptShot interceptent les touches : on les suspend le temps de la saisie.
-  void invoke('suspend_shortcuts', { suspend: recording }).catch(() => {});
+  void call('suspend_shortcuts', { suspend: recording }).catch(reported('suspension des raccourcis'));
 }
 
-function About({ version, onCommand }: { version: string; onCommand: (name: string, args?: Record<string, unknown>) => void }) {
+/** Commandes sans retour lancées depuis les réglages (À propos, historique). */
+type SettingsCommand = { name: 'open_history' | 'open_welcome' } | { name: 'open_folder'; args: { kind: 'captures' | 'config' } };
+function About({ version, onCommand }: { version: string; onCommand: (request: SettingsCommand) => void }) {
   return <div className="settings-about">
     <div className="settings-about__brand">
       <svg width="56" height="56" viewBox="0 0 28 28" aria-hidden="true" className="settings-logo">
@@ -336,9 +339,9 @@ function About({ version, onCommand }: { version: string; onCommand: (name: stri
     </div>
     <p className="t-body t-2">Capture et annotation, 100 % local : aucune image ni aucun réglage ne quitte ce PC.</p>
     <PanelSection title="Raccourcis utiles">
-      <SettingRow label="Dossier des captures" description="Là où « Enregistrer » range les images."><Button size="sm" variant="secondary" icon="folder" onClick={() => onCommand('open_folder', { kind: 'captures' })}>Ouvrir</Button></SettingRow>
-      <SettingRow label="Dossier des réglages" description="Pour sauvegarder ou transférer vos préférences."><Button size="sm" variant="secondary" icon="folder" onClick={() => onCommand('open_folder', { kind: 'config' })}>Ouvrir</Button></SettingRow>
-      <SettingRow label="Bienvenue dans PromptShot" description="Revoir la carte du premier lancement."><Button size="sm" variant="secondary" icon="info" onClick={() => onCommand('open_welcome')}>Afficher</Button></SettingRow>
+      <SettingRow label="Dossier des captures" description="Là où « Enregistrer » range les images."><Button size="sm" variant="secondary" icon="folder" onClick={() => onCommand({ name: 'open_folder', args: { kind: 'captures' } })}>Ouvrir</Button></SettingRow>
+      <SettingRow label="Dossier des réglages" description="Pour sauvegarder ou transférer vos préférences."><Button size="sm" variant="secondary" icon="folder" onClick={() => onCommand({ name: 'open_folder', args: { kind: 'config' } })}>Ouvrir</Button></SettingRow>
+      <SettingRow label="Bienvenue dans PromptShot" description="Revoir la carte du premier lancement."><Button size="sm" variant="secondary" icon="info" onClick={() => onCommand({ name: 'open_welcome' })}>Afficher</Button></SettingRow>
     </PanelSection>
     <p className="t-sm t-3">© 2026 PromptShot. Projets .pshot : annotations modifiables. Exports : images aplaties.</p>
   </div>;

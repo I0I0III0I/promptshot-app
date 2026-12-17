@@ -11,6 +11,7 @@ vi.mock('./exportRaster',()=>({exportRaster:b.raster,rgbaBase64:()=> 'AQID/w=='}
 vi.mock('react-konva',async()=>{const {forwardRef,useImperativeHandle}=await import('react');const Node=forwardRef<any,any>((p,r)=>{useImperativeHandle(r,()=>({nodes:()=>{},getLayer:()=>null}));return <>{p.children}</>;});return Object.fromEntries(['Stage','Layer','Group','Line','Circle','Text','Image','Rect','Shape','Transformer'].map(k=>[k,Node]));});
 import {Editor} from './Editor';
 import {defaults} from '../settings/model';
+import {exportCall} from '../ipcTestKit';
 async function setup(){
  (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
@@ -35,7 +36,8 @@ it('copies and saves only final pixels through one output command, with undo app
  b.invoke.mockImplementation(async()=>({status:'saved',path:'SYNTH.png'}));await s.click('Exporter');
  expect(b.raster.mock.calls[1][0].w).toBe(200);
  const outputs=b.invoke.mock.calls.filter(([c])=>c==='editor_export');
- expect(outputs.map(([,p])=>p)).toEqual([{action:'copy',w:1,h:1,rgba:'AQID/w=='},{action:'save',w:1,h:1,rgba:'AQID/w=='}]);
+ // Axe 7 : corps binaire (pixels bruts), métadonnées en en-têtes ; plus de base64 dans du JSON.
+ expect(outputs.map(c=>({...exportCall(c),rgba:Array.from(exportCall(c).rgba)}))).toEqual([{action:'copy',w:1,h:1,rgba:[1,2,3,255]},{action:'save',w:1,h:1,rgba:[1,2,3,255]}]);
  expect(b.invoke.mock.calls.some(([c])=>['quick_copy','quick_save','quick_drag','project_original'].includes(c))).toBe(false);
  expect(s.host.textContent).toContain('SYNTH.png');
  const report=b.invoke.mock.calls.filter(([c])=>c==='editor_report').at(-1)?.[1].data;
@@ -87,6 +89,6 @@ it('Glisser starts on a pressed left mouse gesture, never a click or keyboard ac
  const s=await setup();try{
  await s.click('Glisser');expect(b.raster).not.toHaveBeenCalled();
  await act(async()=>s.button('Glisser').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0,buttons:1})));
- expect(b.invoke.mock.calls.find(([c])=>c==='editor_export')?.[1].action).toBe('drag');
+ expect(exportCall(b.invoke.mock.calls.find(([c])=>c==='editor_export')!).action).toBe('drag');
  }finally{await s.dispose();}
 });
