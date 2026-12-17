@@ -107,7 +107,8 @@ pub struct Store {
 
 impl Store {
     /// Diagnostic observation from the retained root HANDLE, never self.root.
-    #[cfg(windows)]
+    /// Bancs de test seulement (témoin de racine, passation d'historique).
+    #[cfg(all(windows, any(test, feature = "qa")))]
     pub(crate) fn diagnostic_root(&self) -> io::Result<(String, u32, u64)> {
         native::diagnostic_root(
             self._pins
@@ -271,6 +272,8 @@ impl Store {
     }
     /// Bounded snapshot, sorted by opaque ID. Exceeding scan bounds is an error,
     /// never a misleading empty/partial listing. All scanned entries validated.
+    /// Bancs de test seulement : aucun appelant dans l'application.
+    #[cfg(any(test, feature = "qa"))]
     pub fn list(&self, limit: usize) -> io::Result<Vec<Record>> {
         if limit == 0 || limit > MAX_LIST {
             return Err(invalid("list limit"));
@@ -572,6 +575,7 @@ mod native {
     #[link(name = "kernel32")]
     extern "system" {
         fn GetFileInformationByHandle(file: *mut c_void, info: *mut FileInfo) -> i32;
+        #[cfg(any(test, feature = "qa"))]
         fn GetFinalPathNameByHandleW(
             file: *mut c_void,
             text: *mut u16,
@@ -580,6 +584,7 @@ mod native {
         ) -> u32;
     }
     // Signature/flags verified in cached windows-0.61.3 FileSystem bindings.
+    #[cfg(any(test, feature = "qa"))]
     pub(super) fn diagnostic_root(file: &File) -> io::Result<(String, u32, u64)> {
         attest(file, true)?;
         let mut text = vec![0u16; 32768];

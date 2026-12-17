@@ -190,6 +190,8 @@ impl Trace {
             );
         }
     }
+    /// Témoin de profil WebView (bancs de test seulement).
+    #[cfg(any(test, feature = "qa"))]
     pub(crate) fn for_creation(label: &str) -> Self {
         if !crate::test_diagnostic::phase_enabled() {
             return Self::default();
@@ -213,6 +215,7 @@ impl Trace {
         trace
     }
     // Real boundaries wrapped once and extracted verbatim by the offline harness.
+    #[cfg(any(test, feature = "qa"))]
     pub(crate) fn boundary<T, E>(
         &self,
         entered: &str,

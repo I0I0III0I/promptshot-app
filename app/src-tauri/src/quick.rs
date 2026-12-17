@@ -168,6 +168,8 @@ fn build(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
 }
 
 /// Nouvelle capture : vignette calculée depuis les pixels BGRA (pas de décodage du PNG).
+/// Motif synthétique des bancs de test seulement ; la capture passe par `push_with_presentation`.
+#[cfg(any(test, feature = "qa"))]
 pub fn push(app: &AppHandle, mode: Mode, rect: Rect, bgra: &[u8], png: Vec<u8>) {
     push_with_presentation(app, mode, rect, bgra, png, None);
 }
@@ -192,10 +194,6 @@ pub(crate) fn push_with_presentation(app: &AppHandle, mode: Mode, rect: Rect, bg
 
 /// Encoded originals are immutable. Transparent WGC uses the straight-RGBA
 /// encoder/thumbnail seam, never the V1 BGRA conversion that forces alpha=255.
-pub(crate) fn push_encoded(app: &AppHandle, mode: Mode, rect: Rect, png: Vec<u8>, thumb: Vec<u8>) {
-    push_encoded_with_presentation(app, mode, rect, png, thumb, None);
-}
-
 pub(crate) fn push_encoded_with_presentation(app: &AppHandle, mode: Mode, rect: Rect, png: Vec<u8>, thumb: Vec<u8>, presentation_shadow: Option<bool>) {
     let at = SystemTime::now();
     let (w, h) = (rect.w as u32, rect.h as u32);

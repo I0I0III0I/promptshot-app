@@ -2,6 +2,7 @@
 mod qa;
 mod history_policy;
 mod history_store;
+#[cfg(any(test, feature = "qa"))]
 mod history_witness;
 mod history_runtime;
 mod history_window;
@@ -24,10 +25,23 @@ mod settings;
 mod tray;
 mod dialogs;
 mod welcome;
+// Bancs de test : compilés seulement sous `cargo test` ou `--features qa` (jamais dans l'installeur).
+#[cfg(any(test, feature = "qa"))]
 mod test_fixture;
+#[cfg(any(test, feature = "qa"))]
 mod test_diagnostic;
+#[cfg(any(test, feature = "qa"))]
 mod test_webview_profile;
+#[cfg(any(test, feature = "qa"))]
 mod test_history_handoff;
+// Build normal : mêmes points d'entrée, réduits à des no-op sans E/S ni FFI.
+#[cfg(not(any(test, feature = "qa")))]
+mod test_disabled;
+#[cfg(not(any(test, feature = "qa")))]
+use test_disabled::{
+    diagnostic as test_diagnostic, fixture as test_fixture,
+    history_handoff as test_history_handoff, webview_profile as test_webview_profile,
+};
 
 use tauri::{AppHandle, Emitter};
 
