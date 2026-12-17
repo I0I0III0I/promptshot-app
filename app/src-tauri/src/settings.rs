@@ -310,13 +310,30 @@ impl Settings {
                 ));
             }
         }
+        // Axe 2 : chemin absolu ordinaire seulement, jamais un espace de noms de périphérique Win32
+        // (\\.\, \\?\, \??\). Les partages UNC (\\serveur\partage) restent acceptés.
         if self.save_directory.contains('\0')
-            || (!self.save_directory.is_empty() && !Path::new(&self.save_directory).is_absolute())
+            || (!self.save_directory.is_empty()
+                && (!Path::new(&self.save_directory).is_absolute() || is_device_path(&self.save_directory)))
         {
             return Err("Choisissez un dossier sur ce PC.".into());
         }
         Ok(())
     }
+}
+/// Préfixes d'espace de noms de périphérique Win32 (barres obliques dans les deux sens).
+fn is_device_path(value: &str) -> bool {
+    let v = value.replace('/', "\\");
+    [r"\\.\", r"\\?\", r"\??\"].iter().any(|p| v.starts_with(p)) || v == r"\\." || v == r"\\?"
+}
+/// Dossier d'enregistrement utilisable sans rien créer : il existe et c'est un dossier, ou bien son plus
+/// proche ancêtre existant est un dossier (create_dir_all pourra le créer au premier enregistrement).
+fn check_save_directory(dir: &Path) -> Result<(), String> {
+    let usable = match fs::metadata(dir) {
+        Ok(m) => m.is_dir(),
+        Err(_) => dir.ancestors().skip(1).find(|a| a.exists()).is_some_and(Path::is_dir),
+    };
+    if usable { Ok(()) } else { Err("Ce dossier est introuvable et ne peut pas être créé.".into()) }
 }
 /// Forme canonique attendue : modificateurs Ctrl, Alt, Shift (sans doublon), puis une touche
 /// A–Z, 0–9, F1–F24 ou PrintScreen. Un modificateur est requis sauf pour PrintScreen et F13–F24.
@@ -827,6 +844,11 @@ pub fn set_settings(app: AppHandle, mut settings: Settings) -> Result<Settings, 
     settings.favorite_colors = old.favorite_colors.clone();
     // The welcome flag only ever goes up (mark_welcome_shown may run while the form is open).
     settings.welcome_shown |= old.welcome_shown;
+    // Un dossier changé doit exister ou pouvoir être créé ; un dossier inchangé (clé USB débranchée…)
+    // ne bloque pas l'enregistrement des autres réglages.
+    if !settings.save_directory.is_empty() && settings.save_directory != old.save_directory {
+        check_save_directory(Path::new(&settings.save_directory))?;
+    }
     if settings.save_directory.is_empty() {
         settings.save_directory = app
             .path()
@@ -1071,6 +1093,32 @@ mod tests {
         assert_eq!(held, vec![a, b]);
         transition(&mut held, &[a], |_| panic!("already held"), |_| Ok(())).unwrap();
         assert_eq!(held, vec![a]);
+    }
+    #[test]
+    fn save_directory_refuses_device_and_relative_paths_but_keeps_unc() {
+        let mut s = Settings::default();
+        for ok in ["", r"C:\Users\Moi\Images", r"\\serveur\partage\captures", "D:/Captures"] {
+            s.save_directory = ok.into();
+            assert!(s.validate().is_ok(), "{ok}");
+        }
+        for bad in [
+            r"\\.\PhysicalDrive0", r"\\?\C:\Captures", r"\??\C:\Captures", "//./COM1", "//?/C:/x", r"\\.",
+            r"Captures", r"C:Captures", r"\Captures", "C:\\a\0b",
+        ] {
+            s.save_directory = bad.into();
+            assert!(s.validate().is_err(), "{bad}");
+        }
+    }
+    #[test]
+    fn save_directory_must_exist_or_be_creatable() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(check_save_directory(root.path()).is_ok());
+        assert!(check_save_directory(&root.path().join("a").join("b")).is_ok());
+        let file = root.path().join("fichier");
+        fs::write(&file, b"x").unwrap();
+        assert!(check_save_directory(&file).is_err());
+        assert!(check_save_directory(&file.join("dessous")).is_err());
+        assert!(check_save_directory(Path::new(r"\\serveur-inexistant-promptshot\partage\x")).is_err());
     }
     #[test]
     fn shortcuts_are_validated_per_action_and_must_be_distinct() {

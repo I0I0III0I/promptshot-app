@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "pinned",
+  "description": "Captures épinglées (fenêtres flottantes).",
+  "windows": [
+    "pinned-*"
+  ],
+  "permissions": [
+    "allow-get-settings",
+    "allow-pinned-read",
+    "allow-pinned-close",
+    "allow-pinned-resize",
+    "allow-pinned-move",
+    "allow-pinned-action"
+  ]
+}

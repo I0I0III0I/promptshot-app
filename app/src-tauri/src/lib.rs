@@ -56,6 +56,14 @@ fn select_private_history_root(
     }
 }
 
+/// Origine des pages de l'application, seule autorisée à relire les images du protocole quick :
+/// le serveur de développement (devUrl) sans « custom-protocol », sinon http://tauri.localhost (WebView2).
+fn quick_origin<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
+    match &app.config().build.dev_url {
+        Some(url) if tauri::is_dev() => url.origin().ascii_serialization(),
+        _ => "http://tauri.localhost".into(),
+    }
+}
 pub fn run() {
     let mut context = tauri::generate_context!();
     test_webview_profile::prepare(&mut context, crate::qa::var_os("PROMPTSHOT_TEST_OUT"))
@@ -95,9 +103,11 @@ pub fn run() {
                 }
             }
             match png {
-                // CORS : l'éditeur dessine l'image dans un canevas qu'il doit pouvoir relire (export).
+                // CORS : l'éditeur dessine l'image dans un canevas qu'il doit pouvoir relire (export,
+                // img.crossOrigin='anonymous'). Seule l'origine de l'application y est autorisée (axe 2).
                 Some(png) => tauri::http::Response::builder().header("Content-Type", "image/png")
-                    .header("Access-Control-Allow-Origin", "*").body(png).unwrap(),
+                    .header("Access-Control-Allow-Origin", quick_origin(ctx.app_handle()))
+                    .body(png).unwrap(),
                 None => tauri::http::Response::builder().status(404).body(Vec::new()).unwrap(),
             }
         })

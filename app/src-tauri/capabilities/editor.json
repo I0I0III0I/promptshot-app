@@ -1,0 +1,27 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "editor",
+  "description": "Éditeur d'annotation : projet, export, OCR local, pipette, réglages par défaut (lecture) et couleurs favorites.",
+  "windows": [
+    "editor-*"
+  ],
+  "permissions": [
+    "allow-get-settings",
+    "allow-set-favorite-color",
+    "allow-editor-ready",
+    "allow-editor-pending",
+    "allow-editor-report",
+    "allow-editor-export",
+    "allow-editor-ocr",
+    "allow-editor-ocr-capabilities",
+    "allow-project-open",
+    "allow-project-save",
+    "allow-project-accept",
+    "allow-project-reject",
+    "allow-project-original",
+    "allow-project-confirm-close",
+    "allow-pick-screen-color",
+    "allow-cancel-screen-color",
+    "allow-quick-info"
+  ]
+}
