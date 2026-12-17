@@ -58,6 +58,11 @@ jobs:
   rust:
     name: Cœur (cargo test, clippy, audit)
     runs-on: windows-latest
+    env:
+      # Tests de l'historique qui exigent un dossier dont l'ACL et le propriétaire sont le seul compte
+      # courant : le runner GitHub tourne en administrateur et ne remplit pas cette condition.
+      # Ils tournent en local (npm run test:rust) et font partie de la recette sur Windows réel.
+      HISTORY_ACL_SKIPS: --skip synthetic_actor_persists_only_under_guard_reserved_history_leaf --skip admission_is_bounded_before_copies_and_recovers_after_failure --skip capture_owns_private_bytes_and_unsupported_root_is_explicit_without_fallback --skip startup_purges_one_clock_batch_and_resumes_deferred_without_touching_witness --skip actor_shares_capture_and_restores_without_mutating_date_or_store --skip same_date_captures_are_unique_and_outlive_dropped_sources --skip automatic_running_retry_reports_deferred_then_resumes_with_one_now_per_batch --skip invalid_clock_does_not_purge_and_capacity_failure_does_not_claim_capture_stored --skip actor_to_quick_restore_does_not_duplicate_store_and_delete_keeps_memory_pin
     defaults:
       run:
         working-directory: app/src-tauri
@@ -73,10 +78,10 @@ jobs:
           workspaces: app/src-tauri -> target
 
       - name: Tests (cargo test --lib)
-        run: cargo test --lib
+        run: cargo test --lib -- $env:HISTORY_ACL_SKIPS.Split(' ')
 
       - name: Tests avec les crochets QA (cargo test --lib --features qa)
-        run: cargo test --lib --features qa
+        run: cargo test --lib --features qa -- $env:HISTORY_ACL_SKIPS.Split(' ')
 
       # Les avertissements existants ne bloquent pas (pas de -D warnings) : ils restent visibles.
       - name: Clippy
