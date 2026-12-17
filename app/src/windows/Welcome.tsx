@@ -41,7 +41,7 @@ export function Welcome({ shortcut: initial }: { shortcut?: string }) {
       <svg width="32" height="32" viewBox="0 0 28 28" aria-hidden="true" className="welcome__logo">
         <rect width="28" height="28" rx="7" fill="currentColor" />
         <path d="M8 13V8h5M20 15v5h-5" stroke="var(--s1)" strokeWidth="2.4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx="18.5" cy="9.5" r="2.4" fill="#C8FF4D" />
+        <circle cx="18.5" cy="9.5" r="2.4" style={{ fill: 'var(--ps-accent)' }} />
       </svg>
       <div className="welcome__titles">
         <h1 id="welcome-title" className="t-h3">PromptShot est prêt</h1>

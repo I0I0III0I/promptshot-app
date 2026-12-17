@@ -43,7 +43,7 @@
 
 .settings-favorites { display: flex; flex-direction: column; gap: var(--ps-s-3); padding: var(--ps-s-2) 0 var(--ps-s-3); border-bottom: 1px solid var(--line); }
 .settings-swatches { display: flex; flex-wrap: wrap; gap: var(--ps-s-2); align-items: center; min-height: 32px; }
-.settings-swatch { display: inline-flex; align-items: center; gap: 0; padding: 2px 2px 2px 4px; border-radius: var(--ps-r-sm); background: var(--s2); box-shadow: inset 0 0 0 1px var(--line); }
+.settings-swatch { display: inline-flex; align-items: center; gap: 0; padding: 2px 2px 2px var(--ps-s-1); border-radius: var(--ps-r-sm); background: var(--s2); box-shadow: inset 0 0 0 1px var(--line); }
 .settings-add-color { display: flex; align-items: center; gap: var(--ps-s-2); }
 .settings-color-well { position: relative; width: 28px; height: 28px; border-radius: var(--ps-r-sm); box-shadow: inset 0 0 0 1px var(--line-2); cursor: pointer; }
 .settings-color-well input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

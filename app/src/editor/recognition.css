@@ -25,7 +25,7 @@
 }
 .ed-recognition-close { margin-left: auto; }
 /* E15 : badges (langue, « 100 % local ») sur une seconde ligne : le titre n'est jamais tronqué. */
-.ed-recognition-meta { order: 3; flex: 1 0 100%; display: flex; gap: var(--ps-s-1); padding: 0 0 var(--ps-s-1) calc(16px + var(--ps-s-2)); }
+.ed-recognition-meta { order: 3; flex: 1 0 100%; display: flex; gap: var(--ps-s-1); padding: 0 0 var(--ps-s-1) calc(var(--ps-s-4) + var(--ps-s-2)); }
 
 .ed-recognition-pending { display: flex; flex-direction: column; gap: var(--ps-s-2); }
 .ed-recognition-value {

@@ -1,10 +1,17 @@
 /* Flottante (C3, C4, C8, C13). La fenêtre native = image × zoom + 12 px de marge transparente,
    où tient l'ombre CSS (pas de cadre natif, aucune bordure grise). La barre couvre le haut de l'image
    au survol seulement ; le liseré de sélection n'apparaît qu'au survol ou au focus. */
+/* Couleurs locales (axe 10) : ombre portée de l'image épinglée, fixe dans les deux thèmes (elle se
+   détache sur le bureau, pas sur le chrome). Aucun jeton du DS n'a ces valeurs. */
+:root {
+  --pt-shade-edge: rgba(0,0,0,.28);   /* contour et ombre de contact */
+  --pt-shade-drop: rgba(0,0,0,.5);    /* ombre portée */
+  --pt-shade-grip: rgba(0,0,0,.6);    /* détourage de la poignée de redimensionnement */
+}
 .ps-root.ps-pinned-root { background: transparent; }
 .ps-pinned { position: fixed; inset: 0; background: transparent; outline: none; user-select: none; }
 .ps-pinned .pt-frame { position: absolute; inset: 12px; border-radius: 6px; cursor: grab;
-  box-shadow: 0 0 0 1px rgba(0,0,0,.28), 0 10px 28px -6px rgba(0,0,0,.5), 0 2px 8px rgba(0,0,0,.28); }
+  box-shadow: 0 0 0 1px var(--pt-shade-edge), 0 10px 28px -6px var(--pt-shade-drop), 0 2px 8px var(--pt-shade-edge); }
 .ps-pinned .pt-frame:active { cursor: grabbing; }
 .ps-pinned .pt-frame::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   box-shadow: inset 0 0 0 1.5px var(--sel); opacity: 0; transition: opacity var(--ps-d-2) var(--ps-ease-out); }
@@ -13,18 +20,18 @@
 .ps-pinned .pt-loading { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--tx-3); background: var(--s1); border-radius: inherit; }
 
 /* Barre au survol, dans l'image (maquette « Floating Screenshots »). */
-.ps-pinned .pt-bar { position: absolute; top: 6px; left: 6px; right: 6px; height: 36px; box-sizing: border-box; padding: 0 4px;
+.ps-pinned .pt-bar { position: absolute; top: 6px; left: 6px; right: 6px; height: 36px; box-sizing: border-box; padding: 0 var(--ps-s-1);
   display: flex; align-items: center; gap: 2px; white-space: nowrap; cursor: default;
   opacity: 0; translate: 0 -4px; pointer-events: none;
   transition: opacity var(--ps-d-2) var(--ps-ease-out), translate var(--ps-d-2) var(--ps-ease-out); }
 .ps-pinned .pt-frame:hover .pt-bar, .ps-pinned:focus-within .pt-bar { opacity: 1; translate: 0 0; pointer-events: auto; }
-.ps-pinned .pt-bar .ps-divider { margin: 0 4px; }
+.ps-pinned .pt-bar .ps-divider { margin: 0 var(--ps-s-1); }
 .ps-pinned .pt-spacer { flex: 1; }
 .ps-pinned .pt-opacity { width: 84px; margin: 0 6px; accent-color: var(--tx); cursor: pointer; }
 .ps-pinned .pt-val { font-family: var(--ps-mono); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--tx-2); min-width: 38px; }
 
 /* Taille réelle et zoom, en bas à gauche au survol. */
-.ps-pinned .pt-info { position: absolute; left: 8px; bottom: 8px; height: 22px; padding: 0 8px; display: inline-flex; align-items: center;
+.ps-pinned .pt-info { position: absolute; left: 8px; bottom: 8px; height: 22px; padding: 0 var(--ps-s-2); display: inline-flex; align-items: center;
   border-radius: 6px; font-size: 11px; color: var(--tx-2); background: var(--float-bg); box-shadow: inset 0 0 0 1px var(--float-line);
   opacity: 0; transition: opacity var(--ps-d-2) var(--ps-ease-out); pointer-events: none; }
 .ps-pinned .pt-frame:hover .pt-info { opacity: 1; }
@@ -33,12 +40,12 @@
 .ps-pinned .pt-grip { position: absolute; right: 0; bottom: 0; width: 22px; height: 22px; cursor: nwse-resize; opacity: 0;
   transition: opacity var(--ps-d-2) var(--ps-ease-out); touch-action: none; }
 .ps-pinned .pt-grip::before { content: ''; position: absolute; right: 5px; bottom: 5px; width: 10px; height: 10px;
-  border-right: 2px solid var(--sel); border-bottom: 2px solid var(--sel); border-radius: 0 0 4px 0; filter: drop-shadow(0 0 1px rgba(0,0,0,.6)); }
+  border-right: 2px solid var(--sel); border-bottom: 2px solid var(--sel); border-radius: 0 0 4px 0; filter: drop-shadow(0 0 1px var(--pt-shade-grip)); }
 .ps-pinned .pt-frame:hover .pt-grip { opacity: 1; }
 
-.ps-pinned .pt-notice { position: absolute; left: 50%; bottom: 12px; translate: -50% 0; padding: 6px 12px; pointer-events: none; }
+.ps-pinned .pt-notice { position: absolute; left: 50%; bottom: 12px; translate: -50% 0; padding: 6px var(--ps-s-3); pointer-events: none; }
 .ps-pinned .pt-menu { position: absolute; z-index: 4; width: 224px; }
-.ps-pinned .pt-error { position: absolute; left: 16px; right: 16px; bottom: 16px; margin: 0; padding: 8px 10px; color: var(--danger); z-index: 3; }
+.ps-pinned .pt-error { position: absolute; left: 16px; right: 16px; bottom: 16px; margin: 0; padding: var(--ps-s-2) 10px; color: var(--danger); z-index: 3; }
 @media (prefers-reduced-motion: reduce) {
   .ps-pinned .pt-bar, .ps-pinned .pt-info, .ps-pinned .pt-grip, .ps-pinned .pt-frame::after { transition: none; }
 }

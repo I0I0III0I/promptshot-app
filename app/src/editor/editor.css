@@ -1,4 +1,12 @@
 /* Éditeur (design « Annotate »). Uniquement des variables du design system. */
+/* Couleurs locales (axe 10) : sans équivalent exact dans les jetons du DS (le blanc du DS, --ps-white,
+   est un blanc cassé), regroupées ici plutôt qu'inventées dans le design system. */
+:root {
+  --ed-sample-tx: #fff;                    /* texte blanc des vignettes de style sur l'encre */
+  --ed-sample-shadow: rgba(0, 0, 0, .55);  /* vignette « ombre » */
+  --ed-kbd-on-pri-bg: rgba(0,0,0,.08);     /* raccourci posé sur un bouton plein */
+  --ed-kbd-on-pri-line: rgba(0,0,0,.12);
+}
 .ed-root { position: relative; display: flex; flex-direction: column; height: 100vh; background: var(--bg); color: var(--tx); overflow: hidden; }
 .ed-body { position: relative; flex: 1; display: flex; min-height: 0; }
 .ed-main { position: relative; flex: 1; min-width: 0; background: var(--grad-app); overflow: hidden; }
@@ -38,17 +46,17 @@
 .t-xs { font-size: var(--ps-fs-cap); line-height: 1.35; margin: 0; }
 
 /* Styles de texte : vignettes visuelles (E7). */
-.ed-text-styles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.ed-text-styles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--ps-s-1); }
 .ed-text-style { height: 34px; display: flex; align-items: center; justify-content: center; border-radius: var(--ps-r-sm); border: 1px solid var(--line); background: var(--s2); cursor: pointer; padding: 0; transition: border-color var(--ps-d-2) var(--ps-ease-out), background-color var(--ps-d-2) var(--ps-ease-out); }
 .ed-text-style:hover { background: var(--s3); }
 .ed-text-style.is-on { border-color: var(--sel); box-shadow: inset 0 0 0 1px var(--sel); background: var(--sel-soft); }
 .ed-text-style:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .ed-text-style__sample { --ink: var(--ps-red); font-family: var(--ps-font); font-weight: 650; font-size: 13px; line-height: 1; color: var(--ink); }
-.ed-text-style__sample--filled { color: #fff; background: var(--ink); padding: 3px 4px; border-radius: 4px; }
-.ed-text-style__sample--outlined { color: #fff; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
-.ed-text-style__sample--shadow { text-shadow: 0 2px 4px rgba(0, 0, 0, .55); }
-.ed-text-style__sample--banner { color: #fff; background: var(--ink); padding: 3px 7px; clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 5px 100%, 0 50%); }
-.ed-text-style__sample--speech { position: relative; color: #fff; background: var(--ink); padding: 4px 7px; border-radius: 7px; }
+.ed-text-style__sample--filled { color: var(--ed-sample-tx); background: var(--ink); padding: 3px var(--ps-s-1); border-radius: 4px; }
+.ed-text-style__sample--outlined { color: var(--ed-sample-tx); -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
+.ed-text-style__sample--shadow { text-shadow: 0 2px 4px var(--ed-sample-shadow); }
+.ed-text-style__sample--banner { color: var(--ed-sample-tx); background: var(--ink); padding: 3px 7px; clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 5px 100%, 0 50%); }
+.ed-text-style__sample--speech { position: relative; color: var(--ed-sample-tx); background: var(--ink); padding: var(--ps-s-1) 7px; border-radius: 7px; }
 .ed-text-style__sample--speech::after { content: ""; position: absolute; left: 7px; bottom: -5px; border: 5px solid transparent; border-top-color: var(--ink); border-bottom: 0; }
 
 /* Saisie directe du texte sur l'image (E2). */
@@ -58,11 +66,11 @@
 .ed-text-editor textarea::selection { background: color-mix(in srgb, var(--sel) 35%, transparent); color: transparent; }
 
 .ed-crop-actions { display: flex; gap: var(--ps-s-2); }
-.ed-crop-actions .ps-kbd { margin-left: 4px; }
+.ed-crop-actions .ps-kbd { margin-left: var(--ps-s-1); }
 .ed-image-row { display: flex; flex-direction: column; gap: var(--ps-s-2); }
 .ed-image-actions { display: flex; align-items: center; gap: 2px; }
 .ed-flip-vertical .i-flip { transform: rotate(90deg); }
-.ed-image-size { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--ps-s-1, 4px); }
+.ed-image-size { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--ps-s-1); }
 .ed-image-size input { font-family: var(--ps-mono); }
 
 /* Barre de titre : nom du document + point d'état (E11), libellés repliés en fenêtre étroite (E1). */
@@ -85,7 +93,7 @@
 
 /* Calques façon Figma (E13). */
 .ed-layers { display: flex; flex-direction: column; gap: 2px; }
-.ed-layer { display: flex; align-items: center; gap: var(--ps-s-2); height: var(--ps-h-sm); padding: 0 4px 0 6px; border-radius: var(--ps-r-sm); cursor: default; color: var(--tx); user-select: none; transition: background-color var(--ps-d-1) var(--ps-ease-out); }
+.ed-layer { display: flex; align-items: center; gap: var(--ps-s-2); height: var(--ps-h-sm); padding: 0 var(--ps-s-1) 0 6px; border-radius: var(--ps-r-sm); cursor: default; color: var(--tx); user-select: none; transition: background-color var(--ps-d-1) var(--ps-ease-out); }
 .ed-layer:hover { background: var(--s3); }
 .ed-layer:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .ed-layer.is-on { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
@@ -109,11 +117,11 @@
 /* Dialogue de fermeture (E16). */
 .ed-close { margin: auto; padding: 0; width: min(440px, calc(100vw - var(--ps-s-4) * 2)); color: var(--tx); background: var(--s1); border: 0; border-radius: var(--ps-r-lg); box-shadow: var(--sh-3); animation: ps-in var(--ps-d-3) var(--ps-ease-out) both; }
 .ed-close::backdrop { background: var(--scrim); animation: ed-fade var(--ps-d-3) var(--ps-ease-out) both; }
-.ed-close__body { display: flex; gap: var(--ps-s-3); padding: 20px 20px 16px; }
+.ed-close__body { display: flex; gap: var(--ps-s-3); padding: var(--ps-s-5) var(--ps-s-5) var(--ps-s-4); }
 .ed-close__icon { flex: none; width: 36px; height: 36px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: var(--s3); color: var(--tx-2); }
 .ed-close__text { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.ed-close-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--ps-s-2); padding: 12px 16px 16px; border-top: 1px solid var(--line); }
-.ed-close-actions .ps-kbd { margin-left: 6px; background: rgba(0,0,0,.08); border-color: rgba(0,0,0,.12); color: inherit; }
+.ed-close-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--ps-s-2); padding: var(--ps-s-3) var(--ps-s-4) var(--ps-s-4); border-top: 1px solid var(--line); }
+.ed-close-actions .ps-kbd { margin-left: 6px; background: var(--ed-kbd-on-pri-bg); border-color: var(--ed-kbd-on-pri-line); color: inherit; }
 .ed-close__discard { color: var(--danger); }
 
 /* État d'erreur illustré (E3). */
@@ -121,9 +129,9 @@
 .ed-failure__actions { display: flex; gap: var(--ps-s-2); justify-content: center; }
 
 /* Glisser-déposer (E18). */
-.ed-drop-hint { position: absolute; left: var(--ps-s-4); bottom: var(--ps-s-4); z-index: 2; display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; border-radius: var(--ps-r-sm); border: 1px dashed var(--line-2); color: var(--tx-3); background: color-mix(in srgb, var(--bg) 70%, transparent); pointer-events: none; animation: ed-fade var(--ps-d-4) var(--ps-ease-out) .4s both; }
+.ed-drop-hint { position: absolute; left: var(--ps-s-4); bottom: var(--ps-s-4); z-index: 2; display: inline-flex; align-items: center; gap: var(--ps-s-2); height: 28px; padding: 0 var(--ps-s-3); border-radius: var(--ps-r-sm); border: 1px dashed var(--line-2); color: var(--tx-3); background: color-mix(in srgb, var(--bg) 70%, transparent); pointer-events: none; animation: ed-fade var(--ps-d-4) var(--ps-ease-out) .4s both; }
 .ed-drop-zone { position: absolute; inset: var(--ps-s-3); z-index: 7; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--sel); border-radius: var(--ps-r-lg); background: var(--sel-soft); pointer-events: none; animation: ed-fade var(--ps-d-2) var(--ps-ease-out) both; }
-.ed-drop-zone span { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: var(--ps-r-md); background: var(--s1); box-shadow: var(--sh-2); }
+.ed-drop-zone span { display: inline-flex; align-items: center; gap: var(--ps-s-2); padding: var(--ps-s-2) 14px; border-radius: var(--ps-r-md); background: var(--s1); box-shadow: var(--sh-2); }
 
 .ed-font-picker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ps-s-2); min-width: 0; }
 .ed-font-picker > .ps-btn { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

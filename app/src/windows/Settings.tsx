@@ -66,6 +66,7 @@ export function Settings({ initialSettings, initialTab }: { initialSettings?: Se
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [conflicts, setConflicts] = useState<string[]>([]);
   const [version, setVersion] = useState('');
+  // Valeur concrète requise (champ couleur natif, favoris stockés en hex) : c'est le rouge du spectre DS (--ps-red).
   const [newColor, setNewColor] = useState('#FF4B3E');
   const queue = useRef<Promise<void>>(Promise.resolve());
   const pending = useRef(0);
@@ -326,7 +327,7 @@ function About({ version, onCommand }: { version: string; onCommand: (name: stri
       <svg width="56" height="56" viewBox="0 0 28 28" aria-hidden="true" className="settings-logo">
         <rect width="28" height="28" rx="7" fill="currentColor" />
         <path d="M8 13V8h5M20 15v5h-5" stroke="var(--s1)" strokeWidth="2.4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx="18.5" cy="9.5" r="2.4" fill="#C8FF4D" />
+        <circle cx="18.5" cy="9.5" r="2.4" style={{ fill: 'var(--ps-accent)' }} />
       </svg>
       <div>
         <p className="t-h2">PromptShot</p>
