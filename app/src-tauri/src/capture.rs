@@ -541,7 +541,7 @@ pub(crate) fn shutter(app: &AppHandle) {
     test_hook_pub("shutter.json", &json!({ "played": true }));
 }
 
-/// Fin commune : encodage PNG hors du fil principal, mémorisation, sorties de test.
+/// Fin commune : encodage PNG et vignette hors du fil principal, mémorisation, sorties de test.
 fn deliver(app: &AppHandle, mode: Mode, rect: Rect, pixels: Vec<u8>, timings: BTreeMap<String, f64>) {
     deliver_with_presentation(app, mode, rect, pixels, timings, None);
 }
@@ -551,8 +551,10 @@ fn deliver_with_presentation(app: &AppHandle, mode: Mode, rect: Rect, pixels: Ve
     flow(app, json!({ "type": "CONFIRM" }));
     let app2 = app.clone();
     std::thread::spawn(move || {
-        let png = match screen::png(rect.w as u32, rect.h as u32, &pixels) {
-            Ok(png) => png,
+        // Axe 6 : conversion, PNG et vignette ici, hors du fil principal ; celui-ci ne fait plus
+        // qu'insérer la carte (état + fenêtres). Les pixels sont déplacés, jamais recopiés.
+        let (png, thumb) = match crate::quick::prepare(rect, pixels) {
+            Ok(prepared) => prepared,
             Err(error) => {
                 // Sans ce message, la capture disparaissait en silence (panique du thread).
                 // S10 : dialogue natif homogène, sans détail technique (gardé dans le journal).
@@ -576,7 +578,7 @@ fn deliver_with_presentation(app: &AppHandle, mode: Mode, rect: Rect, pixels: Ve
         let dispatched = app2.run_on_main_thread(move || {
             gui_trace.phase("prewarm_task.gui_entered", None);
             crate::editor::phase::task_scope(&gui_trace, ||
-                crate::quick::push_with_presentation(&a, mode, rect, &pixels, png, presentation_shadow));
+                crate::quick::push_encoded_with_presentation(&a, mode, rect, png, thumb, presentation_shadow));
             gui_trace.phase("prewarm_task.gui_exit", Some(true));
         });
         task_trace.phase("prewarm_task.dispatch_returned", Some(dispatched.is_ok()));

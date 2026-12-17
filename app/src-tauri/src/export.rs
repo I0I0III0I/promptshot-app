@@ -286,7 +286,7 @@ pub async fn editor_export(
 }
 /// Message lisible pour l'éditeur ; le détail technique reste dans le journal.
 fn user(message: &str, e: impl std::fmt::Display) -> String {
-    eprintln!("sortie : {message} ({e})");
+    log::error!("sortie : {message} ({e})");
     message.to_owned()
 }
 

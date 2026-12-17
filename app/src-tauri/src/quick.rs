@@ -167,18 +167,28 @@ fn build(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     Ok(w)
 }
 
-/// Nouvelle capture : vignette calculée depuis les pixels BGRA (pas de décodage du PNG).
-/// Motif synthétique des bancs de test seulement ; la capture passe par `push_with_presentation`.
+/// Motif synthétique des bancs de test seulement ; la capture passe par `prepare` (fil de travail)
+/// puis `push_encoded_with_presentation` (fil principal).
 #[cfg(any(test, feature = "qa"))]
 pub fn push(app: &AppHandle, mode: Mode, rect: Rect, bgra: &[u8], png: Vec<u8>) {
-    push_with_presentation(app, mode, rect, bgra, png, None);
+    let thumb = thumbnail(rect.w as u32, rect.h as u32, bgra.to_vec(), &png);
+    push_encoded_with_presentation(app, mode, rect, png, thumb, None);
 }
 
-pub(crate) fn push_with_presentation(app: &AppHandle, mode: Mode, rect: Rect, bgra: &[u8], png: Vec<u8>, presentation_shadow: Option<bool>) {
+/// Préparation pure d'une capture BGRA : PNG d'origine puis vignette. Aucun accès à l'application
+/// ni aux fenêtres : appelée depuis le fil de livraison, jamais depuis le fil principal (axe 6).
+/// Le tampon est consommé : la vignette le convertit sur place, sans copie supplémentaire.
+pub(crate) fn prepare(rect: Rect, bgra: Vec<u8>) -> Result<(Vec<u8>, Vec<u8>), String> {
     let (w, h) = (rect.w as u32, rect.h as u32);
-    let mut rgba = bgra.to_vec();
-    for p in rgba.chunks_exact_mut(4) { p.swap(0, 2); p[3] = 255; }
-    let thumb = match image::RgbaImage::from_raw(w, h, rgba) {
+    let png = screen::png(w, h, &bgra)?;
+    let thumb = thumbnail(w, h, bgra, &png);
+    Ok((png, thumb))
+}
+
+/// Vignette calculée depuis les pixels BGRA (pas de décodage du PNG), convertis en RGBA sur place.
+fn thumbnail(w: u32, h: u32, mut bgra: Vec<u8>, png: &[u8]) -> Vec<u8> {
+    for p in bgra.chunks_exact_mut(4) { p.swap(0, 2); p[3] = 255; }
+    match image::RgbaImage::from_raw(w, h, bgra) {
         Some(img) => {
             // Vignette à 2× la plus grande carte (336 px × échelle 2) : nette sur écran 200 %.
             let k = (672.0 / w as f64).min(420.0 / h as f64).min(1.0);
@@ -187,9 +197,8 @@ pub(crate) fn push_with_presentation(app: &AppHandle, mode: Mode, rect: Rect, bg
             if let Err(e) = t.write_to(&mut out, image::ImageFormat::Png) { log::warn!("accès rapide : vignette : {e}"); }
             out.into_inner()
         }
-        None => png.clone(),
-    };
-    push_encoded_with_presentation(app, mode, rect, png, thumb, presentation_shadow);
+        None => png.to_vec(),
+    }
 }
 
 /// Encoded originals are immutable. Transparent WGC uses the straight-RGBA
@@ -685,6 +694,38 @@ mod editor_lifetime_tests {
         let drag = write_drag_png(dir.path(), &png, UNIX_EPOCH).unwrap();
         assert_eq!(drag.extension().unwrap(), "png");
         assert_eq!(std::fs::read(drag).unwrap(), png);
+    }
+
+    #[test]
+    fn capture_preparation_is_pure_and_runs_off_the_ui_thread() {
+        // Axe 6 : PNG + vignette calculés sans AppHandle, depuis un fil de travail quelconque.
+        let (w, h) = (1344usize, 210usize);
+        let mut bgra = Vec::with_capacity(w * h * 4);
+        for _ in 0..w * h { bgra.extend_from_slice(&[10, 20, 200, 0]); } // B, G, R, alpha nul
+        let rect = Rect { x: -5, y: 7, w: w as i32, h: h as i32 };
+        let (png, thumb) = std::thread::spawn(move || prepare(rect, bgra)).join().unwrap().unwrap();
+        let full = image::load_from_memory(&png).unwrap().to_rgba8();
+        assert_eq!(full.dimensions(), (w as u32, h as u32));
+        assert_eq!(full.get_pixel(3, 3).0, [200, 20, 10, 255]);
+        let small = image::load_from_memory(&thumb).unwrap().to_rgba8();
+        // Plus grande carte à 2× : 672 × 420 au maximum, proportions gardées, opaque.
+        assert_eq!(small.dimensions(), (672, 105));
+        assert_eq!(small.get_pixel(0, 0).0, [200, 20, 10, 255]);
+        // Petite capture : pas d'agrandissement.
+        let tiny = prepare(Rect { x: 0, y: 0, w: 2, h: 1 }, vec![1, 2, 3, 4, 5, 6, 7, 8]).unwrap().1;
+        assert_eq!(image::load_from_memory(&tiny).unwrap().to_rgba8().into_raw(), vec![3, 2, 1, 255, 7, 6, 5, 255]);
+        // Tampon incohérent : erreur rendue à l'appelant, jamais de panique.
+        assert!(prepare(Rect { x: 0, y: 0, w: 4, h: 4 }, vec![0; 8]).is_err());
+    }
+
+    #[test]
+    fn capture_delivery_prepares_before_posting_to_the_main_thread() {
+        let source = include_str!("capture.rs");
+        let deliver = source.split("fn deliver_with_presentation").nth(1).unwrap().split("\n#[tauri::command]").next().unwrap();
+        let (worker, gui) = deliver.split_once("run_on_main_thread").unwrap();
+        assert!(worker.contains("crate::quick::prepare(rect, pixels)"));
+        assert!(gui.contains("push_encoded_with_presentation(&a, mode, rect, png, thumb, presentation_shadow)"));
+        for heavy in ["prepare(", "screen::png", "thumbnail", "to_vec()"] { assert!(!gui.contains(heavy), "{heavy}"); }
     }
 
     #[test]
