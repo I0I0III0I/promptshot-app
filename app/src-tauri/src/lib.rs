@@ -35,7 +35,10 @@ use tauri::{AppHandle, Emitter};
 /// Arguments WebView2 communs (identiques à « additionalBrowserArgs » dans tauri.conf.json).
 /// Valeurs par défaut de Tauri + `--in-process-gpu` : le rendu GPU reste actif mais sans processus GPU
 /// séparé (~100 Mo de moins au repos ; cahier des charges §4 : < 150 Mo).
-pub const WEBVIEW_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --in-process-gpu";
+/// `--renderer-process-limit=1` : toutes ces fenêtres (une seule origine, l'app elle-même) partagent un
+/// unique processus de rendu au lieu d'un par fenêtre de capture (S14, ~25 Mo par écran). L'éditeur,
+/// qui a son propre profil et ses propres arguments, reste isolé.
+pub const WEBVIEW_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,SpareRendererForSitePerProcess --in-process-gpu --renderer-process-limit=1 --enable-features=NetworkServiceInProcess2";
 
 /// Événement de navigation envoyé au reducer appFlow porté par la fenêtre « hub ».
 pub fn flow(app: &AppHandle, event: serde_json::Value) {
