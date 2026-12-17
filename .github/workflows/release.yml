@@ -1,0 +1,102 @@
+# Release : installeur NSIS de PromptShot construit sur chaque tag v* (procédure : docs/RELEASE.md).
+# L'installeur est NON SIGNÉ tant que les étapes « Signature » restent commentées.
+# Jamais de --features qa ici : les bancs de test natifs ne doivent pas être compilés.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  nsis:
+    name: Installeur NSIS (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: app
+    steps:
+      - name: Récupérer les sources
+        uses: actions/checkout@v4
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Chaîne Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Version du tag = version des manifestes
+        run: node scripts/bump-version.mjs --check "${{ github.ref_name }}"
+
+      - name: Dépendances npm
+        run: npm ci
+
+      # --- Signature (Azure Trusted Signing) : décommenter une fois les secrets créés -------------
+      # Secrets : AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, AZURE_TENANT_ID.
+      # Variables : TRUSTED_SIGNING_ENDPOINT (https://<region>.codesigning.azure.net),
+      #             TRUSTED_SIGNING_ACCOUNT, TRUSTED_SIGNING_PROFILE.
+      # - name: Signature — outil trusted-signing-cli
+      #   run: cargo install trusted-signing-cli --locked
+      #
+      # - name: Signature — configuration Tauri
+      #   env:
+      #     ENDPOINT: ${{ vars.TRUSTED_SIGNING_ENDPOINT }}
+      #     ACCOUNT: ${{ vars.TRUSTED_SIGNING_ACCOUNT }}
+      #     PROFILE: ${{ vars.TRUSTED_SIGNING_PROFILE }}
+      #   run: |
+      #     $sign = @{ bundle = @{ windows = @{
+      #       signCommand = "trusted-signing-cli -e $env:ENDPOINT -a $env:ACCOUNT -c $env:PROFILE -d PromptShot %1"
+      #     } } } | ConvertTo-Json -Depth 5
+      #     Set-Content -Path src-tauri/tauri.sign.conf.json -Value $sign -Encoding utf8
+      # ---------------------------------------------------------------------------------------------
+
+      - name: Construire l'installeur NSIS
+        # Signature activée : ajouter « --config src-tauri/tauri.sign.conf.json » et décommenter env.
+        # env:
+        #   AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+        #   AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        #   AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        run: npx tauri build --config src-tauri/tauri.bundle.conf.json --bundles nsis
+
+      - name: Empreinte SHA-256
+        id: hash
+        run: |
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          if (-not $setup) { throw "Installeur NSIS introuvable" }
+          $sha = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLower()
+          "$sha  $($setup.Name)" | Set-Content -Path "$($setup.FullName).sha256" -Encoding ascii
+          Write-Host "$($setup.Name) : $sha"
+          "name=$($setup.BaseName)" >> $env:GITHUB_OUTPUT
+
+      # - name: Signature — vérification
+      #   run: |
+      #     $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
+      #     & $signtool.FullName verify /pa /v (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe).FullName
+
+      - name: Téléverser l'installeur
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.hash.outputs.name }}
+          path: |
+            app/src-tauri/target/release/bundle/nsis/*-setup.exe
+            app/src-tauri/target/release/bundle/nsis/*-setup.exe.sha256
+          if-no-files-found: error
+          retention-days: 30

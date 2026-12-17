@@ -1,0 +1,31 @@
+/* Quick Access Overlay (écran « Quick Access Overlay » du design). Uniquement des variables du design system. */
+/* Couleurs locales (axe 10) : aucun jeton du DS n'a ces valeurs (--ps-white est un blanc cassé). */
+:root {
+  --qa-card-shade: rgba(0,0,0,.45); /* ombre portée de la carte */
+  --qa-flash: #fff;                 /* flash d'obturateur (C9) : blanc pur */
+}
+.qa-stack { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; gap: var(--ps-s-3); padding: var(--ps-s-3); box-sizing: content-box; }
+.qa-card { position: relative; border-radius: var(--ps-r-md); background: var(--s1); box-shadow: 0 0 0 1px var(--line), 0 8px 22px -8px var(--qa-card-shade); overflow: hidden; }
+.qa-thumb { position: relative; margin: var(--ps-s-1); border-radius: var(--ps-r-sm); overflow: hidden; background: var(--s2); cursor: grab; }
+.qa-thumb > img { position: relative; display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; user-select: none; }
+.qa-thumb > .qa-thumb__bg { position: absolute; inset: -16px; width: calc(100% + 32px); height: calc(100% + 32px); object-fit: cover; filter: blur(22px) saturate(1.15) brightness(.62); }
+/* C9 : flash d'obturateur bref sur la nouvelle capture. */
+.qa-flash { position: absolute; inset: 0; background: var(--qa-flash); opacity: 0; pointer-events: none; animation: qa-flash 360ms var(--ps-ease-out) both; }
+@keyframes qa-flash { 0% { opacity: .75; } 100% { opacity: 0; } }
+.qa-hover { position: absolute; inset: 0; opacity: 0; transition: opacity var(--ps-d-2) var(--ps-ease-out); }
+.qa-hover > .qa-scrim { position: absolute; inset: 0; background: var(--scrim); pointer-events: none; }
+.qa-card:hover .qa-hover, .qa-card:focus-within .qa-hover { opacity: 1; }
+.qa-tl { position: absolute; left: var(--ps-s-1); top: var(--ps-s-1); }
+.qa-tr { position: absolute; right: var(--ps-s-1); top: var(--ps-s-1); display: flex; gap: var(--ps-s-1); }
+.qa-bl { position: absolute; left: var(--ps-s-4); bottom: var(--ps-s-4); }
+.qa-hover .ps-iconbtn { background: var(--s2); color: var(--tx); }
+.qa-meta { display: flex; align-items: center; gap: var(--ps-s-2); height: var(--ps-s-8); padding: 0 var(--ps-s-2) 0 var(--ps-s-3); }
+.qa-meta .t-mono { font-size: var(--ps-fs-cap); flex: 1; }
+.qa-info { position: absolute; left: var(--ps-s-2); right: var(--ps-s-2); padding: var(--ps-s-2) var(--ps-s-3); display: flex; flex-direction: column; gap: 2px; z-index: 2; pointer-events: none; }
+.qa-progress { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--sel); }
+/* Le toast DS participe à la mesure native de la pile, hors du masque de survol. */
+.qa-entry > .ps-toast-viewport { position: static; transform: none; align-items: stretch; }
+.qa-entry .ps-toast { height: auto; min-height: var(--ps-s-10); white-space: normal; padding: var(--ps-s-2); }
+.qa-entry .ps-toast > span:nth-child(2) { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.qa-entry .ps-toast > button { flex: none; }
+@media (prefers-reduced-motion: reduce) { .qa-flash { animation: none; display: none; } .qa-hover { transition: none; } }

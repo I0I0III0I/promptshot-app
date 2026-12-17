@@ -1,0 +1,13 @@
+[package]
+name = "v2-window-capture-harness"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+png = "0.17"
+
+[lib]
+path = "lib.rs"

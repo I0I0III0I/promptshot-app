@@ -1,0 +1,58 @@
+/* Reference composition (prototype AIO: 8px padding/gap). C8 : matière commune `.ps-float`.
+   No scroller: commands wrap together instead of being clipped behind a liquid rail.
+   Centrage par la propriété `translate` : l'animation d'entrée garde `transform` pour elle. */
+/* Couleurs locales (axe 10) : ombres de contraste posées sur la capture, fixes en thème clair comme
+   sombre. Aucun jeton du DS n'a ces valeurs (--sh-* et --float-sh sont des ombres composées et
+   thématiques) : elles sont regroupées ici plutôt qu'inventées dans le design system. */
+:root {
+  --aio-shade-strong: rgba(0,0,0,.45); /* poignées, liseré sombre de la loupe */
+  --aio-shade: rgba(0,0,0,.35);        /* badge de mesure principal */
+  --aio-shade-soft: rgba(0,0,0,.3);    /* badge des pixels physiques */
+  --aio-halo: rgba(255,255,255,.22);   /* liseré clair de la loupe */
+}
+.aio-hud.ps-float {
+  position: absolute; left: 50%; bottom: 40px; translate: -50% 0;
+  padding: var(--ps-s-2); display: flex; flex-direction: column;
+  align-items: flex-start; gap: var(--ps-s-2); width: max-content; max-width: calc(100% - 32px);
+  cursor: default; z-index: 5;
+}
+.aio-hud.is-top { bottom: auto; top: 40px; }
+.aio-hud__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ps-s-2); max-width: 100%; }
+.aio-hud__row > * { flex-shrink: 0; }
+.aio-hud__dimensions { padding: 0 2px; }
+.aio-hud [aria-label="Mode de capture"] { flex-wrap: wrap; max-width: 100%; }
+/* Keep the official Segmented intrinsic padding, not a full-width axis rectangle. */
+.aio-hud > [aria-label="Axe de défilement"] { align-self: flex-start; }
+/* Composition widths retained from the supplied HUD, not a NumberField skin. */
+.aio-dimension { width: 104px; flex: none; }
+.aio-tip-host { display: inline-flex; }
+/* Un bouton désactivé ne reçoit pas le pointeur : son hôte porte l’infobulle (raison du désactivé). */
+.aio-tip-host > .ps-btn:disabled { pointer-events: none; }
+.aio-hint { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding: 0 var(--ps-s-1); }
+.aio-hint__sep { width: 1px; height: 12px; margin: 0 var(--ps-s-1); background: var(--line-2); }
+
+/* Poignées : cercles blancs liserés et ombrés (cohérents sur fond clair comme sombre). */
+.aio-handle.ann-handle { width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; border: 1.5px solid var(--sel);
+  background: var(--ps-white); box-shadow: 0 1px 3px var(--aio-shade-strong); }
+
+/* C2 : badge de mesure collé à la sélection. */
+.aio-badge { position: absolute; display: flex; gap: 6px; align-items: center; pointer-events: none; white-space: nowrap; z-index: 4; }
+.aio-badge__main { display: inline-flex; align-items: center; gap: var(--ps-s-1); height: 24px; padding: 0 var(--ps-s-2); border-radius: var(--ps-r-sm);
+  background: var(--sel); color: var(--sel-tx); font-size: 12px; font-weight: 600; box-shadow: 0 2px 8px var(--aio-shade); }
+.aio-badge__phys { display: inline-flex; align-items: center; height: 24px; padding: 0 var(--ps-s-2); border-radius: var(--ps-r-sm);
+  background: var(--float-bg); color: var(--tx-2); border: 1px solid var(--float-line); font-size: 11px; box-shadow: 0 2px 8px var(--aio-shade-soft); }
+
+/* C1 : dernière sélection proposée en pointillés. */
+.aio-ghost { position: absolute; pointer-events: none; border: 1px dashed color-mix(in srgb, var(--ps-white) 70%, transparent);
+  outline: 1px dashed color-mix(in srgb, var(--ps-black) 45%, transparent); outline-offset: 1px; border-radius: 2px; }
+.aio-ghost__label { position: absolute; display: inline-flex; align-items: center; gap: var(--ps-s-2); height: 24px; padding: 0 var(--ps-s-1) 0 var(--ps-s-2); pointer-events: none;
+  border-radius: var(--ps-r-sm); background: var(--float-bg); border: 1px solid var(--float-line); color: var(--tx-2); font-size: 11px; white-space: nowrap; }
+.aio-ghost__keys { display: inline-flex; align-items: center; gap: var(--ps-s-1); color: var(--tx-3); }
+
+/* C11 : loupe détourée sur fond clair comme sombre. */
+.ps-loupe__lens { box-shadow: 0 0 0 1px var(--aio-halo), 0 0 0 2px var(--aio-shade-strong), var(--float-sh); }
+
+/* S3 « Copier du texte » : toast de confirmation ; la fenêtre native est réduite à sa taille (360 × 64). */
+.aio-toast-host{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.aio-toast{display:inline-flex;align-items:center;gap:var(--ps-s-2);padding:10px var(--ps-s-4);font-size:var(--ps-fs-body);color:var(--tx);white-space:nowrap}
+.aio-toast svg{color:var(--ok)}

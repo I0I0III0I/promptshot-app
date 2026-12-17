@@ -60,6 +60,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** Variante sans exception : null hors d'un <ToastProvider> (composants montés seuls, tests). */
+export function useOptionalToast(): ToastApi | null {
+  return useContext(Ctx);
+}
+
 export function useToast(): ToastApi {
   const v = useContext(Ctx);
   if (!v) throw new Error('useToast doit être utilisé sous <ToastProvider>.');

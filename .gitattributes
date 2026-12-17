@@ -1,0 +1,3 @@
+# Le YAML garde des fins de ligne LF partout (Prettier refuse le YAML en CRLF sur les runners Windows).
+*.yml text eol=lf
+*.yaml text eol=lf

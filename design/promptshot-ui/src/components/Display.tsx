@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { cx } from './cx';
 import { Icon, type IconName } from './Icon';
 
@@ -61,6 +61,83 @@ export function Tip({ children, keys }: { children: ReactNode; keys?: string | s
     <span className="ps-tip" role="tooltip">
       {children}
       {keys && <Kbd keys={keys} />}
+    </span>
+  );
+}
+
+/* ---------------------------------------------------------- TipLayer */
+interface TipState { text: string; keys?: string[]; anchor: DOMRect; }
+/**
+ * Infobulles du design system pour tout élément portant `data-tip` (et `data-tip-keys`,
+ * raccourci séparé par « + »). Montée une fois par PsRoot : remplace les infobulles
+ * natives (`title`) par la bulle `.ps-tip`, placée sous l'élément (au-dessus s'il manque
+ * de place), jamais coupée par un conteneur défilant. Délai 450 ms, 0 ms d'une bulle à l'autre.
+ */
+export function TipLayer() {
+  const [tip, setTip] = useState<TipState | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const bubble = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let current: Element | null = null;
+    let warmUntil = 0;
+    const hide = () => {
+      if (timer) clearTimeout(timer);
+      if (current) warmUntil = performance.now() + 300;
+      current = null; setTip(null);
+    };
+    const open = (el: Element, immediate: boolean) => {
+      if (el === current) return;
+      if (timer) clearTimeout(timer);
+      current = el;
+      const show = () => {
+        if (current !== el || !el.isConnected) return;
+        const text = el.getAttribute('data-tip');
+        if (!text) return;
+        const keys = el.getAttribute('data-tip-keys')?.split('+').filter(Boolean);
+        setPos(null);
+        setTip({ text, keys: keys?.length ? keys : undefined, anchor: el.getBoundingClientRect() });
+      };
+      if (immediate || performance.now() < warmUntil) show(); else timer = setTimeout(show, 450);
+    };
+    const target = (e: Event) => (e.target instanceof Element ? e.target.closest('[data-tip]') : null);
+    const over = (e: PointerEvent) => { const el = target(e); if (el) open(el, false); else if (current) hide(); };
+    const focus = (e: FocusEvent) => { const el = target(e); if (el && (el as HTMLElement).matches?.(':focus-visible')) open(el, true); };
+    const blur = (e: FocusEvent) => { if (target(e) === current) hide(); };
+    const key = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape' && current) hide(); };
+    document.addEventListener('pointerover', over);
+    document.addEventListener('pointerdown', hide, true);
+    document.addEventListener('focusin', focus);
+    document.addEventListener('focusout', blur);
+    document.addEventListener('keydown', key, true);
+    document.addEventListener('scroll', hide, true);
+    window.addEventListener('blur', hide);
+    return () => {
+      if (timer) clearTimeout(timer);
+      document.removeEventListener('pointerover', over);
+      document.removeEventListener('pointerdown', hide, true);
+      document.removeEventListener('focusin', focus);
+      document.removeEventListener('focusout', blur);
+      document.removeEventListener('keydown', key, true);
+      document.removeEventListener('scroll', hide, true);
+      window.removeEventListener('blur', hide);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const el = bubble.current;
+    if (!tip || !el) return;
+    const w = el.offsetWidth, h = el.offsetHeight, gap = 8, margin = 6;
+    const vw = window.innerWidth, vh = window.innerHeight, a = tip.anchor;
+    const below = a.bottom + gap + h <= vh - margin || a.top - gap - h < margin;
+    const left = Math.min(Math.max(margin, a.left + a.width / 2 - w / 2), Math.max(margin, vw - w - margin));
+    setPos({ left, top: below ? a.bottom + gap : a.top - gap - h });
+  }, [tip]);
+  if (!tip) return null;
+  return (
+    <span ref={bubble} className="ps-tip ps-tip--float" role="tooltip"
+      style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999, visibility: pos ? undefined : 'hidden' }}>
+      {tip.text}
+      {tip.keys && <Kbd keys={tip.keys} />}
     </span>
   );
 }

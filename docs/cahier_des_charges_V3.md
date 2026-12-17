@@ -2,7 +2,7 @@
 
 Version : 3.1, 28/10/2026. Remplace les versions 1.0, 2.0 et 3.0.
 Dépôt : https://github.com/I0I0III0I/promptshot (privé). Ce fichier fait foi.
-Source du périmètre : checklist cochée par I0I0III0I (68 features retenues sur 122, tirée de cleanshot.com/features), plus trois ajouts décidés le 28/10/2026 : fichier de projet éditable, OCR en anglais uniquement, historique de 30 jours.
+Source du périmètre : checklist cochée par I0I0III0I (68 features retenues sur 122, tirée de cleanshot.com/features), plus trois ajouts décidés le 28/10/2026 : fichier de projet éditable, OCR local (d'abord anglais seul, étendu ensuite au français : voir §2.1), historique de 30 jours.
 Propriétaire : I0I0III0I (arbitrages métier). Réalisation : agents de code.
 Décisions techniques inchangées : Tauri 2 (Rust + WebView2), React + TypeScript, Konva pour le canevas, 100 % local. Repli Electron seulement si l'étape 0 échoue.
 
@@ -40,7 +40,7 @@ Un équivalent Windows de CleanShot X : capturer, annoter, partager vite, avec u
 
 **OCR (ajusté)**
 - Copier le texte d'une image, lecture de QR codes, traitement 100 % local.
-- **Langue : anglais uniquement.** Aucune autre langue en V1/V2/V3.
+- **Langues : français puis anglais.** Le texte est reconnu en français puis en anglais, selon les langues de reconnaissance installées dans Windows. Aucune autre langue en V1/V2/V3. (Le cahier 3.1 initial prévoyait l'anglais seul ; le périmètre bilingue a été demandé ensuite par I0I0III0I, voir `docs/DECISIONS_V3.md`, D-C9/S3.)
 
 **All-In-One Mode**
 - Un seul raccourci pour tous les modes, taille précise, ratio verrouillable, mémorisation de la dernière sélection.
@@ -67,7 +67,7 @@ Un équivalent Windows de CleanShot X : capturer, annoter, partager vite, avec u
 |---|---|---|
 | **Étape 0** | Prototype jetable : capture exacte sur 1 puis 2 écrans, à 100 % et 150 % | Risque n°1 (DPI, multi-écrans). Décide Tauri ou repli. |
 | **V1 : Capturer et annoter** | Zone, plein écran, fenêtre, minuteur, crosshair, loupe, gel de l'écran ; overlay complet ; éditeur avec tous les outils retenus, palette, rotation/retournement, redimensionnement, combinaison d'images ; **fichier de projet éditable (.pshot)** ; copie, enregistrement, glisser-déposer ; thèmes clair/sombre ; icône de notification, raccourcis, réglages de base | Le cœur du produit. Le format de projet doit être pensé dès le début : chaque annotation est un objet JSON. |
-| **V2 : Présenter et retrouver** | Background tool, fenêtre avec arrière-plan/transparente, All-In-One, **historique 30 jours**, **OCR anglais** + QR codes | Valorise les captures, sans bloquer la V1. |
+| **V2 : Présenter et retrouver** | Background tool, fenêtre avec arrière-plan/transparente, All-In-One, **historique 30 jours**, **OCR français puis anglais** + QR codes | Valorise les captures, sans bloquer la V1. |
 | **V3 : Avancé** | Captures flottantes, capture défilante verticale puis horizontale | Techniquement les plus risquées. |
 
 Chaque version se termine par une validation de I0I0III0I. Pas de fonction hors de cette liste. Un changement à la fois, un test après chaque étape.
@@ -77,7 +77,7 @@ Chaque version se termine par une validation de I0I0III0I. Pas de fonction hors 
 - Image capturée en résolution physique.
 - Raccourci → écran figé < 300 ms ; ouverture de l'éditeur < 500 ms ; édition fluide jusqu'en 4K ; mémoire au repos < 150 Mo.
 - Aucun appel réseau. Les données restent sur la machine.
-- OCR : moteur local en anglais uniquement (OCR Windows intégré ou Tesseract `eng`, à valider à l'étape correspondante).
+- OCR V2 : moteur local reconnaissant le français puis l'anglais, accents compris. Moteur retenu : OCR Windows intégré (`Windows.Media.Ocr`, langues `fr-FR` et `en-US` installées dans Windows). Périmètre bilingue demandé par I0I0III0I ; aucune implémentation OCR en V1.
 - Fichier `.pshot` : versionné (champ `version`), contient image d'origine + liste d'annotations (type, position, taille, style) + paramètres d'arrière-plan éventuels ; doit rester lisible par les versions futures.
 - Raccourcis modifiables ; vérifier les conflits avec Raycast et PowerToys (`Win+Maj+S` est pris par Windows ; défaut proposé : `Ctrl+Maj+S`).
 
@@ -110,7 +110,7 @@ Règles de design (issues du système) :
 1. Capture exacte sur 2 écrans d'échelles différentes.
 2. Annoter une capture réelle avec chaque outil retenu, copier et coller dans un chat IA.
 3. Enregistrer un `.pshot`, redémarrer Windows, le rouvrir et modifier une annotation.
-4. OCR : une image de texte anglais est copiée correctement ; un texte en français n'est pas un critère.
+4. OCR V2 : les images de texte français et de texte anglais, accents compris, sont transcrites et copiées correctement ; les deux langues sont des critères d'acceptation.
 5. Historique : une capture datée de plus de 30 jours est supprimée automatiquement ; un `.pshot` n'est pas supprimé.
 6. Glisser-déposer de l'overlay vers 3 applications différentes.
 7. Aucun appel réseau détecté.

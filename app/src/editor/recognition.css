@@ -1,0 +1,89 @@
+/* Recognition uses the existing panel, controls, typography and surface tokens. */
+.ed-recognition { animation: ed-recognition-in var(--ps-d-3) var(--ps-ease-out); }
+@keyframes ed-recognition-in { from { opacity: 0; } to { opacity: 1; } }
+
+.ed-recognition-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--ps-s-2);
+  min-height: var(--ps-s-10);
+  padding: var(--ps-s-1) var(--ps-s-2) var(--ps-s-1) var(--ps-s-4);
+  border-bottom: 1px solid var(--line);
+  color: var(--tx-2);
+}
+.ed-recognition-title {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ps-fs-body);
+  font-weight: 600;
+  color: var(--tx);
+}
+.ed-recognition-close { margin-left: auto; }
+/* E15 : badges (langue, « 100 % local ») sur une seconde ligne : le titre n'est jamais tronqué. */
+.ed-recognition-meta { order: 3; flex: 1 0 100%; display: flex; gap: var(--ps-s-1); padding: 0 0 var(--ps-s-1) calc(var(--ps-s-4) + var(--ps-s-2)); }
+
+.ed-recognition-pending { display: flex; flex-direction: column; gap: var(--ps-s-2); }
+.ed-recognition-value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  min-width: 0;
+  margin: 0;
+  padding: var(--ps-s-3);
+  border-radius: var(--ps-r-sm);
+  border: 1px solid var(--line-2);
+  background: var(--s2);
+  color: var(--tx);
+  line-height: 1.6;
+  animation: ed-recognition-in var(--ps-d-3) var(--ps-ease-out);
+}
+.ed-recognition-scroll { max-height: 40vh; }
+.ed-recognition-scroll > .ps-lscroll__vp { max-height: 40vh; }
+.ed-recognition-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ps-s-2);
+  min-height: var(--ps-s-8);
+}
+.ed-recognition-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-recognition-wide { width: 100%; }
+.ed-recognition-note { display: flex; align-items: center; gap: var(--ps-s-2); }
+.ed-recognition-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ps-s-2);
+}
+.ed-recognition-error > p { min-width: 0; }
+.ed-recognition-foot {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ps-s-2);
+  margin: 0;
+  margin-top: auto;
+  padding: var(--ps-s-3) var(--ps-s-4);
+  border-top: 1px solid var(--line);
+}
+.ed-recognition-foot > .i { flex: none; margin-top: 1px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ed-recognition, .ed-recognition-value { animation: none; }
+}
+
+/* E15 : zones de texte reconnues, surlignées sur l'image (comme l'écran OCR de la maquette). */
+.ed-ocr-regions { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.ed-ocr-region {
+  position: absolute;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--sel) 16%, transparent);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--sel) 85%, transparent);
+  animation: ed-ocr-region-in var(--ps-d-3) var(--ps-ease-out) both;
+}
+@keyframes ed-ocr-region-in { from { opacity: 0; transform: scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ed-ocr-region { animation: none; } }

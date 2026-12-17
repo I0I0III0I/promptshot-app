@@ -1,0 +1,15 @@
+[package]
+name = "v2-background-project-harness"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+base64 = "0.23"
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+
+[lib]
+path = "lib.rs"

@@ -1,0 +1,32 @@
+# Background layout preference contract v1
+
+## Scope and rationale
+
+The native `settings.rs` schema is strict (`deny_unknown_fields`) and belongs to a concurrent integration scope, as do settings command registration and shared settings consumers. This frontend slice therefore deliberately uses a separate application WebView preference namespace; it does **not** extend or rewrite `settings.json`. No migration from/to native settings is implicit. The prototype's `Enregistrer le préréglage` control is functional, without copying its example `Partage réseau social` as user data.
+
+## Ownership / persistence
+
+- Key: `promptshot.preferences.background-layouts.v1` in app-origin `window.localStorage`. Access is lazy, never at module import. There are no filesystem paths, network fetches, file handles or source-image references in this format.
+- Persistence is scoped to the app's origin **and WebView profile/storage partition**. Restart persistence requires that the native host retain that profile. Separate diagnostic or production profiles are intentionally not synchronized. This is not encrypted storage or a backup; clearing WebView data removes these preferences. Names and appearance choices remain locally stored.
+- Envelope: exact keys `{version:1, revision:nonnegative safe integer, selectedId:string|null, entries:LayoutPreset[]}`. Entries have exact keys `{id,name,background}`. IDs are opaque `layout-` identifiers, generated with `crypto.randomUUID`; collisions fail instead of replacing another entry. IDs survive rename. Selection restoration never implicitly edits an opened document.
+- Background is the existing validated v1 document model: integer padding 0–16384, the existing five ratios and nine alignments, a solid hex fill or a stable built-in fill ID. Output geometry is derived from the target document, not frozen source dimensions. Applying passes through the existing Editor document validation/history commit, so impossible output dimensions are rejected there and Undo/Redo operate on document state.
+- Limits: 24 entries, 64 UTF-16 code units per name, 32768 bytes measured as serialized string length × 2 (conservative UTF-16 storage budget). Names must be nonempty, trimmed and without C0/DEL control characters. NFC + lowercase comparison rejects equivalent/duplicate names without altering the supplied spelling. No example data is seeded.
+- **Personal PNG preference budget is zero**. Saving image-backed layouts is refused with an explicit explanation, regardless of image size. The original private `.pshot` project remains the supported place to retain its embedded bytes. No asset references or external paths are silently omitted, fabricated, or dereferenced. Unknown built-in assets report unavailable and preserve the entire stored library.
+
+## Transactions / multiple editors
+
+Every save, select, rename and delete requires an exclusive Web Lock named exactly as the storage key, re-reads and strictly validates the current library under that lock, patches only that latest state, increments its revision, validates/bounds the resulting payload, performs one atomic localStorage `setItem`, and verifies exact bytes by readback. No cached library is written wholesale. There is no unlocked fallback: missing/denied Web Locks refuse writes visibly. Read-only listing remains available.
+
+This serialization contract applies to cooperating same-origin windows sharing the same WebView storage/lock partition. An external script ignoring this contract is not covered; readback detects some, not all, foreign modifications. UI listens for `storage` changes and also offers explicit refresh; every mutation resolves IDs again, so a stale deleted selection cannot apply. Same-window consumers are refreshed from returned persisted state. Separate WebView profiles have separate libraries rather than a cross-process filesystem transaction contract.
+
+Quota/security/readback failures surface as errors, never success. localStorage's failed atomic `setItem` preserves the previous value; no destructive cleanup/retry is attempted. Corrupt JSON, future versions, unknown fields, invalid geometry/fills, duplicate IDs/names, oversized content, or dangling selected IDs block all writes and leave original bytes untouched. No silent reset or automatic repair is exposed.
+
+Saving/renaming/deleting/selecting changes preferences only. Explicit `Appliquer le préréglage` uses the real document `onChange` path and does not close the panel. The existing general `Appliquer` behavior remains unchanged. Auto Balance, shadows, corners and transparent window-capture backgrounds are **not** implemented by this slice.
+
+Each UI operation owns an AbortController. Panel unmount or a committed change of background value identity, `onChange` callback identity, or busy state invalidates that intent. Callback identity is deliberately conservative: the current Editor recreates its callback on renders, including document changes; an unrelated parent render may therefore cancel a waiting operation, which the user can explicitly retry. No stable document ID/epoch API is introduced here. Optional signals reach the exclusive Web Lock without stealing; the store also checks the signal inside the granted callback before reading/mutating preferences, even if a synthetic lock ignores cancellation. Late results/errors/finalizers cannot call `onChange`, clear a newer pending operation or overwrite the draft/state after invalidation. This also covers queued rename/delete/save/select operations. Once the synchronous storage transaction has committed, cancellation does not roll it back; invalidated replies remain inert.
+
+Chooser selection and local Escape dismissal restore focus to its existing DS trigger. The chooser remains focusable during a pending preference operation; its menu items and all mutation controls remain disabled. Escape in an open chooser dismisses that menu first; a subsequent Escape can close the Background panel. No DS source or styles are changed.
+
+## Verification boundary
+
+Tests inject memory storage, serial locks and synthetic WebView globals, including missing-lock/quota/security cases; they do not access the user's browser storage. Real React DS controls are mounted under jsdom; the Editor integration additionally uses the offline raster adapter to check actual preset apply/Undo/Redo output. A private frontend build and full unit suite are not native WebView lock/profile/restart or visual qualification. No native campaign was authorized or run here.

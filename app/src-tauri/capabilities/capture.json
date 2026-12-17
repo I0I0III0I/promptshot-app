@@ -1,0 +1,31 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "capture",
+  "description": "Overlays de capture (zone, fenêtre, écran, minuteur, défilement, Tout-en-un) : commandes de capture uniquement.",
+  "windows": [
+    "overlay-*"
+  ],
+  "permissions": [
+    "allow-get-settings",
+    "allow-overlay-monitor",
+    "allow-overlay-painted",
+    "allow-finish-area",
+    "allow-selection-relay",
+    "allow-all-in-one-choose",
+    "allow-all-in-one-ocr",
+    "allow-all-in-one-copy-text",
+    "allow-all-in-one-ocr-capabilities",
+    "allow-scroll-start",
+    "allow-scroll-begin",
+    "allow-scroll-step",
+    "allow-scroll-stop",
+    "allow-scroll-cancel",
+    "allow-finish-window",
+    "allow-reserve-window-transparent",
+    "allow-finish-window-transparent",
+    "allow-cancel-window-transparent",
+    "allow-timer-fire",
+    "allow-magnifier",
+    "allow-cancel-capture"
+  ]
+}

@@ -1,0 +1,163 @@
+/* Éditeur (design « Annotate »). Uniquement des variables du design system. */
+/* Couleurs locales (axe 10) : sans équivalent exact dans les jetons du DS (le blanc du DS, --ps-white,
+   est un blanc cassé), regroupées ici plutôt qu'inventées dans le design system. */
+:root {
+  --ed-sample-tx: #fff;                    /* texte blanc des vignettes de style sur l'encre */
+  --ed-sample-shadow: rgba(0, 0, 0, .55);  /* vignette « ombre » */
+  --ed-kbd-on-pri-bg: rgba(0,0,0,.08);     /* raccourci posé sur un bouton plein */
+  --ed-kbd-on-pri-line: rgba(0,0,0,.12);
+}
+.ed-root { position: relative; display: flex; flex-direction: column; height: 100vh; background: var(--bg); color: var(--tx); overflow: hidden; }
+.ed-body { position: relative; flex: 1; display: flex; min-height: 0; }
+.ed-main { position: relative; flex: 1; min-width: 0; background: var(--grad-app); overflow: hidden; }
+.ed-toolbar { position: absolute; left: 50%; top: var(--ps-s-4); transform: translateX(-50%); z-index: 3; width: max-content; max-width: calc(100% - var(--ps-s-4) * 2); border-radius: var(--ps-r-lg); animation: ed-drop-in var(--ps-d-4) var(--ps-ease-out) both; }
+.ed-toolbar [role="toolbar"] { width: max-content; }
+.ed-toolbar .ps-iconbtn { flex: none; transition: background-color var(--ps-d-2) var(--ps-ease-out), color var(--ps-d-2) var(--ps-ease-out), transform var(--ps-d-1) var(--ps-ease-out); }
+.ed-stage { position: absolute; inset: 0; animation: ed-fade var(--ps-d-4) var(--ps-ease-out) both; }
+
+/* Curseurs adaptés à l'outil (E6). Konva remplace le curseur au survol d'une annotation. */
+.ed-main .ed-stage { cursor: crosshair; }
+.ed-main[data-tool="select"] .ed-stage { cursor: default; }
+.ed-main[data-tool="text"] .ed-stage { cursor: text; }
+.ed-main[data-space] .ed-stage, .ed-main[data-space] .ed-stage * { cursor: grab !important; }
+.ed-main[data-space] .ed-stage:active, .ed-main[data-space] .ed-stage:active * { cursor: grabbing !important; }
+
+/* Inspecteur : colonne fixe, repliable ; tiroir superposé en fenêtre étroite (E1). */
+.ed-side { display: flex; flex: none; min-height: 0; animation: ed-slide-in var(--ps-d-3) var(--ps-ease-out) both; }
+/* E1 : en fenêtre étroite, le tiroir s'ouvre SOUS la barre d'outils flottante (Arrière-plan,
+   OCR, Annuler restent accessibles). */
+.ed-drawer { position: absolute; top: var(--ed-toolbar-clear, 0px); right: 0; bottom: 0; border-top-left-radius: var(--ps-r-lg); z-index: 6; display: flex; max-width: calc(100% - var(--ps-s-12, 48px)); box-shadow: var(--sh-3); animation: ed-slide-in var(--ps-d-3) var(--ps-ease-out) both; }
+.ed-side > .ed-panel, .ed-drawer > .ed-panel, .ed-side > aside, .ed-drawer > aside { height: 100%; }
+.ed-drawer > .ed-panel, .ed-drawer > aside { border-top-left-radius: inherit; }
+.ed-panel { width: calc(var(--ps-s-16) * 4 + var(--ps-s-6)); min-width: 0; flex: none; display: flex; flex-direction: column; overflow: hidden; overflow-wrap: anywhere; }
+.ed-panel-scroll { flex: 1; min-height: 0; }
+/* E9 : calques collés en bas de l'inspecteur (jamais repoussés sous le pli par les réglages). */
+.ed-panel > .ed-panel-layers { flex: 0 1 auto; min-height: 96px; max-height: min(36%, 300px); border-top: 1px solid var(--line); }
+.ed-panel-layers > .ps-lscroll__vp { display: flex; flex-direction: column; }
+.ed-panel-scroll > .ps-lscroll__vp { display: flex; flex-direction: column; }
+.ed-panel-scroll .ps-section { flex-shrink: 0; }
+.ed-panel > *, .ed-panel .ps-section { flex-shrink: 0; min-width: 0; }
+.ed-panel input { min-width: 0; }
+.ed-inspector-head { display: flex; align-items: center; gap: var(--ps-s-2); }
+.ed-control { min-width: 0; }
+.ed-control .ps-row { gap: var(--ps-s-3); }
+.ed-control__choice { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.ed-warn { color: var(--danger); }
+.t-xs { font-size: var(--ps-fs-cap); line-height: 1.35; margin: 0; }
+
+/* Styles de texte : vignettes visuelles (E7). */
+.ed-text-styles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--ps-s-1); }
+.ed-text-style { height: 34px; display: flex; align-items: center; justify-content: center; border-radius: var(--ps-r-sm); border: 1px solid var(--line); background: var(--s2); cursor: pointer; padding: 0; transition: border-color var(--ps-d-2) var(--ps-ease-out), background-color var(--ps-d-2) var(--ps-ease-out); }
+.ed-text-style:hover { background: var(--s3); }
+.ed-text-style.is-on { border-color: var(--sel); box-shadow: inset 0 0 0 1px var(--sel); background: var(--sel-soft); }
+.ed-text-style:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ed-text-style__sample { --ink: var(--ps-red); font-family: var(--ps-font); font-weight: 650; font-size: 13px; line-height: 1; color: var(--ink); }
+.ed-text-style__sample--filled { color: var(--ed-sample-tx); background: var(--ink); padding: 3px var(--ps-s-1); border-radius: 4px; }
+.ed-text-style__sample--outlined { color: var(--ed-sample-tx); -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
+.ed-text-style__sample--shadow { text-shadow: 0 2px 4px var(--ed-sample-shadow); }
+.ed-text-style__sample--banner { color: var(--ed-sample-tx); background: var(--ink); padding: 3px 7px; clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 5px 100%, 0 50%); }
+.ed-text-style__sample--speech { position: relative; color: var(--ed-sample-tx); background: var(--ink); padding: var(--ps-s-1) 7px; border-radius: 7px; }
+.ed-text-style__sample--speech::after { content: ""; position: absolute; left: 7px; bottom: -5px; border: 5px solid transparent; border-top-color: var(--ink); border-bottom: 0; }
+
+/* Saisie directe du texte sur l'image (E2). */
+.ed-text-editor { position: absolute; left: 0; top: 0; z-index: 4; transform-origin: 0 0; pointer-events: none; }
+.ed-text-editor__frame { position: absolute; left: 0; top: 0; border: 1.5px dashed var(--sel); border-radius: 2px; box-sizing: border-box; }
+.ed-text-editor textarea { position: absolute; margin: 0; padding: 0; border: 0; outline: 0; background: transparent; color: transparent; resize: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: auto; }
+.ed-text-editor textarea::selection { background: color-mix(in srgb, var(--sel) 35%, transparent); color: transparent; }
+
+.ed-crop-actions { display: flex; gap: var(--ps-s-2); }
+.ed-crop-actions .ps-kbd { margin-left: var(--ps-s-1); }
+.ed-image-row { display: flex; flex-direction: column; gap: var(--ps-s-2); }
+.ed-image-actions { display: flex; align-items: center; gap: 2px; }
+.ed-flip-vertical .i-flip { transform: rotate(90deg); }
+.ed-image-size { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--ps-s-1); }
+.ed-image-size input { font-family: var(--ps-mono); }
+
+/* Barre de titre : nom du document + point d'état (E11), libellés repliés en fenêtre étroite (E1). */
+.ed-root > .ps-titlebar > .ps-titlebar__title { flex: 0 1 auto; }
+.ed-root > .ps-titlebar > [data-no-drag] { flex: none; }
+.ed-doc-state { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--tx-3); white-space: nowrap; animation: ed-fade var(--ps-d-3) var(--ps-ease-out) both; }
+.ed-doc-state__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.ed-doc-state[data-state="dirty"] .ed-doc-state__dot { background: var(--warn); }
+.ed-menu-anchor { position: relative; display: inline-flex; }
+.ed-menu-scrim { position: fixed; inset: 0; z-index: 40; }
+.ed-project-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 41; animation: ps-in var(--ps-d-2) var(--ps-ease-out) both; }
+@media (max-width: 899px) {
+  .ed-action-label { display: none; }
+  .ed-root .ps-titlebar .ps-btn--sm { padding: 0 6px; }
+  .ed-toolbar { top: var(--ps-s-2); }
+  .ed-body { --ed-toolbar-clear: calc(var(--ps-s-2) * 2 + 44px); }
+}
+
+.ed-banner { position: relative; z-index: 2; padding: 6px var(--ps-s-3); background: var(--s2); color: var(--tx-2); border-bottom: 1px solid var(--line); }
+
+/* Calques façon Figma (E13). */
+.ed-layers { display: flex; flex-direction: column; gap: 2px; }
+.ed-layer { display: flex; align-items: center; gap: var(--ps-s-2); height: var(--ps-h-sm); padding: 0 var(--ps-s-1) 0 6px; border-radius: var(--ps-r-sm); cursor: default; color: var(--tx); user-select: none; transition: background-color var(--ps-d-1) var(--ps-ease-out); }
+.ed-layer:hover { background: var(--s3); }
+.ed-layer:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ed-layer.is-on { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
+.ed-layer.is-hidden .ed-layer__name, .ed-layer.is-hidden .ed-layer__thumb { opacity: .45; }
+.ed-layer__thumb { flex: none; width: 20px; height: 20px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; background: var(--s3); color: var(--tx-2); }
+.ed-layer__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-layer__tools { flex: none; display: inline-flex; gap: 0; }
+.ed-layer__tools .ps-iconbtn { width: 22px; height: 22px; opacity: 0; transition: opacity var(--ps-d-2) var(--ps-ease-out); }
+.ed-layer__tools .ps-iconbtn .i { width: 14px; height: 14px; }
+.ed-layer:hover .ed-layer__tools .ps-iconbtn, .ed-layer:focus-within .ed-layer__tools .ps-iconbtn, .ed-layer__tools .ps-iconbtn.is-set { opacity: 1; }
+.ed-layer--front { box-shadow: inset 0 2px var(--sel); }
+.ed-layer--back { box-shadow: inset 0 -2px var(--sel); }
+
+.ed-status { height: var(--ps-h-sm); flex: none; display: flex; align-items: center; gap: var(--ps-s-3); padding: 0 var(--ps-s-2); background: var(--s1); border-top: 1px solid var(--line); }
+.ed-status > * { flex-shrink: 0; }
+.ed-status .t-mono { font-size: var(--ps-fs-cap); }
+.ed-status .ps-iconbtn { width: var(--ps-h-xs); height: var(--ps-h-xs); }
+.ed-status > :last-child { min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-status__error { color: var(--danger); }
+
+/* Dialogue de fermeture (E16). */
+.ed-close { margin: auto; padding: 0; width: min(440px, calc(100vw - var(--ps-s-4) * 2)); color: var(--tx); background: var(--s1); border: 0; border-radius: var(--ps-r-lg); box-shadow: var(--sh-3); animation: ps-in var(--ps-d-3) var(--ps-ease-out) both; }
+.ed-close::backdrop { background: var(--scrim); animation: ed-fade var(--ps-d-3) var(--ps-ease-out) both; }
+.ed-close__body { display: flex; gap: var(--ps-s-3); padding: var(--ps-s-5) var(--ps-s-5) var(--ps-s-4); }
+.ed-close__icon { flex: none; width: 36px; height: 36px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: var(--s3); color: var(--tx-2); }
+.ed-close__text { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ed-close-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--ps-s-2); padding: var(--ps-s-3) var(--ps-s-4) var(--ps-s-4); border-top: 1px solid var(--line); }
+.ed-close-actions .ps-kbd { margin-left: 6px; background: var(--ed-kbd-on-pri-bg); border-color: var(--ed-kbd-on-pri-line); color: inherit; }
+.ed-close__discard { color: var(--danger); }
+
+/* État d'erreur illustré (E3). */
+.ed-failure { flex: 1; display: flex; align-items: center; justify-content: center; background: var(--grad-app); animation: ed-fade var(--ps-d-4) var(--ps-ease-out) both; }
+.ed-failure__actions { display: flex; gap: var(--ps-s-2); justify-content: center; }
+
+/* Glisser-déposer (E18). */
+.ed-drop-hint { position: absolute; left: var(--ps-s-4); bottom: var(--ps-s-4); z-index: 2; display: inline-flex; align-items: center; gap: var(--ps-s-2); height: 28px; padding: 0 var(--ps-s-3); border-radius: var(--ps-r-sm); border: 1px dashed var(--line-2); color: var(--tx-3); background: color-mix(in srgb, var(--bg) 70%, transparent); pointer-events: none; animation: ed-fade var(--ps-d-4) var(--ps-ease-out) .4s both; }
+.ed-drop-zone { position: absolute; inset: var(--ps-s-3); z-index: 7; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--sel); border-radius: var(--ps-r-lg); background: var(--sel-soft); pointer-events: none; animation: ed-fade var(--ps-d-2) var(--ps-ease-out) both; }
+.ed-drop-zone span { display: inline-flex; align-items: center; gap: var(--ps-s-2); padding: var(--ps-s-2) 14px; border-radius: var(--ps-r-md); background: var(--s1); box-shadow: var(--sh-2); }
+
+.ed-font-picker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ps-s-2); min-width: 0; }
+.ed-font-picker > .ps-btn { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed-font-picker > label { flex: none; }
+.ed-font-picker > .ed-font-picker__scroll { flex: 1 0 100%; order: 3; }
+.ed-font-picker .ps-menu { max-height: calc(var(--ps-h-md) * 5); overflow-y: auto; width: 100%; min-width: 0; }
+.ed-font-picker label { position: relative; overflow: hidden; }
+.ed-font-picker input[type=file] { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.ed-font-picker label:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Système de mouvement (X3) : ≤ 240 ms, opacité et transformation, coupé si mouvement réduit. */
+@keyframes ed-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ed-slide-in { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
+@keyframes ed-drop-in { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .ed-toolbar, .ed-stage, .ed-side, .ed-drawer, .ed-doc-state, .ed-project-menu, .ed-close, .ed-close::backdrop, .ed-failure, .ed-drop-hint, .ed-drop-zone { animation: none !important; }
+}
+
+/* Palette compacte (E8) : une rangée de pastilles, hexadécimal éditable dans l'en-tête. */
+.ed-swatches { display: grid; grid-template-columns: repeat(10, 20px); justify-content: space-between; gap: 6px 0; }
+.ed-hex { width: 84px; height: 24px; padding: 0 6px; border-radius: var(--ps-r-xs); border: 1px solid transparent; background: transparent; color: var(--tx-3); font-size: var(--ps-fs-cap); text-align: right; text-transform: uppercase; }
+.ed-hex:hover { border-color: var(--line-2); }
+.ed-hex:focus { outline: none; border-color: var(--focus); color: var(--tx); background: var(--s2); text-align: left; }
+.ed-hex[aria-invalid] { border-color: var(--danger); }
+
+/* X3 : entrée et sortie de la fenêtre avec les jetons de mouvement du DS. */
+.ed-root { animation: ps-fade-in var(--ps-move-in) both; }
+.ed-root.ps-anim-pop-out { animation: ps-pop-out var(--ps-move-out) both; }
+@media (prefers-reduced-motion: reduce) { .ed-root, .ed-root.ps-anim-pop-out { animation: none; } }

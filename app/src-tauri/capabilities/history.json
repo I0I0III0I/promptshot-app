@@ -1,0 +1,21 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "history",
+  "description": "Fenêtre d'historique des captures.",
+  "windows": [
+    "history"
+  ],
+  "permissions": [
+    "allow-get-settings",
+    "allow-history-list-page",
+    "allow-history-read",
+    "allow-history-restore",
+    "allow-history-delete",
+    "allow-history-stats",
+    "allow-history-status",
+    "allow-history-annotate",
+    "allow-history-copy",
+    "allow-history-drag",
+    "allow-history-pin"
+  ]
+}

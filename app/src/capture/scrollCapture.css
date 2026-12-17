@@ -1,0 +1,27 @@
+/* C5 + C8 : commandes de défilement en matière flottante commune, hors de la zone capturée.
+   La fenêtre native est dimensionnée au panneau ; 8 px de marge laissent passer l'ombre. */
+.ps-scroll-hud { position: fixed; inset: 0; overflow: hidden; padding: var(--ps-s-2); box-sizing: border-box; }
+.ps-scroll.ps-float { box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px var(--ps-s-3); height: 100%; }
+.ps-scroll-hud.is-panel .ps-scroll.ps-float { flex-direction: column; align-items: stretch; gap: 10px; padding: var(--ps-s-3); }
+.ps-scroll__head { display: flex; align-items: center; gap: var(--ps-s-2); color: var(--tx-2); }
+.ps-scroll__rec { width: 8px; height: 8px; border-radius: 50%; margin-left: auto; background: var(--danger); animation: ps-scroll-rec 1.2s var(--ps-ease-inout) infinite; }
+@keyframes ps-scroll-rec { 50% { opacity: .35; } }
+/* L'aperçu grandit avec la capture ; on garde le bas (dernier contenu acquis) visible. */
+.ps-scroll__preview { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; overflow: hidden;
+  border-radius: 8px; background: var(--s2); border: 1px solid var(--float-line); }
+.ps-scroll__preview img { display: block; width: 100%; height: auto; image-rendering: auto; box-shadow: 0 1px 0 var(--float-line); }
+.ps-scroll__placeholder { margin: auto; display: flex; flex-direction: column; align-items: center; gap: var(--ps-s-2); text-align: center; padding: var(--ps-s-3); }
+.ps-scroll__arrow { font-size: 22px; color: var(--sel); animation: ps-scroll-nudge 1.4s var(--ps-ease-inout) infinite; }
+@keyframes ps-scroll-nudge { 50% { transform: translateY(4px); } }
+.ps-scroll__info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.ps-scroll-hud.is-panel .ps-scroll__info { flex: none; }
+.ps-scroll__status { color: var(--tx-1); }
+.ps-scroll__size { color: var(--tx-3); }
+.ps-scroll__error { display: block; }
+.ps-scroll__actions { display: flex; gap: 6px; justify-content: flex-end; flex: none; }
+.ps-scroll-hud.is-panel .ps-scroll__actions { flex-direction: column-reverse; align-items: stretch; }
+.ps-scroll-hud.is-panel .ps-scroll__actions > * { justify-content: center; }
+/* Barre compacte : message d'erreur complet, sur trois lignes au plus (fenêtre native de 72 px). */
+.ps-scroll-hud:not(.is-panel) .ps-scroll__error { display: block; margin: 0; font-size: 12px; line-height: 14px; overflow-wrap: anywhere; }
+.ps-scroll-hud:not(.is-panel) .ps-scroll__status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .ps-scroll__rec, .ps-scroll__arrow { animation: none; } }

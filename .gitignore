@@ -1,5 +1,19 @@
+.worktrees/
 node_modules/
 target/
 dist/
 .env
 *.log
+
+# Sorties de bancs, caches et livrables (volumineux, régénérables)
+/tests/
+/tools/
+/worktrees/
+/livraison/
+.claude/worktrees/
+target-*/
+app/tests/out/
+__pycache__/
+**/.hermes-tmp.*
+app/tests/_mire_*.ppm
+app/tests/**/private_custody/%SystemDrive%/

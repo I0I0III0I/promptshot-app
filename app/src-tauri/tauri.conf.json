@@ -1,0 +1,62 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PromptShot",
+  "version": "0.1.0",
+  "identifier": "dev.promptshot.app",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:1430",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' data: blob: http://quick.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "PromptShot",
+    "copyright": "© 2026 PromptShot",
+    "category": "Utility",
+    "shortDescription": "Capture d’écran et annotation pour Windows 11",
+    "longDescription": "PromptShot capture une zone, une fenêtre, l’écran entier ou une page défilante, puis permet d’annoter, d’épingler et de partager la capture. Tout reste sur cette machine.",
+    "fileAssociations": [
+      {
+        "ext": [
+          "pshot"
+        ],
+        "name": "Projet PromptShot",
+        "description": "Capture et annotations éditables",
+        "role": "Editor"
+      }
+    ],
+    "resources": {
+      "icons/pshot.ico": "pshot.ico"
+    },
+    "windows": {
+      "certificateThumbprint": null,
+      "digestAlgorithm": "sha256",
+      "timestampUrl": "http://timestamp.digicert.com",
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "French"
+        ],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "icons/installer/header.bmp",
+        "sidebarImage": "icons/installer/sidebar.bmp",
+        "installerHooks": "installer-hooks.nsh"
+      }
+    },
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ]
+  }
+}

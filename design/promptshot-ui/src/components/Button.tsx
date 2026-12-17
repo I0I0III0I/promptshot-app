@@ -47,10 +47,12 @@ export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
   active?: boolean;
   /** Survol rouge, pour fermer une fenêtre. */
   closeStyle?: boolean;
+  /** Raccourci affiché dans l'infobulle du design system (« A », ['Ctrl', 'Z']…). */
+  shortcut?: string | string[];
 }
 
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  { icon, label, size = 'md', active = false, closeStyle = false, className, type = 'button', ...rest },
+  { icon, label, size = 'md', active = false, closeStyle = false, shortcut, className, type = 'button', ...rest },
   ref,
 ) {
   return (
@@ -58,7 +60,9 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       ref={ref}
       type={type}
       aria-label={label}
-      title={label}
+      data-tip={label}
+      data-tip-keys={shortcut ? (Array.isArray(shortcut) ? shortcut : [shortcut]).join('+') : undefined}
+      aria-keyshortcuts={shortcut ? (Array.isArray(shortcut) ? shortcut : [shortcut]).join('+').replace('Maj', 'Shift') : undefined}
       aria-pressed={active || undefined}
       className={cx('ps-iconbtn', size === 'sm' && 'ps-iconbtn--sm', active && 'is-active', closeStyle && 'ps-iconbtn--close', className)}
       {...rest}
@@ -97,7 +101,7 @@ export function GooeyButton({ label, icon, onClick, secondaryIcon, secondaryLabe
           {icon && <Icon name={icon} />}
           {label}
         </button>
-        <button type="button" className="ps-goo__side" onClick={onSecondary} aria-label={secondaryLabel} title={secondaryLabel}>
+        <button type="button" className="ps-goo__side" onClick={onSecondary} aria-label={secondaryLabel} data-tip={secondaryLabel}>
           <Icon name={secondaryIcon} />
         </button>
       </div>

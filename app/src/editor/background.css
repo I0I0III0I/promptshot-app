@@ -1,0 +1,64 @@
+/* Background panel layout. DS tokens only; reference fill colors stay in the model. */
+/* Couleurs locales (axe 10) : damier de la sortie transparente, volontairement clair dans les deux
+   thèmes (convention des outils de design) ; aucun jeton du DS n'a ces valeurs. */
+:root{--ed-checker-light:#fff;--ed-checker-dark:#e8e8ec;}
+.ed-bg-panel{animation:ed-bg-in var(--ps-d-3) var(--ps-ease-out) both;}
+@keyframes ed-bg-in{from{opacity:0;transform:translateX(8px);}to{opacity:1;transform:none;}}
+@media (prefers-reduced-motion:reduce){.ed-bg-panel{animation:none;}}
+
+/* Header: title left, close icon right. */
+.ed-bg-head{display:flex;align-items:center;justify-content:space-between;gap:var(--ps-s-2);height:var(--ps-bar,44px);padding:0 var(--ps-s-2) 0 var(--ps-s-4);border-bottom:1px solid var(--line);}
+.ed-bg-head .t-h3{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+/* Personal presets: compact chooser + icon actions. */
+.ed-bg-presets{display:flex;flex-direction:column;gap:var(--ps-s-2);}
+.ed-bg-presets__row{display:flex;align-items:center;gap:var(--ps-s-1);min-width:0;}
+.ed-bg-chooser.ps-btn{flex:1 1 auto;min-width:0;justify-content:space-between;}
+.ed-bg-chooser .t-trunc{min-width:0;}
+.ed-bg-presets__name{flex:1 1 auto;min-width:0;}
+.ed-bg-presets__error{display:flex;align-items:center;justify-content:space-between;gap:var(--ps-s-2);}
+.ed-bg-presets__error .ps-help{margin:0;min-width:0;}
+
+/* Swatches: 6 columns, square, radius 8. */
+.ed-bg-swatches{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:var(--ps-s-2);}
+.ed-bg-swatch{display:block;width:100%;aspect-ratio:1;border:0;padding:0;border-radius:8px;cursor:pointer;box-shadow:inset 0 0 0 1px var(--line-2);transition:transform var(--ps-d-2) var(--ps-ease-out);}
+.ed-bg-swatch:hover{transform:scale(1.06);}
+.ed-bg-swatch.is-on{box-shadow:inset 0 0 0 1px var(--line-2),0 0 0 2px var(--s1),0 0 0 4px var(--sel);}
+.ed-bg-swatch:focus-visible{outline:2px solid var(--focus);outline-offset:2px;}
+.ps-light .ed-bg-swatch{box-shadow:inset 0 0 0 1px var(--line-2),0 1px 2px var(--line);}
+.ps-light .ed-bg-swatch.is-on{box-shadow:inset 0 0 0 1px var(--line-2),0 0 0 2px var(--s1),0 0 0 4px var(--sel);}
+
+/* Discreet link-style switch under the grid. */
+.ed-bg-link{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;height:var(--ps-h-sm);padding:0 var(--ps-s-2);margin-left:calc(-1 * var(--ps-s-2));border:0;border-radius:var(--ps-r-sm);background:transparent;color:var(--tx-3);font:inherit;font-size:var(--ps-fs-sm);cursor:pointer;transition:background-color var(--ps-d-2) var(--ps-ease-out),color var(--ps-d-2) var(--ps-ease-out);}
+.ed-bg-link:hover{background:var(--s2);color:var(--tx-2);}
+.ed-bg-link.is-on{color:var(--sel);}
+.ed-bg-link:disabled{opacity:.38;cursor:default;}
+.ed-bg-link:focus-visible{outline:2px solid var(--focus);outline-offset:2px;}
+
+/* Format. */
+.ed-bg-ratios.ps-seg{display:flex;flex-wrap:nowrap;width:100%;}
+.ed-bg-ratios.ps-seg button{flex:1 1 0;min-width:0;padding-inline:var(--ps-s-1);}
+.ed-bg-row{display:flex;align-items:center;justify-content:space-between;gap:var(--ps-s-3);min-height:var(--ps-h-sm);}
+.ed-bg-hint.ps-help{margin:calc(-1 * var(--ps-s-1)) 0 0;}
+
+/* Alignment: 3×3 grid of 20 px cells with a centre dot; value label on the right. */
+.ed-bg-align{display:flex;align-items:center;justify-content:space-between;gap:var(--ps-s-3);}
+.ed-bg-align__grid{display:grid;grid-template-columns:repeat(3,20px);gap:var(--ps-s-1);padding:var(--ps-s-1);border-radius:var(--ps-r-md);background:var(--s2);box-shadow:inset 0 0 0 1px var(--line);}
+.ed-bg-align__cell{display:flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:0;border-radius:var(--ps-r-xs);background:transparent;cursor:pointer;transition:background-color var(--ps-d-2) var(--ps-ease-out);}
+.ed-bg-align__cell span{width:4px;height:4px;border-radius:50%;background:var(--tx-3);transition:transform var(--ps-d-2) var(--ps-ease-out);}
+.ed-bg-align__cell:hover{background:var(--s4);}
+.ed-bg-align__cell:hover span{background:var(--tx-2);}
+.ed-bg-align__cell.is-on{background:var(--sel);}
+.ed-bg-align__cell.is-on span{background:var(--sel-tx);transform:scale(1.5);}
+.ed-bg-align__cell:focus-visible{outline:2px solid var(--focus);outline-offset:1px;}
+.ps-light .ed-bg-align__grid{background:var(--s3);box-shadow:inset 0 0 0 1px var(--line-2);}
+.ps-light .ed-bg-align__cell span{background:var(--tx-3);}
+.ed-bg-align__value{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;}
+
+/* Footer pinned under the scroll area. */
+.ed-bg-foot{display:flex;align-items:center;justify-content:flex-end;gap:var(--ps-s-2);padding:var(--ps-s-3) var(--ps-s-4);border-top:1px solid var(--line);background:var(--s1);}
+
+.ed-background-output{position:absolute;inset:0;pointer-events:none;}
+/* Sortie sans fond (PNG transparent) : damier, comme dans les outils de design ; l'ombre de
+   présentation exportée y est visible, y compris dans le thème sombre. */
+.ed-output-transparent{background-color:var(--ed-checker-light);background-image:conic-gradient(var(--ed-checker-dark) 25%,transparent 0 50%,var(--ed-checker-dark) 0 75%,transparent 0);background-size:16px 16px;}
