@@ -9,17 +9,30 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
-### Corrigé
-
-- Correctifs de l'audit de décembre 2026 (un commit par axe sur `v3`) :
-  - capture : bornes vérifiées avant toute lecture GDI (axe 1).
+## [0.2.0] - 2026-12-17
 
 ### Modifié
 
+- Capture défilante beaucoup plus rapide : environ 60 vues par seconde pendant le défilement,
+  capture faite hors du fil de l'interface, et raccord trouvé même quand on défile de presque
+  toute la hauteur de la zone d'un coup. Plus de limite à 127 vues.
+- Capture défilante : si le raccord est perdu (défilement trop brusque, retour arrière), la
+  capture ne s'arrête plus ; il suffit de remonter un peu pour qu'elle reprenne.
+- Capture défilante : arrivée à la taille maximale (8192 px), l'image est gardée et enregistrée
+  jusque-là au lieu d'afficher « Le résultat serait trop grand ».
+- Fenêtres plus légères : chaque fenêtre ne charge que son propre code et le décodeur QR n'est
+  plus chargé au démarrage (−42 % de JavaScript pour l'overlay, l'accès rapide et les captures
+  flottantes) ; vignettes de l'Historique plus légères ; application compilée avec plus
+  d'optimisations.
 - Hygiène de release (axe 9 de l'audit) : les bancs de test natifs (`test_fixture`,
   `test_diagnostic`, `test_webview_profile`, `test_history_handoff`, `history_witness`) ne sont
   plus compilés dans l'application installée, seulement sous `cargo test` ou `--features qa` ;
   le build normal n'en garde que des points d'entrée vides, sans E/S ni FFI.
+
+### Corrigé
+
+- Correctifs de l'audit de décembre 2026 (un commit par axe sur `v3`) :
+  - capture : bornes vérifiées avant toute lecture GDI (axe 1).
 
 ### Supprimé
 
