@@ -1,0 +1,93 @@
+# Intégration continue de PromptShot (axe 4 de l'audit).
+# Windows obligatoire : le cœur Rust dépend des API Win32/WinRT (capture, OCR, presse-papiers).
+# Deux tâches en parallèle : le front (TypeScript, tests, lint) et le cœur (Rust, clippy, audit).
+# Les bancs natifs manuels de app/tests/ ne tournent pas ici (voir app/tests/README.md).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  front:
+    name: Front (TypeScript, Vitest, design system, lint)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      # Node 24 : plus petite version majeure compatible avec tous les « engines » du package-lock.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Dépendances
+        run: npm ci
+
+      - name: Copie du design system (sync-ds)
+        run: npm run sync-ds
+
+      - name: Typage (tsc --noEmit)
+        run: npx tsc --noEmit
+
+      # Délai par test relevé à 30 s : les tests jsdom lourds (éditeur, historique) dépassent les 5 s par
+      # défaut sur une machine chargée ; les machines hébergées de GitHub sont plus lentes qu'un poste.
+      - name: Tests Vitest
+        run: npx vitest run --testTimeout=30000
+
+      - name: Tests du design system
+        run: npm run test:ds
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Format des fichiers d'outillage (Prettier)
+        run: npm run format:check
+
+  rust:
+    name: Cœur (cargo test, clippy, audit)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Tests (cargo test --lib)
+        run: cargo test --lib
+
+      - name: Tests avec les crochets QA (cargo test --lib --features qa)
+        run: cargo test --lib --features qa
+
+      # Les avertissements existants ne bloquent pas (pas de -D warnings) : ils restent visibles.
+      - name: Clippy
+        run: cargo clippy --lib
+
+      - name: Installation de cargo-audit
+        run: cargo install cargo-audit --locked
+
+      # Non bloquant tant que Cargo.lock n'est pas mis à jour : au 17/12/2026, cargo audit signale
+      # serde_json 1.0.154 (< 1.0.157), url 2.5.8 (< 2.5.9) et cookie 0.18.2 (< 0.18.3).
+      # Retirer continue-on-error une fois `cargo update -p serde_json -p url -p cookie` commité.
+      - name: Audit des dépendances (RustSec)
+        continue-on-error: true
+        run: cargo audit
