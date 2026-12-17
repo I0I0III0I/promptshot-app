@@ -1,22 +1,18 @@
-# Un seul dossier mère pour PromptShot
+# Organisation du projet
 
-Règle demandée par I0I0III0I : tous les fichiers de travail du projet restent sous
-`C:\Users\<utilisateur>\Documents\PromptShot` ; ne pas créer de dossiers frères pour les agents.
+Tout le projet reste sous `C:\Users\<utilisateur>\Documents\PromptShot` : pas de dossier frère.
 
-- `app/` : application et bancs de tests.
-- `docs/` : cahier des charges et documentation.
-- `design/` : design system et références graphiques.
-- `prototypes/` : prototype initial conservé.
-- `.worktrees/<feature>/` : espaces Git isolés pour le travail parallèle des agents.
-  Ce dossier local est ignoré par Git dans le dépôt principal pour éviter d'embarquer des copies du projet.
-- `.worktrees/reglages-residual/` : résidu de l'ancien espace réglages, conservé sans suppression ;
-  ce n'est plus un worktree enregistré. Ne pas le confondre avec une version active de l'application.
+| Dossier | Contenu |
+|---|---|
+| `app/` | L'application : `src/` (React), `src-tauri/` (Rust), `tests/` (bancs et fixtures), `scripts/` |
+| `app/archive/` | Comptes rendus de processus des V1, V2 et V3 (historique, ne plus modifier) |
+| `docs/` | Cahier des charges, décisions et retours en vigueur, audit premium |
+| `design/` | Design system `promptshot-ui` (source de vérité visuelle), maquettes et leurs sources |
+| `livraison/` | Dernier installeur généré (ignoré par Git) |
 
-Les espaces `arrow`, `crop`, `editor-lifetime`, `random-pixel`, `strokes` et `text`
-ont été déplacés avec `git worktree move`. HEAD, statut et différences Git de chacun
-ont été comparés avant/après ; les modifications en cours du dépôt principal sont conservées.
-Aucun changement fonctionnel, aucune fusion et aucun push ne sont associés à ce rangement.
+## Règles
 
-Pour les prochains agents, créer les worktrees dans `.worktrees/` dès le départ.
-Les anciens chemins `C:\Users\<utilisateur>\Documents\PromptShot-wt-*` présents dans des
-comptes rendus historiques ne sont plus les chemins actifs ; consulter `git worktree list`.
+- Branche de travail : `v3`. Rien n'est poussé sans demande explicite.
+- Worktrees temporaires des agents : `.claude/worktrees/`, supprimés une fois fusionnés.
+- Sorties de tests et caches (`target*/`, `app/tests/out/`, `dist/`) : jamais versionnés, régénérables.
+- Le prototype de l'étape 0 reste sur la branche `etape0-prototype`.

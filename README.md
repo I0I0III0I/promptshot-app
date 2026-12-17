@@ -9,8 +9,9 @@ Dépôt privé. Propriétaire : I0I0III0I.
 - `design/promptshot-ui/` : kit prêt pour le code (tokens CSS et JSON, composants React, navigation, tests). **Source de vérité visuelle** ; voir son README pour l'intégration.
 - `design/export-claude-design/` : références visuelles, les 4 exports HTML d'origine (Design System, Écran par feature, Parcours, Prototype).
 - `design/source/` : sources extraites du prototype (template, React, scripts).
-- `references/` : captures de style (ne pas y mettre de données réelles de 360 Capital).
-- `src/` : code (à venir).
+- `app/` : l'application (Tauri 2 + React). Voir `docs/ORGANISATION_PROJET.md`.
+- `docs/DECISIONS_V3.md` et `docs/RETOURS_UTILISATEUR_V3.md` : décisions et retours en vigueur.
+- `docs/audit-premium/` : audit premium (68 constats) et leur statut.
 
 ## Règles
 - Aucune donnée sensible ni secret dans le dépôt.

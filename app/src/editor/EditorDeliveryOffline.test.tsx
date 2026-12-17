@@ -27,13 +27,14 @@ it('SYNTH mounted import -> PNG -> save/reopen -> margin undo/redo, with decoded
  const env=(globalThis as any).process.env;
  const bytes=(base64:string)=>Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
  const ownedTemp=!env.PROMPTSHOT_OFFLINE_OUTPUT;
- if(ownedTemp&&!env.TMPDIR)throw Error('TMPDIR managed scratch required; use editor_offline.py');
- const out=env.PROMPTSHOT_OFFLINE_OUTPUT??mkdtempSync(join(env.TMPDIR,'promptshot-offline-'));
+ // Dossier temporaire du système (TMPDIR, TEMP ou tmpdir) : le test tourne dans la suite normale.
+ const {tmpdir}=await vi.importActual<{tmpdir:()=>string}>('node:os');
+ const out=env.PROMPTSHOT_OFFLINE_OUTPUT??mkdtempSync(join(env.TMPDIR??tmpdir(),'promptshot-offline-'));
  const began=performance.now();
  const receipt=(step:string,data:unknown)=>{const row={step,elapsedMs:Math.round(performance.now()-began),...data as object};appendFileSync(join(out,'steps.jsonl'),JSON.stringify(row)+'\n');console.log('RECEIPT '+JSON.stringify(row));};
- const fixture=resolve('../tools/native-ready/delivery-ready/fixtures/dark-true-zero.pshot');
+ const fixture=resolve('tests/fixtures/delivery-ready/dark-true-zero.pshot');
  const original=readFileSync(fixture,'utf8'),file=parse(original);
- const probeSource=readFileSync(resolve('../tools/v3-i08/native-final/editor_probe.mjs'),'utf8').replace('export async function editorProbe','async function editorProbe');
+ const probeSource=readFileSync(resolve('tests/fixtures/editor_probe.mjs'),'utf8').replace('export async function editorProbe','async function editorProbe');
  const probe=new Function(probeSource+';return editorProbe;')() as (e:unknown)=>Promise<any>;
  let host:HTMLDivElement|undefined,root:Root|undefined,assignment={json:original,path:fixture};
  const surfaces=new WeakMap<HTMLCanvasElement,Canvas>();
@@ -122,7 +123,7 @@ it('SYNTH mounted import -> PNG -> save/reopen -> margin undo/redo, with decoded
   // Second existing fixture: non-empty editable annotations, not only a blank
   // zero-margin document. Compare full exported pixels before/after remount.
   await unmount();
-  const curvedPath=resolve('../tools/native-ready/delivery-ready/fixtures/dark-curved.pshot');
+  const curvedPath=resolve('tests/fixtures/delivery-ready/dark-curved.pshot');
   assignment={json:readFileSync(curvedPath,'utf8'),path:curvedPath};
   const curved=parse(assignment.json);expect(curved.document.annotations.length).toBeGreaterThan(0);
   await mount();expect((await observe()).document).toEqual(curved.document);

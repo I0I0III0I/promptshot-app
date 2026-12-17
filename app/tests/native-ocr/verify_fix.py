@@ -19,8 +19,8 @@ PROTECTED = [
     "app/src-tauri/Cargo.toml", "app/src-tauri/Cargo.lock",
     "app/src-tauri/src/lib.rs", "app/src-tauri/src/editor.rs",
     "app/src-tauri/src/screen.rs", "app/src/editor/Editor.tsx",
-    "app/DECISIONS_V1.md", "app/RAPPORT_V1.md", "app/RECETTE_REGLAGES_V1.md",
-    "app/RECETTE_UI_UX_V1.md",
+    "app/archive/v1/DECISIONS_V1.md", "app/archive/v1/RAPPORT_V1.md", "app/archive/v1/RECETTE_REGLAGES_V1.md",
+    "app/archive/v1/RECETTE_UI_UX_V1.md",
 ]
 
 def digest(path):

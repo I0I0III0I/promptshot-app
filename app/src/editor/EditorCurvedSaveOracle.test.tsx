@@ -15,7 +15,7 @@ import {Editor} from './Editor';
 import {defaults} from '../settings/model';
 import {parse} from './model/pshot';
 const {readFileSync}=await vi.importActual<{readFileSync:(path:string,encoding:'utf8')=>string}>('node:fs');
-const json=readFileSync('../tools/native-ready/delivery-ready/fixtures/dark-curved.pshot','utf8');
+const json=readFileSync('tests/fixtures/delivery-ready/dark-curved.pshot','utf8');
 const fixture=parse(json);
 type UserPath='mouse'|'keyboard'|'input-shortcut'|'escape'|'active-text';
 async function run(focusUndo:boolean,userPath?:UserPath){
@@ -53,7 +53,7 @@ async function run(focusUndo:boolean,userPath?:UserPath){
   return e;
  };
  vi.stubGlobal('__TAURI_INTERNALS__',{metadata:{currentWindow:{label:'offline-SYNTH'}},invoke:b.invoke});
- const source=readFileSync('../tools/v3-i08/native-final/editor_probe.mjs','utf8').replace('export async function editorProbe','async function editorProbe');
+ const source=readFileSync('tests/fixtures/editor_probe.mjs','utf8').replace('export async function editorProbe','async function editorProbe');
  const probe=new Function(source+';return editorProbe;')();
  const report=async()=>(await probe({label:'offline-SYNTH',imageId:0,path:'SYNTH.pshot'})).document;
  try{

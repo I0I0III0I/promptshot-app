@@ -14,7 +14,7 @@ Les 68 constats ont été traités par 4 lots en parallèle, puis deux vérifica
 |---|---|
 | **Corrigé et vérifié** | A1–A16, E1–E18, C1, C2, C4–C8, C11–C15, S1–S3, S5–S13, X1–X3 |
 | **Écarté par décision du propriétaire** | C10 : la barre reste sur l'écran principal (retour du 4 novembre, point 9) |
-| **Corrigé, préparation seule** | S4 : installeur en français et à la marque ; la signature de code attend un certificat au nom du propriétaire (procédure dans `app/DECISIONS_V3.md`) |
+| **Corrigé, préparation seule** | S4 : installeur en français et à la marque ; la signature de code attend un certificat au nom du propriétaire (procédure dans `docs/DECISIONS_V3.md`) |
 | **Mesuré sur Windows réel** | S14 : 150 Mo privés au repos (163 Mo avant, 2 écrans, 1 seul processus de rendu) |
 | **Corrigé dans le code, à confirmer sur Windows réel** | C3 (flottante au pixel près selon le DPI), C9 (son, animations, flash), menu de notification et dialogues natifs, minuteur en mode Fenêtre, surlignage OCR avec le vrai moteur |
 

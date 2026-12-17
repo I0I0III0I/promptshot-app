@@ -1,4 +1,4 @@
-//! Versioned local preferences. No screen access; startup integration is explicit (see DECISIONS_REGLAGES).
+//! Versioned local preferences. No screen access; startup integration is explicit (see app/archive/v1/DECISIONS_REGLAGES.md).
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path, sync::Mutex, sync::RwLock};
 use tauri::{AppHandle, Emitter, Manager};

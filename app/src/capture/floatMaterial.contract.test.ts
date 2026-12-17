@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 const { readFileSync: read } = await vi.importActual<{ readFileSync: (p: string, e: string) => string }>('node:fs');
 
-// C8 : une seule matière pour toutes les barres flottantes (DECISIONS_V3.md, D-C8). Pas de Mica natif
+// C8 : une seule matière pour toutes les barres flottantes (docs/DECISIONS_V3.md, D-C8). Pas de Mica natif
 // sur les overlays : la matière `.ps-float` du design system est la seule source de fond, bord et ombre.
 const bars: [string, string, RegExp][] = [
   ['src/capture/AllInOneHud.tsx', 'src/capture/allInOneHud.css', /\.aio-hud\.ps-float\s*\{[^}]*\}/],
