@@ -7,16 +7,16 @@ Actual Windows Graphics Capture + D3D11 preserved transparent and semitransparen
 From an authorized serialized desktop session, use Windows `python` and cached Rust dependencies:
 
 ```bash
-export CARGO_TARGET_DIR=C:/Users/<utilisateur>/Documents/PromptShot/app/tests/out/v2-window-alpha-spike/target
-export TEMP=C:/Users/<utilisateur>/Documents/PromptShot/app/tests/out/v2-window-alpha-spike/private-temp
+export CARGO_TARGET_DIR=$PROMPTSHOT_ROOT/app/tests/out/v2-window-alpha-spike/target
+export TEMP=$PROMPTSHOT_ROOT/app/tests/out/v2-window-alpha-spike/private-temp
 export TMP="$TEMP"
-cargo test --offline --locked --manifest-path C:/Users/<utilisateur>/Documents/PromptShot/app/tests/v2-window-alpha-spike/Cargo.toml
-cargo build --offline --locked --manifest-path C:/Users/<utilisateur>/Documents/PromptShot/app/tests/v2-window-alpha-spike/Cargo.toml
-python C:/Users/<utilisateur>/Documents/PromptShot/app/tests/v2-window-alpha-spike/run_owned.py --preflight
+cargo test --offline --locked --manifest-path $PROMPTSHOT_ROOT/app/tests/v2-window-alpha-spike/Cargo.toml
+cargo build --offline --locked --manifest-path $PROMPTSHOT_ROOT/app/tests/v2-window-alpha-spike/Cargo.toml
+python $PROMPTSHOT_ROOT/app/tests/v2-window-alpha-spike/run_owned.py --preflight
 # Launch only with fresh explicit screen-test authorization; leaf must not exist:
-python C:/Users/<utilisateur>/Documents/PromptShot/app/tests/v2-window-alpha-spike/run_owned.py campaign-NEW
+python $PROMPTSHOT_ROOT/app/tests/v2-window-alpha-spike/run_owned.py campaign-NEW
 # Offline replay of retained campaign-02, does not touch the desktop:
-python C:/Users/<utilisateur>/Documents/PromptShot/app/tests/v2-window-alpha-spike/verify_evidence.py
+python $PROMPTSHOT_ROOT/app/tests/v2-window-alpha-spike/verify_evidence.py
 ```
 
 Cancellation is a `CANCEL` file in the current campaign leaf. The broker polls at 100 ms, terminates only the retained owned process HANDLE, and bounds exit and Job drain. No global keyboard hook, cursor injection, or system changes. This cancellation branch is implemented but was not invoked during the successful campaign.

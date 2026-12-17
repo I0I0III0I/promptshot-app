@@ -1,6 +1,6 @@
 """Offline exact-source executor; never imports app/native runner or launches app.
 Run from any directory: python -B app/tests/v2-history-handoff-harness/run.py
-All existing fixtures preserved. Build target explicit Hermes private scratch.
+All existing fixtures preserved. Build target: PROMPTSHOT_HANDOFF_TARGET, else app/tests/out.
 """
 from pathlib import Path
 import ast, hashlib, json, os, re, subprocess, sys, time
@@ -8,7 +8,8 @@ ROOT=Path(__file__).resolve().parents[3]
 HARNESS=Path(__file__).resolve().parent
 OUT=ROOT/'tests/out/v2-history-handoff'
 ANCHOR=ROOT/'app/tests/out'
-TARGET=Path('C:/Users/<utilisateur>/AppData/Local/hermes/cache/scratch/v2-history-handoff-target')
+# Dossier cible cargo : variable PROMPTSHOT_HANDOFF_TARGET, sinon sous app/tests/out (jamais versionné).
+TARGET=Path(os.environ.get('PROMPTSHOT_HANDOFF_TARGET',str(ROOT/'app/tests/out/v2-history-handoff-target')))
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def files(tree):
     for parent,dirs,names in os.walk(tree,followlinks=False):
@@ -37,7 +38,7 @@ def main():
     sources=[ROOT/'app/src-tauri/src'/n for n in rust]+list(HARNESS.glob('*.rs'))+list(HARNESS.glob('*.py'))+[HARNESS/'Cargo.toml',HARNESS/'Cargo.lock',HARNESS/'prepare.ts',ROOT/'app/src/editor/model/pshot.ts']+list((ANCHOR/'v2-history-handoff-input-prepared').glob('*'))
     sources.extend([prepared/'native_project_admission.rs',prepared/'synthetic.pshot',prepared/'synthetic.png'])
     project=(ROOT/'app/src-tauri/src/project.rs').read_text(encoding='utf8')
-    exact=project[project.index('use std::path'):project.index('fn atomic_write(')].replace('include!("project_background.rs");','include!(r#"C:/Users/<utilisateur>/Documents/PromptShot/app/src-tauri/src/project_background.rs"#);')
+    exact=project[project.index('use std::path'):project.index('fn atomic_write(')].replace('include!("project_background.rs");','include!(r#"'+(ROOT/'app/src-tauri/src/project_background.rs').as_posix()+'"#);')
     assert (prepared/'native_project_admission.rs').read_text(encoding='utf8').startswith(exact), 'native validator source drift'
     before={str(p.relative_to(ROOT)):sha(p) for p in sources}
     commands=[['cargo','test','--offline','--locked','--manifest-path',str(HARNESS/'Cargo.toml'),'--target-dir',str(TARGET),'--','--nocapture','--test-threads=1'],[sys.executable,'-B',str(HARNESS/'controller_tests.py')]]

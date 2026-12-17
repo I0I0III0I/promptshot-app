@@ -16,7 +16,8 @@ export function assertEndpointClosed(port, {connectImpl = createConnection} = {}
 }
 
 export async function openOwner(mode, value, {env = process.env, spawnImpl = spawn, timeoutMs = 15000} = {}) {
-  const python = env.PROMPTSHOT_TEST_PYTHON ?? 'C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe';
+  // Interpréteur : PROMPTSHOT_TEST_PYTHON, sinon PYTHON, sinon le python du PATH.
+  const python = env.PROMPTSHOT_TEST_PYTHON ?? env.PYTHON ?? 'python';
   const child = spawnImpl(python, ['-X', 'utf8', '-B', resolve(import.meta.dirname, 'native_window_owner.py'), mode, String(value)],
     {env, stdio:['pipe','pipe','pipe']});
   let failure, exited = false, closed = false, stderr = '', pending, shutdownPromise;

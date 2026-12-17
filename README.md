@@ -12,6 +12,24 @@ Dépôt privé. Propriétaire : I0I0III0I.
 - `app/` : l'application (Tauri 2 + React). Voir `docs/ORGANISATION_PROJET.md`.
 - `docs/DECISIONS_V3.md` et `docs/RETOURS_UTILISATEUR_V3.md` : décisions et retours en vigueur.
 - `docs/audit-premium/` : audit premium (68 constats) et leur statut.
+- `docs/RECETTE_V3.md` : **recette sur Windows réel à faire par le propriétaire** ; la V3 n'est pas close tant qu'elle n'est pas signée.
+
+## Commandes utiles
+Toutes depuis `app/` (Node, Rust et WebView2 installés). Le script `sync-ds` copie le design system dans l'app ; il est lancé automatiquement avant `dev`, `test` et `build`.
+
+| Besoin | Commande |
+|---|---|
+| Installer les dépendances | `npm ci` |
+| Lancer l'app en développement (Tauri + Vite) | `npm run tauri dev` |
+| Interface seule dans le navigateur | `npm run dev` |
+| Tests frontend (Vitest + parcours du design system) | `npm test` |
+| Tous les tests (frontend puis Rust) | `npm run test:all` ; à défaut : `npm test`, puis `cargo test --lib` dans `src-tauri/` |
+| Vérification des types et build frontend | `npm run build` |
+| Tests et analyse Rust | `cargo test --lib` et `cargo clippy --lib` dans `src-tauri/` |
+| Installeur Windows (NSIS, en français) | `npm run tauri build` → `src-tauri/target/release/bundle/nsis/` |
+| Mémoire au repos | `python tests/mem.py <chemin de promptshot.exe>` |
+
+Dans les comptes rendus des bancs (`app/tests/`), `$PROMPTSHOT_ROOT` désigne la racine du dépôt et `$PYTHON` un Python 3.12 avec Pillow, NumPy et Tk (à défaut, le `python` du PATH).
 
 ## Règles
 - Aucune donnée sensible ni secret dans le dépôt.

@@ -7,7 +7,7 @@ for name in ['tkinter','PIL','numpy']:
  m=importlib.import_module(name); print(name,getattr(m,'__version__','stdlib'))
 for exe in ['rustc','cargo']:
  p=subprocess.run([exe,'--version'],capture_output=True,text=True); print(p.stdout,p.stderr)
-paths=['C:/Users/<utilisateur>/AGENTS.md','C:/Users/<utilisateur>/Documents/AGENTS.md',str(ROOT/'AGENTS.md'),str(ROOT/'app/AGENTS.md')]
+paths=[str(pathlib.Path.home()/'AGENTS.md'),str(ROOT.parent/'AGENTS.md'),str(ROOT/'AGENTS.md'),str(ROOT/'app/AGENTS.md')]
 for p in paths:
  q=pathlib.Path(p)
  if q.exists(): print('RULE',p,q.read_text())

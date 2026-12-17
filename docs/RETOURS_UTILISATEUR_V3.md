@@ -1,6 +1,6 @@
-# V3 — retour utilisateur I03, reprise de développement
+# V3 — retour utilisateur sur l'itération I03, reprise de développement
 
-Statut : NON VALIDÉ par I0I0III0I. Le rapport I03 décrit des preuves techniques partielles, pas une acceptation UX. Le retour utilisateur prime pour les critères ci-dessous. Ne pas classer un défaut rapporté comme externe sans reproduction. Aucun processus de son essai à fermer ni remplacer sans accord. Astra orchestration uniquement ; agents natifs Sol6.1 medium, deux simultanés au plus par défaut.
+Statut : NON VALIDÉ par I0I0III0I. Chaque critère est repris, avec ses étapes de vérification, dans la recette sur Windows réel `docs/RECETTE_V3.md`. Le rapport I03 décrit des preuves techniques partielles, pas une acceptation UX. Le retour utilisateur prime pour les critères ci-dessous. Ne pas classer un défaut rapporté comme externe sans reproduction. Aucun processus de son essai à fermer ni remplacer sans accord. Organisation : un agent coordinateur (répartition et relecture, sans code) et des agents d'exécution, deux simultanés au plus par défaut.
 
 ## Critères demandés, traçabilité 1–13
 1. Retournements : icônes actuellement identiques ; différencier horizontal/vertical (interprétation évidente de la répétition « verticale » dans le message). Ne pas inverser les actions.

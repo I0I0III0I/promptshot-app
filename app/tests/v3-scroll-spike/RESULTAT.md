@@ -21,9 +21,9 @@ Preuves unitaires : `tests/out/v3-scroll-spike/red.txt`, `red-guards.txt`, `red-
 
 ### vertical-01 — FAIL BANC, préparation foreground
 
-Commande native exécutée depuis `C:/Users/<utilisateur>/Documents/PromptShot/app` :
+Commande native exécutée depuis `$PROMPTSHOT_ROOT/app` :
 
-    C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe -B tests/v3-scroll-spike/probe.py --armed --axis vertical --out tests/out/v3-scroll-spike/vertical-01 --timeout-s 60 --max-steps 12
+    $PYTHON -B tests/v3-scroll-spike/probe.py --armed --axis vertical --out tests/out/v3-scroll-spike/vertical-01 --timeout-s 60 --max-steps 12
 
 Cible réellement créée. Son état conservé annonce PID 32296, HWND 461904, viewport physique observé `[88,111,640,480]`, contenu 640×1800, offset 0 et zéro événement. Le garde a refusé `owned target is not foreground` après SetForegroundWindow, AVANT le clic préparatoire possédé. Le runner exigeait donc le foreground avant son propre mécanisme normal d'activation. Cause de la non-activation Windows elle-même NON ÉTABLIE ; aucun retour/foreground détaillé conservé pour ce premier essai. Aucun SendInput, aucune acquisition GDI, aucune frame brute.
 
@@ -31,7 +31,7 @@ Correction limitée du banc entre les deux campagnes : avant le clic d'activatio
 
 ### vertical-02 — FAIL BANC, lecture de disponibilité
 
-    C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe -B tests/v3-scroll-spike/probe.py --armed --axis vertical --out tests/out/v3-scroll-spike/vertical-02 --timeout-s 60 --max-steps 12
+    $PYTHON -B tests/v3-scroll-spike/probe.py --armed --axis vertical --out tests/out/v3-scroll-spike/vertical-02 --timeout-s 60 --max-steps 12
 
 Échec dans wait_state/read_state : `PermissionError(13, 'Permission denied')` lors de read_text sur le `state.json` privé. Le premier plan et le clic préparatoire ne sont pas atteints. Zéro molette, zéro acquisition, zéro frame. Une collision de publication/lecture Windows est une hypothèse, PAS une cause démontrée ; aucun verrou externe ni panne de GDI n'est établi. Ne pas désactiver les protections ou modifier le helper V2 pour faire disparaître ce refus.
 
@@ -59,19 +59,19 @@ Le runner prévoit des PNG et RGB bruts par frame, `result.rgb`, `result.png`, `
 
 ## Commandes de compilation et vérification
 
-Interpréteur réellement retenu : `C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe` (3.12.10), Pillow 12.3.0, NumPy 2.5.1, Tk disponible. Rustc 1.99.1. Le `python` par défaut 3.14.7 ne disposait pas de NumPy : préflight échoué, puis usage de l'interpréteur déjà installé ; aucune installation.
+Interpréteur réellement retenu : `$PYTHON` (3.12.10), Pillow 12.3.0, NumPy 2.5.1, Tk disponible. Rustc 1.99.1. Le `python` par défaut 3.14.7 ne disposait pas de NumPy : préflight échoué, puis usage de l'interpréteur déjà installé ; aucune installation.
 
 Commandes effectivement exécutées (hors recettes ci-dessus ; cwd app pour les chemins relatifs) :
 
-    python -B C:/Users/<utilisateur>/Documents/PromptShot/app/tests/v3-scroll-spike/preflight.py
-    C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe -B C:/Users/<utilisateur>/Documents/PromptShot/app/tests/v3-scroll-spike/preflight.py
-    rustc --edition=2021 -O C:/Users/<utilisateur>/Documents/PromptShot/app/tests/v3-scroll-spike/stitch_cli.rs -o C:/Users/<utilisateur>/Documents/PromptShot/app/tests/out/v3-scroll-spike/stitch-cli.exe
-    C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe -B tests/v3-scroll-spike/probe.py --offline-selftest
+    python -B $PROMPTSHOT_ROOT/app/tests/v3-scroll-spike/preflight.py
+    $PYTHON -B $PROMPTSHOT_ROOT/app/tests/v3-scroll-spike/preflight.py
+    rustc --edition=2021 -O $PROMPTSHOT_ROOT/app/tests/v3-scroll-spike/stitch_cli.rs -o $PROMPTSHOT_ROOT/app/tests/out/v3-scroll-spike/stitch-cli.exe
+    $PYTHON -B tests/v3-scroll-spike/probe.py --offline-selftest
     rustfmt --edition 2021 --config skip_children=true src-tauri/src/scroll_stitch.rs tests/v3-scroll-spike/core_tests.rs tests/v3-scroll-spike/stitch_cli.rs
     rustc --edition=2021 --test tests/v3-scroll-spike/core_tests.rs -o tests/out/v3-scroll-spike/core-tests.exe
     tests/out/v3-scroll-spike/core-tests.exe > tests/out/v3-scroll-spike/green-final.txt 2>&1
     rustc --edition=2021 -O tests/v3-scroll-spike/stitch_cli.rs -o tests/out/v3-scroll-spike/stitch-cli-final.exe
-    C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe -B tests/v3-scroll-spike/audit.py
+    $PYTHON -B tests/v3-scroll-spike/audit.py
 
 `stitch-cli.exe` est le binaire historique des essais ; il n'a pas été remplacé après modification du noyau. `stitch-cli-final.exe` est la compilation finale (avertissement bénin : méthode cancel non invoquée par ce CLI). La suite finale compile et passe sans cet avertissement. Le runner natif pointe toujours sur le binaire historique : NE PAS le relancer tel quel pour qualifier le noyau final. Les hashes des essais et du dernier noyau sont distincts dans les rapports et `final-audit.json`.
 

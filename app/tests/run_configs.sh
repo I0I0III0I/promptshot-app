@@ -3,10 +3,19 @@
 # (2 écrans à 150 %, portable sous le principal) et l'affiche.
 #   bash tests/run_configs.sh <banc.py> <préfixe> [configs...]
 # configs : dessous150 (défaut d'origine), gauche100 (portable à gauche à 100 %), un100, un150 (1 écran)
+# Variables :
+#   PYTHON      interpréteur (défaut : python du PATH)
+#   DISPLAY_PY  outil de pilotage des écrans display.py. Il n'est plus dans le dépôt v3 :
+#               l'extraire de la branche du prototype, par exemple
+#               git show etape0-prototype:prototypes/etape0/test/display.py > tests/out/display.py
 set -u
 cd "$(dirname "$0")/.."
-PY="/c/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe"
-D=../prototypes/etape0/test/display.py
+PY="${PYTHON:-python}"
+D="${DISPLAY_PY:-tests/out/display.py}"
+if [ ! -f "$D" ]; then
+  echo "display.py introuvable ($D) : renseigner DISPLAY_PY (voir l'en-tête de ce script)." >&2
+  exit 2
+fi
 S="import json,sys;[print(m['name'],m['x'],m['y'],m['w'],m['h'],m['scale_pct']) for m in json.load(sys.stdin)]"
 BANC=$1; PFX=$2; shift 2
 run() {

@@ -184,7 +184,7 @@ Garde une référence visible au-dessus de toutes les fenêtres.
 
 - [x] Copier le texte de n'importe quelle image (texte non sélectionnable, vidéo, document scanné)
 - [x] Lire les QR codes
-- [ ] Anglais (par défaut)
+- [x] Anglais (par défaut) — ajouté par le cahier des charges : français puis anglais (cahier §2.1)
 - [x] Rapide et privé : traitement local sur l'appareil
 
 ---
@@ -205,7 +205,7 @@ Un seul raccourci clavier pour accéder à tous les modes de capture.
 - [x] Retrouver et restaurer les captures récentes
 - [x] Supprimer des captures de l'historique
 - [x] Filtrer par type de capture
-- [ ] Conservation jusqu'à 1 mois
+- [x] Conservation jusqu'à 1 mois — ajouté par le cahier des charges : 30 jours, durée fixe (cahier §2.1)
 
 ---
 

@@ -4,7 +4,7 @@
 
 UNE campagne native R1, `tests/out/v3-scroll-spike/r1-vertical-01`, a été exécutée. FAIL BANC avant clic d'activation, avant molette et avant acquisition. Readiness et cleanup sont cette fois atteints et fonctionnels. Le nouveau blocage est le hit-test de la cible non accessible après un SetForegroundWindow renvoyant zéro. Pas de troisième réparation en cascade, pas de relance et pas d'horizontale. Ce résultat ne démontre ni panne du produit ni insuffisance de GDI.
 
-Travail effectué le 03/11/2026, de 22:21 à environ 22:24 (heure locale). Les chemins de mission existent sous `C:/Users/<utilisateur>/Documents/PromptShot/app/` : GOAL_V3.md, V3_MISSION_S00_R1.md et RESULTAT.md ont été relus. Les chemins `tests/...` ci-dessous sont relatifs à app. Aucun changement de modèle ni délégation.
+Travail effectué le 03/11/2026, de 22:21 à environ 22:24 (heure locale). Les chemins de mission existent sous `$PROMPTSHOT_ROOT/app/` : GOAL_V3.md, V3_MISSION_S00_R1.md et RESULTAT.md ont été relus. Les chemins `tests/...` ci-dessous sont relatifs à app. Aucun changement de modèle ni délégation.
 
 ## Corrections locales du banc
 
@@ -26,9 +26,9 @@ Les contrôles existants de génération/identité et hit-test sont maintenus. L
 
 ## Preuve corrective exécutée sans capture
 
-Commande, cwd `C:/Users/<utilisateur>/Documents/PromptShot/app` :
+Commande, cwd `$PROMPTSHOT_ROOT/app` :
 
-    C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe -B tests/v3-scroll-spike/boundary_tests_r1.py
+    $PYTHON -B tests/v3-scroll-spike/boundary_tests_r1.py
 
 Résultat : exit 0, status PASS, preuve `tests/out/v3-scroll-spike/r1-boundaries/results.json`.
 
@@ -44,7 +44,7 @@ Le test lance seulement des enfants Python privés sous Job ; il n'active aucune
 
 Autre commande exécutée :
 
-    C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe -B tests/v3-scroll-spike/probe.py --offline-selftest
+    $PYTHON -B tests/v3-scroll-spike/probe.py --offline-selftest
 
 Exit 0 : égalité oracle/mire seulement. Aucun PASS natif n'en est déduit.
 
@@ -63,7 +63,7 @@ Les identités du code réellement exécuté sont dans le report.json R1 ; copie
 
 Commande effectivement exécutée :
 
-    C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe -B tests/v3-scroll-spike/probe.py --armed --axis vertical --out tests/out/v3-scroll-spike/r1-vertical-01 --timeout-s 60 --max-steps 12
+    $PYTHON -B tests/v3-scroll-spike/probe.py --armed --axis vertical --out tests/out/v3-scroll-spike/r1-vertical-01 --timeout-s 60 --max-steps 12
 
 Exit 1, erreur `AssertionError('target occluded at capture/input guard')` dans `attest(hwnd, rect, foreground=False)`, AVANT H.place et le clic d'activation. Une commande combinant contrôle d'identité via Python -c et campagne avait auparavant été refusée par la politique du terminal sans exécution ; le contrôle a été effectué séparément avec sha256sum. Ce refus n'a lancé aucune campagne ni cible.
 
@@ -86,7 +86,7 @@ Cette campagne n'a pas atteint le mouvement du curseur ; aucune restauration art
 
 Commande de vérification exécutée :
 
-    C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe -B tests/v3-scroll-spike/verify_r1.py
+    $PYTHON -B tests/v3-scroll-spike/verify_r1.py
 
 Exit 0. Relecture des preuves exactes : frontières PASS, campagne FAIL, zéro événement/frame, sources copiées identiques, cleanup valide. Résumé : `tests/out/v3-scroll-spike/r1-boundaries/verification.json`. Les rapports historiques vertical-01/02 sont toujours présents ; aucune écriture de cette reprise dans ces campagnes ou leurs binaires historiques. Aucun commit/push/reset/install, aucun arrêt d'app personnelle, aucune modification F01/V2/helpers partagés ou scroll_stitch.rs.
 

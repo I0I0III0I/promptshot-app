@@ -1,6 +1,6 @@
 # Organisation du projet
 
-Tout le projet reste sous `C:\Users\<utilisateur>\Documents\PromptShot` : pas de dossier frère.
+Tout le projet reste sous la racine du dépôt (`PromptShot/`) : pas de dossier frère.
 
 | Dossier | Contenu |
 |---|---|

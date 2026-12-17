@@ -4,7 +4,7 @@
 
 Réception et application différée d'un vrai WM_MOUSEHWHEEL : PASS sur diagnostic court sans capture, exit 0. Campagne horizontale nominale unique : FAIL du banc à la comparaison de la frame initiale, exit 1, avant toute injection HWHEEL du runner et avant invocation du stitcher. Nouvelle anomalie => arrêt natif sans deuxième campagne, ni cascade. Ce n'est ni un BUG PRODUIT démontré, ni un non-support universel de Windows. Aucune affirmation d'intégration dans l'application.
 
-Les chemins de cette mission sont relatifs à C:/Users/<utilisateur>/Documents/PromptShot/app : GOAL_V3.md et le banc demandé sont dans app/, non à la racine mère. GOAL_V3.md et CONTENU_RESULTAT.md lus. Verticale acquise non rejouée ; anciens rapports/preuves, ETAT et DECISIONS non modifiés. Aucun autre modèle, délégation, install, registre, topologie, commit/reset/push, ni lancement produit.
+Les chemins de cette mission sont relatifs à $PROMPTSHOT_ROOT/app : GOAL_V3.md et le banc demandé sont dans app/, non à la racine mère. GOAL_V3.md et CONTENU_RESULTAT.md lus. Verticale acquise non rejouée ; anciens rapports/preuves, ETAT et DECISIONS non modifiés. Aucun autre modèle, délégation, install, registre, topologie, commit/reset/push, ni lancement produit.
 
 ## Cause et frontière native / GIL
 
@@ -32,17 +32,17 @@ Vérification physique atteinte en campagne nominale par GetClientRect + ClientT
 
 ## Exécutions réelles
 
-Interpréteur : C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe. Cwd : C:/Users/<utilisateur>/Documents/PromptShot/app.
+Interpréteur : $PYTHON. Cwd : $PROMPTSHOT_ROOT/app.
 
 Diagnostic (une tentative, sans capture ni stitcher) :
 
-    C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe -B tests/v3-scroll-spike/diagnose_horizontal.py
+    $PYTHON -B tests/v3-scroll-spike/diagnose_horizontal.py
 
 Exit 0. Preuves callback-diagnostic/report.json et state-000001.json. PID 12704, HWND racine 527596, canvas 462068. SendInput MOUSEEVENTF_HWHEEL 0x1000, delta +120, retour 1. Un événement WM_MOUSEHWHEEL / message 526 (0x020e), reçu sur canvas 462068 ; offset Tk réel 0 -> 240. Thread réception = GUI = application = 1484. Événement explicitement « native callback queue -> Tk after ». Aucun WHEEL vertical substitué dans ce diagnostic.
 
 Campagne nominale (UNE, pas de relance) :
 
-    C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe -B tests/v3-scroll-spike/probe.py --armed --content --axis horizontal --out tests/out/v3-horizontal-01/nominal --timeout-s 60 --max-steps 12
+    $PYTHON -B tests/v3-scroll-spike/probe.py --armed --content --axis horizontal --out tests/out/v3-horizontal-01/nominal --timeout-s 60 --max-steps 12
 
 Exit 1. PID 8440, HWND racine 2885642. Assertion « initial acquisition is not exact synthetic viewport ». Une frame physique frame-00.rgb et frame-00.png 640×480 conservée AVANT assertion ; oracle indépendant 1800×480 conservé. Comparaison intégrale à l'offset initial publié 0 : 307200 pixels comparés, 307200 différents. Aucun pas de campagne, aucune injection HWHEEL du runner, aucun stitch_command, aucun result.rgb/PNG et aucune mesure de stitching ou d'encodage de résultat.
 
@@ -68,7 +68,7 @@ Ils sont égaux aux empreintes historiques. Sources exactes target/probe/protoco
 
 Deux sorties cibles normales 0 ; topmost initial restauré true dans chaque stderr ; sortie processus possédés et Job vide vérifiés, aucune fenêtre visible restante, aucun cleanup_error. Diagnostic : curseur restauré true. Nominal : « NOT MOVED: concurrent cursor change » ; le runner a correctement évité d'écraser une nouvelle position du curseur, restauration NON affirmée. Aucune application personnelle arrêtée, seuls les processus possédés nettoyés.
 
-    C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe -B tests/v3-scroll-spike/analyze_horizontal.py
+    $PYTHON -B tests/v3-scroll-spike/analyze_horizontal.py
 
 Première relecture exit 1 sur une attente trop forte « aucun événement nominal » : elle a révélé les quatre WHEEL concurrents. Script de relecture corrigé pour décrire les faits, sans modification des preuves ; seconde relecture exit 0. Ce sont des lectures hors écran, pas des tentatives natives supplémentaires. readback.json recompte une frame, cinq états et quatre événements nominaux uniques, compare intégralement RGB/PNG/oracle, établit l'offset forensique 480, vérifie absence de résultat/CLI atteint, cleanup, topmost et empreintes/sources. Son PASS signifie cohérence des preuves conservées, PAS PASS horizontal.
 

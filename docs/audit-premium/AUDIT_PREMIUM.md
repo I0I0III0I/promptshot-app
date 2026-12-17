@@ -1,26 +1,28 @@
 # Audit premium — PromptShot
 
-16 décembre 2026 · build `121c13bc` · audit en lecture seule, rien n'a été corrigé.
+16 décembre 2026 · build `121c13bc` · audit fait en lecture seule ; les corrections ont suivi (statut ci-dessous).
 
 Barème : niveau CleanShot X, Figma, Linear, Raycast.
 **B** = bloque le premium · **N** = notable · **F** = finition.
 Chaque constat a un identifiant pour pouvoir décider ligne par ligne (garder / modifier / abandonner).
 
-## Statut au 16 décembre 2026 — chantier premium terminé (branche `premium`)
+## Statut au 16 décembre 2026 — corrigé dans le code, recette sur Windows réel en attente (branche `premium`)
+
+> **Hormis la mesure mémoire S14, rien de ce statut n'a encore été validé sur le vrai bureau Windows.** Les corrections ont été vérifiées par rendu hors Windows (voir « Comment ça a été testé ») ; la latence, le DPI, Mica, le glisser vers d'autres apps, le multi-écrans réel et le lecteur d'écran restent à contrôler. La recette à faire par le propriétaire est dans [`docs/RECETTE_V3.md`](../RECETTE_V3.md) ; la V3 n'est pas close tant qu'elle n'est pas signée.
 
 Les 68 constats ont été traités par 4 lots en parallèle, puis deux vérificateurs indépendants les ont contrôlés un par un sur le code fusionné (rendus régénérés et regardés, aperçu comparé à l'export). Tout ce qu'ils ont trouvé (constats partiels et nouveaux défauts) a été corrigé dans une seconde passe.
 
 | Statut | Constats |
 |---|---|
-| **Corrigé et vérifié** | A1–A16, E1–E18, C1, C2, C4–C8, C11–C15, S1–S3, S5–S13, X1–X3 |
+| **Corrigé et vérifié hors Windows (rendu du vrai code)** | A1–A16, E1–E18, C1, C2, C4–C8, C11–C15, S1–S3, S5–S13, X1–X3 |
 | **Écarté par décision du propriétaire** | C10 : la barre reste sur l'écran principal (retour du 4 novembre, point 9) |
 | **Corrigé, préparation seule** | S4 : installeur en français et à la marque ; la signature de code attend un certificat au nom du propriétaire (procédure dans `docs/DECISIONS_V3.md`) |
 | **Mesuré sur Windows réel** | S14 : 150 Mo privés au repos (163 Mo avant, 2 écrans, 1 seul processus de rendu) |
-| **Corrigé dans le code, à confirmer sur Windows réel** | C3 (flottante au pixel près selon le DPI), C9 (son, animations, flash), menu de notification et dialogues natifs, minuteur en mode Fenêtre, surlignage OCR avec le vrai moteur |
+| **Corrigé dans le code, à confirmer sur Windows réel** | C3 (flottante au pixel près selon le DPI), C9 (son, animations, flash), menu de notification et dialogues natifs, minuteur en mode Fenêtre, surlignage OCR avec le vrai moteur — points R1 à R5 de [`RECETTE_V3.md`](../RECETTE_V3.md) |
 
 **Nouveaux défauts trouvés par la contre-vérification, tous corrigés :** texte coupé (police mesurée en 400 et dessinée en 600), lasso aveugle aux flèches et traits, panneau Arrière-plan qui recouvrait la barre à 720×480, ombre de présentation invisible à l'écran, surligneur boueux sur fond sombre, échec d'enregistrement silencieux dans 5 réglages, message de défilante tronqué, finitions (loupe, infobulles natives, noms de fonds en double, image d'installeur).
 
-**Reste connu :** aucun dans le code ; l’icône « restaurer » (flèche d’export) a été redessinée en flèche de retour autour d’une capture.
+**Reste connu :** aucun défaut connu dans le code (l’icône « restaurer », ancienne flèche d’export, a été redessinée en flèche de retour autour d’une capture). **Reste à faire :** la recette complète sur Windows réel ([`RECETTE_V3.md`](../RECETTE_V3.md)) : les 5 points ci-dessus, les 13 retours utilisateur encore non validés (`docs/RETOURS_UTILISATEUR_V3.md`), les tests d'acceptation du cahier (§7) et les points jamais testés sur le bureau.
 
 ---
 

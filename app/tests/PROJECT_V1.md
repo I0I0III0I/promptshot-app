@@ -27,8 +27,8 @@ npm ci
 node scripts/sync-ds.mjs
 npm test
 npm run build
-CARGO_TARGET_DIR='C:/Users/<utilisateur>/Documents/PromptShot/.worktrees/project-v1/app/src-tauri/target' cargo test --manifest-path src-tauri/Cargo.toml
-CARGO_TARGET_DIR='C:/Users/<utilisateur>/Documents/PromptShot/.worktrees/project-v1/app/src-tauri/target' cargo build --manifest-path src-tauri/Cargo.toml
+CARGO_TARGET_DIR=src-tauri/target cargo test --manifest-path src-tauri/Cargo.toml
+CARGO_TARGET_DIR=src-tauri/target cargo build --manifest-path src-tauri/Cargo.toml
 python -m py_compile tests/project_harness.py
 git diff --check
 ```

@@ -8,7 +8,7 @@ Classification : PANNE DU BANC / adéquation mire-acquisition initiale non satis
 
 ## Modification minimale appliquée
 
-Lecture de `GOAL_V3.md`, `REPRISE_R1.md`, puis des seuls fichiers locaux `target.py` et `probe.py` pour création/présentation, garde et parcours existant. Racine effective des chemins tests : `C:/Users/<utilisateur>/Documents/PromptShot/app/`.
+Lecture de `GOAL_V3.md`, `REPRISE_R1.md`, puis des seuls fichiers locaux `target.py` et `probe.py` pour création/présentation, garde et parcours existant. Racine effective des chemins tests : `$PROMPTSHOT_ROOT/app/`.
 
 - `target.py` : deiconify/lift de sa propre fenêtre, topmost temporaire limité à cette cible. Publication de readiness par `root.after(250,publish)` dans mainloop, après opportunité réelle de peinture. À WM_DELETE_WINDOW, restauration de la valeur topmost initiale avant destruction, avec observation écrite dans stderr.
 - `probe.py` : observation du point exact du clic et des HWND touché/racine dans le runner existant ; en cas de refus de hit-test, conservation du point et de l'identité attendu/observé. Gardes existantes maintenues. Identité et rectangle conservés avant activation pour ne pas les perdre en cas d'échec.
@@ -18,9 +18,9 @@ Aucun changement noyau, F01, V2, helper partagé ou protocole de publication. Au
 
 ## Exécution continue unique
 
-Commande, cwd `C:/Users/<utilisateur>/Documents/PromptShot/app` :
+Commande, cwd `$PROMPTSHOT_ROOT/app` :
 
-    C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe -B tests/v3-scroll-spike/probe.py --armed --axis vertical --out tests/out/v3-scroll-spike/r2-vertical-01 --timeout-s 60 --max-steps 12
+    $PYTHON -B tests/v3-scroll-spike/probe.py --armed --axis vertical --out tests/out/v3-scroll-spike/r2-vertical-01 --timeout-s 60 --max-steps 12
 
 Le runner existant a continué de readiness à activation puis acquisition sans programme intermédiaire.
 
@@ -38,7 +38,7 @@ Identité et point :
 
 Relecture exécutée, exit 0 :
 
-    C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe -B tests/v3-scroll-spike/analyze_r2.py
+    $PYTHON -B tests/v3-scroll-spike/analyze_r2.py
 
 Résultat exact dans `analysis.json` :
 

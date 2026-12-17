@@ -1,10 +1,12 @@
 """Source-bound offline integration executor. No product binary or app run."""
 from pathlib import Path
-import hashlib,json,subprocess,sys,time
+import hashlib,json,os,subprocess,sys,time
 ROOT=Path(__file__).resolve().parents[3]
 HERE=Path(__file__).resolve().parent
 OUT=ROOT/'tests/out/v2-history-handoff-integration'
-TARGET=Path('C:/Users/<utilisateur>/AppData/Local/hermes/cache/scratch/v2-history-handoff-target')
+# Dossiers cibles cargo : variables d'environnement, sinon sous app/tests/out (jamais versionné).
+TARGET=Path(os.environ.get('PROMPTSHOT_HANDOFF_TARGET',str(ROOT/'app/tests/out/v2-history-handoff-target')))
+PRODUCT_TARGET=Path(os.environ.get('PROMPTSHOT_HANDOFF_PRODUCT_TARGET',str(ROOT/'app/tests/out/v2-history-handoff-product-check')))
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def main():
     OUT.mkdir(parents=True,exist_ok=True);run=OUT/f'execution-{time.time_ns()}';run.mkdir()
@@ -37,7 +39,7 @@ def main():
     sources += list((ROOT/'app/tests/out/v2-history-handoff-input-prepared').glob('*'))
     sources=[p for p in sources if p.is_file()];before={str(p.relative_to(ROOT)):sha(p) for p in sources}
     commands=[['cargo','test','--offline','--locked','--manifest-path',str(ROOT/'app/tests/v2-history-handoff-harness/Cargo.toml'),'--target-dir',str(TARGET),'--','--nocapture','--test-threads=1'],[sys.executable,'-B',str(HERE/'integration_red.py')],[sys.executable,'-B',str(ROOT/'app/tests/v2-history-handoff-harness/controller_tests.py')]]
-    commands.append(['cargo','check','--offline','--locked','--tests','--manifest-path',str(ROOT/'app/src-tauri/Cargo.toml'),'--target-dir','C:/Users/<utilisateur>/AppData/Local/hermes/cache/scratch/v2-history-handoff-product-check'])
+    commands.append(['cargo','check','--offline','--locked','--tests','--manifest-path',str(ROOT/'app/src-tauri/Cargo.toml'),'--target-dir',str(PRODUCT_TARGET)])
     logs=[]
     for i,cmd in enumerate(commands):
         r=subprocess.run(cmd,cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=240);(run/f'{i}.log').write_bytes(r.stdout);print(r.stdout.decode(errors='replace'));logs.append(dict(command=cmd,exit_code=r.returncode,log=str((run/f'{i}.log').relative_to(ROOT))))

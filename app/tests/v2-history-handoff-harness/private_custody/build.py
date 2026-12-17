@@ -4,7 +4,8 @@ import os, subprocess, json, hashlib
 HERE=Path(__file__).resolve().parent
 ROOT=HERE.parents[3]
 OUT=ROOT/'tests/out/v2-history-custody-extension'
-DEPS=Path('C:/Users/<utilisateur>/AppData/Local/hermes/cache/scratch/v2-history-handoff-target/debug/deps')
+# Dépendances déjà compilées par run.py (même variable PROMPTSHOT_HANDOFF_TARGET).
+DEPS=Path(os.environ.get('PROMPTSHOT_HANDOFF_TARGET',str(ROOT/'app/tests/out/v2-history-handoff-target')))/'debug/deps'
 def main():
     if (OUT/'qualification-attempt.json').exists():raise RuntimeError('executed source/executable freeze is immutable')
     from controller import source_paths

@@ -20,7 +20,7 @@ Contenu vertical 640×1800 ; horizontal 1800×480. Source : motif synthétique e
 
 ## Exécutions
 
-Cwd : `C:/Users/<utilisateur>/Documents/PromptShot/app` ; Python : `C:/Users/<utilisateur>/AppData/Local/Programs/Python/Python312/python.exe`.
+Cwd : `$PROMPTSHOT_ROOT/app` ; Python : `$PYTHON`.
 
     python.exe -B tests/v3-scroll-spike/probe.py --armed --content --axis vertical --out tests/out/v3-scroll-content/vertical-01 --timeout-s 60 --max-steps 12
     python.exe -B tests/v3-scroll-spike/probe.py --armed --content --axis horizontal --out tests/out/v3-scroll-content/horizontal-01 --timeout-s 60 --max-steps 12
