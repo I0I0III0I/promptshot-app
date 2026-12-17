@@ -15,7 +15,8 @@ Les 68 constats ont été traités par 4 lots en parallèle, puis deux vérifica
 | **Corrigé et vérifié** | A1–A16, E1–E18, C1, C2, C4–C8, C11–C15, S1–S3, S5–S13, X1–X3 |
 | **Écarté par décision du propriétaire** | C10 : la barre reste sur l'écran principal (retour du 4 novembre, point 9) |
 | **Corrigé, préparation seule** | S4 : installeur en français et à la marque ; la signature de code attend un certificat au nom du propriétaire (procédure dans `app/DECISIONS_V3.md`) |
-| **Corrigé dans le code, à confirmer sur Windows réel** | C3 (flottante au pixel près selon le DPI), C9 (son, animations, flash), S14 (mémoire au repos < 150 Mo), menu de notification et dialogues natifs, minuteur en mode Fenêtre, surlignage OCR avec le vrai moteur |
+| **Mesuré sur Windows réel** | S14 : 150 Mo privés au repos (163 Mo avant, 2 écrans, 1 seul processus de rendu) |
+| **Corrigé dans le code, à confirmer sur Windows réel** | C3 (flottante au pixel près selon le DPI), C9 (son, animations, flash), menu de notification et dialogues natifs, minuteur en mode Fenêtre, surlignage OCR avec le vrai moteur |
 
 **Nouveaux défauts trouvés par la contre-vérification, tous corrigés :** texte coupé (police mesurée en 400 et dessinée en 600), lasso aveugle aux flèches et traits, panneau Arrière-plan qui recouvrait la barre à 720×480, ombre de présentation invisible à l'écran, surligneur boueux sur fond sombre, échec d'enregistrement silencieux dans 5 réglages, message de défilante tronqué, finitions (loupe, infobulles natives, noms de fonds en double, image d'installeur).
 
