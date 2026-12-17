@@ -17,10 +17,10 @@ pub fn show_once(app: &AppHandle) {
         // Présentée : l'indicateur est posé tout de suite (un plantage ne la ferait pas revenir).
         Ok(()) => {
             if let Err(e) = crate::settings::mark_welcome_shown(app) {
-                eprintln!("accueil : {e}");
+                log::warn!("accueil : {e}");
             }
         }
-        Err(e) => eprintln!("accueil : {e}"),
+        Err(e) => log::warn!("accueil : {e}"),
     }
 }
 

@@ -193,7 +193,7 @@ fn emit_start(app: &AppHandle, mut payload: serde_json::Value) {
     *app.state::<CaptureState>().selection_ui.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     if let Some(s) = app.state::<CaptureState>().session.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() { s.ocr_generation = id; }
     payload["sessionId"] = json!(id.to_string());
-    let _ = app.emit("capture-start", payload);
+    crate::logging::check("événement « capture-start »", app.emit("capture-start", payload));
 }
 
 /// Crée (ou recrée si la configuration des écrans a changé) un overlay transparent caché par écran.
@@ -258,7 +258,7 @@ fn trigger_entry(app: &AppHandle, mode: Mode, delay_ms: u64, all_in_one: bool, s
     std::thread::spawn(move || {
         if delay_ms > 0 { std::thread::sleep(std::time::Duration::from_millis(delay_ms)); }
         let b = a.clone();
-        let _ = a.run_on_main_thread(move || begin(&b, mode, t0, all_in_one, start));
+        crate::logging::check("capture : démarrage non posté sur le fil principal", a.run_on_main_thread(move || begin(&b, mode, t0, all_in_one, start)));
     });
 }
 
@@ -296,7 +296,7 @@ fn begin(app: &AppHandle, mode: Mode, t0: Instant, all_in_one: bool, start: AioS
             let rect = Rect { x: m.x, y: m.y, w: m.w, h: m.h };
             let px = match f.read(0, 0, m.w, m.h) {
                 Ok(px) => px,
-                Err(e) => { eprintln!("capture plein écran : {e}"); return; }
+                Err(e) => { log::error!("capture plein écran : {e}"); return; }
             };
             flow(app, json!({ "type": "START", "mode": "screen" }));
             deliver(app, Mode::Screen, rect, px, timings);
@@ -306,7 +306,7 @@ fn begin(app: &AppHandle, mode: Mode, t0: Instant, all_in_one: bool, start: AioS
             *st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Session {
                 frames: vec![], t0, timings, painted: vec![], active, mode, all_in_one: false, copy_text: false, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: Some(mons[active].clone()), timer_rect: None, timer_window: false, expect_paint: 1, windows: vec![], window_targets: vec![],
             });
-            if let Err(e) = prepare_overlays(app, &mons) { eprintln!("overlays : {e}"); }
+            if let Err(e) = prepare_overlays(app, &mons) { log::warn!("overlays : {e}"); }
             show_overlay(app, &mons[active]);
             emit_start(app, start_payload(mode, active, json!([]), &settings));
             flow(app, json!({ "type": "START", "mode": "screen", "withTimer": true }));
@@ -331,7 +331,7 @@ fn begin(app: &AppHandle, mode: Mode, t0: Instant, all_in_one: bool, start: AioS
                 frames, t0, timings, painted: vec![], active, mode, all_in_one, copy_text: start == AioStart::Text, ocr_generation: 0, timer_seconds: settings.timer_seconds, timer_pending: false, timer_monitor: None, timer_rect: None, timer_window: false, expect_paint: n, windows: windows.clone(), window_targets,
             });
             // 3. Interface de sélection au-dessus.
-            if let Err(e) = prepare_overlays(app, &mons) { eprintln!("overlays : {e}"); }
+            if let Err(e) = prepare_overlays(app, &mons) { log::warn!("overlays : {e}"); }
             for m in &mons { show_overlay(app, m); }
             let mut payload = start_payload(mode, active, json!(windows), &settings);
             payload["allInOne"] = json!(all_in_one);
@@ -516,7 +516,7 @@ fn compose(frames: &[Frame], r: Rect) -> Vec<u8> {
         let (w, h) = (x1 - x0, y1 - y0);
         let px = match f.read(x0 - m.x, y0 - m.y, w, h) {
             Ok(px) => px,
-            Err(e) => { eprintln!("capture composée : {e}"); continue; }
+            Err(e) => { log::error!("capture composée : {e}"); continue; }
         };
         for row in 0..h {
             let src = (row * w * 4) as usize;
@@ -556,7 +556,7 @@ fn deliver_with_presentation(app: &AppHandle, mode: Mode, rect: Rect, pixels: Ve
             Err(error) => {
                 // Sans ce message, la capture disparaissait en silence (panique du thread).
                 // S10 : dialogue natif homogène, sans détail technique (gardé dans le journal).
-                eprintln!("capture : {error}");
+                log::error!("capture : {error}");
                 crate::dialogs::error(
                     "La capture n’a pas pu être enregistrée",
                     "Réessayez. Si le problème persiste, fermez quelques applications puis redémarrez PromptShot.",
@@ -568,7 +568,7 @@ fn deliver_with_presentation(app: &AppHandle, mode: Mode, rect: Rect, pixels: Ve
         test_hook(&app2, "result.json", &json!({
             "mode": mode, "rect": rect, "monitors": screen::monitors(), "timings": timings,
         }));
-        let _ = app2.emit("capture-done", json!({ "mode": mode, "rect": rect }));
+        crate::logging::check("événement « capture-done »", app2.emit("capture-done", json!({ "mode": mode, "rect": rect })));
         let a = app2.clone();
         let task_trace = crate::editor::phase::Trace::new(None);
         task_trace.phase("prewarm_task.queued", None);
@@ -699,12 +699,12 @@ pub async fn all_in_one_copy_text(app: AppHandle, window: tauri::WebviewWindow, 
         }
     }
     arboard::Clipboard::new().and_then(|mut c| c.set_text(text.to_owned())).map_err(|e| {
-        eprintln!("copier du texte : presse-papiers : {e}");
+        log::error!("copier du texte : presse-papiers : {e}");
         json!({"code":"clipboard_unavailable"})
     })?;
     let lines = text_lines(text);
     let (a, keep, id) = (app.clone(), window.label().to_owned(), session_id.clone());
-    let _ = app.run_on_main_thread(move || finish_copy_text(&a, &id, &keep));
+    crate::logging::check("copier du texte : fin non postée sur le fil principal", app.run_on_main_thread(move || finish_copy_text(&a, &id, &keep)));
     Ok(json!({ "sessionId": session_id, "lines": lines, "language": language }))
 }
 
@@ -735,7 +735,7 @@ fn finish_copy_text(app: &AppHandle, session_id: &str, keep: &str) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(TOAST_MS));
         let b = a.clone();
-        let _ = a.run_on_main_thread(move || {
+        let queued = a.run_on_main_thread(move || {
             let st = b.state::<CaptureState>();
             // Une nouvelle capture a repris cet overlay (plein écran) : on n'y touche plus.
             if st.selection_id.load(Ordering::SeqCst) != generation { return; }
@@ -744,6 +744,7 @@ fn finish_copy_text(app: &AppHandle, session_id: &str, keep: &str) {
                 webview_memory(&w, true);
             }
         });
+        crate::logging::check("copier du texte : masquage du toast non posté sur le fil principal", queued);
     });
 }
 
@@ -948,7 +949,7 @@ pub fn finish_window_transparent(app: AppHandle, window: tauri::WebviewWindow, r
     hide_window_overlays(&overlays, Some(&initiator));
     frozen::close_all();
     st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-    let _ = app.emit("window-transparent-started", json!({ "sessionId": session_id, "requestId": request_id, "initiator": initiator }));
+    crate::logging::check("événement « window-transparent-started »", app.emit("window-transparent-started", json!({ "sessionId": session_id, "requestId": request_id, "initiator": initiator })));
     let a = app.clone();
     let worker = std::thread::Builder::new().name("window-alpha-delivery".into()).spawn(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -970,7 +971,7 @@ pub fn finish_window_transparent(app: AppHandle, window: tauri::WebviewWindow, r
             }
             if !admitted {
                 flow(&b, json!({ "type": "CANCEL" }));
-                let _ = b.emit("window-transparent-cancelled", json!({ "requestId": request_id }));
+                crate::logging::check("événement « window-transparent-cancelled »", b.emit("window-transparent-cancelled", json!({ "requestId": request_id })));
                 return;
             }
             match result {
@@ -981,11 +982,11 @@ pub fn finish_window_transparent(app: AppHandle, window: tauri::WebviewWindow, r
                     // Metadata is captured by this accepted request's closure.
                     // Source PNG/thumbnail stay untouched; no baked duplicate effect.
                     crate::quick::push_encoded_with_presentation(&b, Mode::Window, rect, png, thumb, presentation_shadow);
-                    let _ = b.emit("capture-done", json!({ "mode": "window", "rect": rect, "transparent": true, "requestId": request_id }));
+                    crate::logging::check("événement « capture-done »", b.emit("capture-done", json!({ "mode": "window", "rect": rect, "transparent": true, "requestId": request_id })));
                 }
                 Err(error) => {
                     flow(&b, json!({ "type": "CANCEL" }));
-                    let _ = b.emit("window-transparent-error", json!({ "requestId": request_id, "error": error }));
+                    crate::logging::check("événement « window-transparent-error »", b.emit("window-transparent-error", json!({ "requestId": request_id, "error": error })));
                 }
             }
         });
@@ -996,7 +997,7 @@ pub fn finish_window_transparent(app: AppHandle, window: tauri::WebviewWindow, r
         flow(&app, json!({ "type": "CANCEL" }));
         // Selection/HUD were already consumed: this is an accepted terminal
         // failure, never a pre-dispatch refusal eligible for selection retry.
-        let _ = app.emit("window-transparent-error", json!({ "requestId": request_id, "error": format!("capture transparente, démarrage : {error}") }));
+        crate::logging::check("événement « window-transparent-error »", app.emit("window-transparent-error", json!({ "requestId": request_id, "error": format!("capture transparente, démarrage : {error}") })));
     }
     Ok(())
 }
@@ -1020,7 +1021,7 @@ fn timer_complete(app: &AppHandle, generation: u64) {
     let mons = screen::monitors();
     if target.as_ref().is_none_or(|m| mons.get(s.active) != Some(m)) {
         drop(guard);
-        let _ = cancel_capture(app.clone(), Some(generation.to_string()));
+        crate::logging::check("minuteur : annulation", cancel_capture(app.clone(), Some(generation.to_string())));
         return;
     }
     let m = target.unwrap();
@@ -1051,7 +1052,7 @@ fn timer_complete(app: &AppHandle, generation: u64) {
     drop(guard);
     let px = match px {
         Ok(px) => px,
-        Err(e) => { eprintln!("capture minuteur : {e}"); return; }
+        Err(e) => { log::error!("capture minuteur : {e}"); return; }
     };
     deliver(app, mode, rect, px, session.timings);
 }
@@ -1075,7 +1076,7 @@ pub fn timer_fire(app: AppHandle, window: tauri::WebviewWindow, session_id: Opti
     let worker = std::thread::Builder::new().name("capture-timer".into()).spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(150));
         let b = a.clone();
-        let _ = a.run_on_main_thread(move || timer_complete(&b, generation));
+        crate::logging::check("minuteur : fin non postée sur le fil principal", a.run_on_main_thread(move || timer_complete(&b, generation)));
     });
     if let Err(error) = worker {
         let mut guard = st.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1083,7 +1084,7 @@ pub fn timer_fire(app: AppHandle, window: tauri::WebviewWindow, session_id: Opti
             s.timer_pending = false;
             show_overlay(&app, &target);
         }
-        eprintln!("minuteur : {error}");
+        log::error!("minuteur : {error}");
         return Err("Le minuteur n’a pas pu démarrer. Relancez la capture.".into());
     }
     Ok(())
@@ -1107,7 +1108,7 @@ pub fn cancel_capture(app: AppHandle, session_id: Option<String>) -> Result<(), 
         hide_window_overlays(&overlays, None);
         frozen::close_all();
         flow(&app, json!({ "type": "CANCEL" }));
-        let _ = app.emit("capture-selection-cancelled", json!({ "sessionId": id }));
+        crate::logging::check("événement « capture-selection-cancelled »", app.emit("capture-selection-cancelled", json!({ "sessionId": id })));
         return Ok(());
     }
     if end_session(&app).is_some() { flow(&app, json!({ "type": "CANCEL" })); }

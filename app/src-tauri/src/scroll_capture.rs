@@ -35,7 +35,7 @@ pub(super) fn worker_busy() -> bool {
     WORKER.load(Ordering::SeqCst)
         || THREAD
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .is_some_and(|h| !h.is_finished())
 }
@@ -85,7 +85,7 @@ fn gui(st: &CaptureState) -> Result<std::thread::ThreadId, String> {
     let expected = st
         .gui_thread
         .lock()
-        .unwrap()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .ok_or("Thread GUI non initialisé")?;
     if std::thread::current().id() != expected {
         return Err("Commande hors thread GUI refusée".into());
@@ -103,7 +103,10 @@ fn progress(app: &AppHandle, s: &Live, status: &str, error: Option<String>) {
     if let Some(view) = &s.view {
         payload["view"] = view.clone();
     }
-    let _ = app.emit_to(&s.owner, "scroll-progress", payload);
+    // Événement fréquent : niveau debug pour ne pas saturer le journal.
+    if let Err(e) = app.emit_to(&s.owner, "scroll-progress", payload) {
+        log::debug!("événement « scroll-progress » : {e}");
+    }
 }
 pub(super) fn start(
     app: &AppHandle,
@@ -151,7 +154,7 @@ pub(super) fn start(
         if let Ok(h) = window.hwnd() {
             screen::place(h.0 as _, &monitor, true);
         }
-        eprintln!("défilante : placement des commandes : {e}");
+        log::warn!("défilante : placement des commandes : {e}");
         return Err("Les commandes de la capture défilante n’ont pas pu s’afficher. Recommencez.".into());
     }
     super::end_session(app); // frozen pixels discarded; never fed into the stitcher
@@ -183,14 +186,14 @@ pub(super) fn start(
         json!({"sessionId":id,"initiator":window.label(),"axis":axis}),
     ) {
         st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        eprintln!("défilante : transition : {e}");
+        log::warn!("défilante : transition : {e}");
         return Err("La capture défilante n’a pas pu démarrer. Recommencez.".into());
     }
     // Restore only this compact HUD. Siblings and frozen desktop stay hidden.
     if let Err(e) = window.show() {
         // Selection is already consumed. Retire only this generation/caller;
         // a reentrant newer session must never be cancelled by this failure.
-        let _ = cancel(app, window, id);
+        crate::logging::check("défilante : annulation après échec d'affichage", cancel(app, window, id));
         return Err(e.to_string());
     }
     // Selection prepares the HUD. No live pixels before Commencer.
@@ -278,7 +281,7 @@ fn arm_timer(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<(), 
     if let Err(e) = spawn {
         let mut guard = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(s) = guard.as_mut() {
-            eprintln!("défilante : minuteur : {e}");
+            log::warn!("défilante : minuteur : {e}");
             fail(app, s, "La capture défilante n’a pas pu démarrer. Annulez puis recommencez.".into());
         }
         return Err(e.to_string());
@@ -470,7 +473,7 @@ fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
                 c.release();
                 if publish {
                     if let Some(w) = b.get_webview_window(&owner) {
-                        let _ = publish_ready(&b, &w, id);
+                        crate::logging::check("défilante : publication", publish_ready(&b, &w, id));
                     }
                 }
             })
@@ -487,7 +490,7 @@ fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
         WORKER.store(false, Ordering::SeqCst);
         clock.release();
         if let Some(s) = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
-            eprintln!("défilante : assemblage : {e}");
+            log::error!("défilante : assemblage : {e}");
             fail(app, s, "La capture défilante n’a pas pu démarrer. Annulez puis recommencez.".into());
         }
     }
@@ -616,8 +619,8 @@ fn publish_ready(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<
                             None,
                         );
                         WORKER.store(false, Ordering::SeqCst);
-                        let _ = b.emit("scroll-ended", json!({"sessionId":id}));
-                        let _ = b.emit("capture-done", json!({"mode":"scroll","rect":rect}));
+                        crate::logging::check("événement « scroll-ended »", b.emit("scroll-ended", json!({"sessionId":id})));
+                        crate::logging::check("événement « capture-done »", b.emit("capture-done", json!({"mode":"scroll","rect":rect})));
                     }
                 }
             });
@@ -632,7 +635,7 @@ fn publish_ready(app: &AppHandle, window: &WebviewWindow, id: String) -> Result<
         let mut guard = st.scroll.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(s) = guard.as_mut() {
             s.busy = false;
-            eprintln!("défilante : assemblage : {e}");
+            log::error!("défilante : assemblage : {e}");
             fail(app, s, "La capture défilante n’a pas pu démarrer. Annulez puis recommencez.".into());
         }
     }
@@ -664,6 +667,6 @@ pub(super) fn cancel(app: &AppHandle, window: &WebviewWindow, id: String) -> Res
     drop(guard);
     hide_hud(window);
     flow(app, json!({"type":"CANCEL"}));
-    let _ = app.emit("scroll-ended", json!({"sessionId":id}));
+    crate::logging::check("événement « scroll-ended »", app.emit("scroll-ended", json!({"sessionId":id})));
     Ok(())
 }

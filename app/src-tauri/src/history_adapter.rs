@@ -122,7 +122,7 @@ pub fn capture(app: &AppHandle, id: u64, at: SystemTime, mode: Mode, png: &Arc<V
         .and_then(|r| r.capture(id, at, mode, png, thumb))
     {
         // This error is also inspectable via native history_status. Capture lives.
-        eprintln!("historique non enregistré : {error:?}");
+        log::error!("historique non enregistré : {error:?}");
     }
 }
 async fn receive(ticket: rt::Ticket) -> Result<Reply, Fault> {
@@ -273,7 +273,7 @@ pub async fn history_pin(
     crate::pinned::quick_pin(app, quick, quick_id)
         .await
         .map_err(|e| {
-            eprintln!("historique : épingler : {e}");
+            log::warn!("historique : épingler : {e}");
             Fault::PinUnavailable
         })
 }

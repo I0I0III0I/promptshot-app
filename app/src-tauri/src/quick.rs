@@ -142,7 +142,7 @@ pub fn prewarm(app: &AppHandle, delay_ms: u64) {
         std::thread::sleep(std::time::Duration::from_millis(delay_ms));
         let b = a.clone();
         let queued = a.run_on_main_thread(move || {
-            if let Err(e) = ensure(&b) { eprintln!("accès rapide : {e}"); }
+            if let Err(e) = ensure(&b) { log::warn!("accès rapide : {e}"); }
         });
         if queued.is_err() { PREPARING.store(false, Ordering::SeqCst); }
     });
@@ -184,7 +184,7 @@ pub(crate) fn push_with_presentation(app: &AppHandle, mode: Mode, rect: Rect, bg
             let k = (672.0 / w as f64).min(420.0 / h as f64).min(1.0);
             let t = image::imageops::thumbnail(&img, ((w as f64 * k).round() as u32).max(1), ((h as f64 * k).round() as u32).max(1));
             let mut out = std::io::Cursor::new(Vec::new());
-            let _ = t.write_to(&mut out, image::ImageFormat::Png);
+            if let Err(e) = t.write_to(&mut out, image::ImageFormat::Png) { log::warn!("accès rapide : vignette : {e}"); }
             out.into_inner()
         }
         None => png.clone(),
@@ -199,11 +199,16 @@ pub(crate) fn push_encoded_with_presentation(app: &AppHandle, mode: Mode, rect: 
     let (w, h) = (rect.w as u32, rect.h as u32);
     let mons = screen::monitors();
     let (cx, cy) = screen::cursor();
-    let monitor = mons.iter().find(|m| m.contains(cx, cy)).or_else(|| mons.iter().find(|m| m.primary)).cloned()
-        .unwrap_or_else(|| mons[0].clone());
+    let monitor = mons.iter().find(|m| m.contains(cx, cy)).or_else(|| mons.iter().find(|m| m.primary))
+        .or_else(|| mons.first()).cloned()
+        // Aucun écran énuméré (changement de configuration en cours) : la carte reprend le rectangle capturé.
+        .unwrap_or_else(|| {
+            log::warn!("accès rapide : aucun écran énuméré, carte placée sur la zone capturée");
+            Monitor { index: 0, name: String::new(), primary: true, x: rect.x, y: rect.y, w: rect.w.max(1), h: rect.h.max(1), scale: 1.0 }
+        });
     // S14 : première capture sans préchauffage (plein écran immédiat) : la fenêtre naît ici ; sa page
     // relit la pile au chargement (quick_list), aucune carte n'est perdue.
-    if let Err(e) = ensure(app) { eprintln!("accès rapide : {e}"); }
+    if let Err(e) = ensure(app) { log::warn!("accès rapide : {e}"); }
     let st = app.state::<QuickState>();
     let id = st.next.fetch_add(1, Ordering::SeqCst) + 1;
     // Arc<Vec> moves each existing buffer without reallocating/copying payload
@@ -252,7 +257,7 @@ fn remember_closed(st: &QuickState, it: Item) {
 fn changed(app: &AppHandle) {
     let list = list(app);
     if list.is_empty() { hide(app); crate::editor::release_pool(app); }
-    let _ = app.emit_to(LABEL, "quick-changed", &list);
+    crate::logging::check("événement « quick-changed »", app.emit_to(LABEL, "quick-changed", &list));
 }
 
 fn list(app: &AppHandle) -> Vec<ItemInfo> {
@@ -309,7 +314,7 @@ pub(crate) fn copy_png(png: &[u8]) -> Result<(), String> {
     arboard::Clipboard::new()
         .and_then(|mut c| c.set_image(arboard::ImageData { width: w as usize, height: h as usize, bytes: img.into_raw().into() }))
         .map_err(|e| {
-            eprintln!("presse-papiers : {e}");
+            log::warn!("presse-papiers : {e}");
             "Le presse-papiers est utilisé par une autre application. Réessayez dans un instant.".to_string()
         })
 }
@@ -331,7 +336,7 @@ pub(crate) fn save_capture(s: &crate::settings::Settings, png: &[u8], at: System
     let dir = PathBuf::from(&s.save_directory);
     std::fs::create_dir_all(&dir).map_err(|e| {
         // Le chemin et le code système restent dans le journal ; l'écran reçoit une phrase.
-        eprintln!("dossier {} : {e}", dir.display());
+        log::warn!("dossier {} : {e}", dir.display());
         match (e.kind(), e.raw_os_error()) {
             (std::io::ErrorKind::PermissionDenied, _) => "Accès refusé au dossier d’enregistrement. Choisissez un autre dossier dans les Réglages.".to_string(),
             (_, Some(39 | 112)) => "Le disque est plein : libérez de l’espace puis réessayez.".to_string(),
@@ -402,7 +407,7 @@ fn try_restore(app: &AppHandle) -> Result<(), String> {
 
 /// Ramène la dernière capture fermée.
 pub fn restore(app: &AppHandle) {
-    if let Err(e) = try_restore(app) { eprintln!("restaurer : {e}"); }
+    if let Err(e) = try_restore(app) { log::warn!("restaurer : {e}"); }
 }
 
 #[tauri::command]
@@ -410,7 +415,7 @@ pub fn quick_restore(app: AppHandle) -> Result<(), String> { try_restore(&app) }
 
 pub fn annotate_last(app: &AppHandle) {
     let id = app.state::<QuickState>().items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).last().map(|i| i.id);
-    if let Some(id) = id { let app=app.clone();tauri::async_runtime::spawn(async move {if let Err(e)=quick_annotate(app,id).await{eprintln!("annoter : {e}");}}); }
+    if let Some(id) = id { let app=app.clone();tauri::async_runtime::spawn(async move {if let Err(e)=quick_annotate(app,id).await{log::warn!("annoter : {e}");}}); }
 }
 
 fn write_drag_png(dir: &std::path::Path, png: &[u8], at: SystemTime) -> Result<PathBuf, String> {
@@ -432,9 +437,9 @@ pub fn quick_drag(app: AppHandle, id: u64, st: State<'_, QuickState>) -> Result<
         let b = a.clone();
         let r = drag::start_drag(&w, drag::DragItem::Files(vec![path]), drag::Image::Raw(thumb.as_ref().clone()), move |res, _| {
             crate::capture::test_hook_pub("drag.json", &json!({ "id": id, "dropped": matches!(res, drag::DragResult::Dropped) }));
-            let _ = b.emit_to(LABEL, "quick-drag-end", id);
+            crate::logging::check("événement « quick-drag-end »", b.emit_to(LABEL, "quick-drag-end", id));
         }, drag::Options::default());
-        if let Err(e) = r { eprintln!("glisser : {e}"); }
+        if let Err(e) = r { log::warn!("glisser : {e}"); }
     }).map_err(|e| e.to_string())
 }
 

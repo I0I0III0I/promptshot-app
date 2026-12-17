@@ -137,10 +137,14 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         items.push((*id, item));
     }
     let icon = scaled(tray_png(light_taskbar, size), size)
-        .or_else(|| app.default_window_icon().cloned())
-        .expect("icône");
-    TrayIconBuilder::with_id(TRAY_ID)
-        .icon(icon)
+        .or_else(|| app.default_window_icon().cloned());
+    let mut builder = TrayIconBuilder::with_id(TRAY_ID);
+    // Icône introuvable (ressource corrompue) : le menu reste installé plutôt que de faire paniquer le démarrage.
+    match icon {
+        Some(icon) => builder = builder.icon(icon),
+        None => log::error!("zone de notification : icône indisponible"),
+    }
+    builder
         .tooltip(tooltip(&settings))
         .menu(&menu)
         .show_menu_on_left_click(true)
@@ -164,7 +168,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             "restore" => crate::quick::restore(app),
             "history" => {
                 if let Err(e) = crate::history_window::show(app) {
-                    eprintln!("historique : {e}");
+                    log::error!("historique : {e}");
                     crate::dialogs::error("L’historique ne s’ouvre pas", "Réessayez dans un instant. Si le problème persiste, redémarrez PromptShot.");
                 }
             }
@@ -231,7 +235,7 @@ fn pin_last(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Err(e) = crate::pinned::quick_pin(app, quick, id).await {
-            eprintln!("épingler : {e}");
+            log::warn!("épingler : {e}");
         }
     });
 }

@@ -22,7 +22,7 @@ pub fn snapshot(app: &AppHandle) -> Settings {
 }
 fn publish(app: &AppHandle, settings: &Settings) {
     *app.state::<RuntimeSettings>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = settings.clone();
-    let _ = app.emit("settings-changed", settings);
+    crate::logging::check("événement « settings-changed »", app.emit("settings-changed", settings));
     crate::tray::refresh(app, settings);
     if let Some(w) = app.get_webview_window("settings") {
         // Mica suit le thème de la fenêtre, pas le CSS : on l'aligne sur le thème choisi.
@@ -38,7 +38,7 @@ fn window_theme(theme: &str) -> Option<tauri::Theme> {
 }
 
 pub fn report_error(error: &str) {
-    eprintln!("réglages : {error}");
+    log::error!("réglages : {error}");
     crate::dialogs::error("Réglages indisponibles", error);
 }
 
@@ -142,7 +142,7 @@ pub fn open_folder(app: AppHandle, kind: String) -> Result<(), String> {
         _ => return Err("Dossier inconnu.".into()),
     };
     fs::create_dir_all(&dir).map_err(|e| {
-        eprintln!("réglages : ouvrir {} : {e}", dir.display());
+        log::warn!("réglages : ouvrir {} : {e}", dir.display());
         "Ce dossier n’est pas accessible.".to_string()
     })?;
     std::process::Command::new("explorer.exe")
@@ -150,7 +150,7 @@ pub fn open_folder(app: AppHandle, kind: String) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| {
-            eprintln!("réglages : explorer : {e}");
+            log::warn!("réglages : explorer : {e}");
             "L’Explorateur n’a pas pu s’ouvrir.".to_string()
         })
 }
@@ -402,7 +402,7 @@ fn decode(text: &str) -> Result<Settings, String> {
     Ok(s)
 }
 fn io_error(context: &str, e: impl std::fmt::Display) -> String {
-    eprintln!("réglages : {context} : {e}");
+    log::error!("réglages : {context} : {e}");
     format!("{context} : le fichier de réglages n’est pas accessible.")
 }
 fn load(path: &Path) -> Result<Settings, String> {
@@ -532,13 +532,13 @@ fn reserve(app: &AppHandle, shortcut: Shortcut) -> Result<(), String> {
             }
         })
         .map_err(|e| {
-            eprintln!("raccourci {shortcut:?} : {e}");
+            log::warn!("raccourci {shortcut:?} : {e}");
             "conflict".to_string()
         })
 }
 fn release(app: &AppHandle, shortcut: Shortcut) -> Result<(), String> {
     app.global_shortcut().unregister(shortcut).map_err(|e| {
-        eprintln!("raccourci {shortcut:?} (libération) : {e}");
+        log::warn!("raccourci {shortcut:?} (libération) : {e}");
         "release".to_string()
     })
 }
@@ -554,7 +554,7 @@ fn run(app: &AppHandle, action: Action) {
         Action::Text => crate::capture::trigger_all_in_one_with(app, crate::capture::AioStart::Text, 0),
         Action::History => {
             if let Err(e) = crate::history_window::show(app) {
-                eprintln!("historique : {e}");
+                log::warn!("historique : {e}");
             }
         }
     }
@@ -663,7 +663,7 @@ pub fn open_history(app: AppHandle) -> Result<(), String> {
     let handle = app.clone();
     app.run_on_main_thread(move || {
         if let Err(e) = crate::history_window::show(&handle) {
-            eprintln!("historique : {e}");
+            log::warn!("historique : {e}");
         }
     })
     .map_err(|e| e.to_string())
@@ -892,7 +892,7 @@ pub fn set_settings(app: AppHandle, mut settings: Settings) -> Result<Settings, 
 }
 
 fn startup_error(e: String) -> String {
-    eprintln!("réglages : démarrage Windows : {e}");
+    log::warn!("réglages : démarrage Windows : {e}");
     "Windows a refusé de modifier le lancement au démarrage.".into()
 }
 
@@ -928,7 +928,7 @@ fn commit_with_effects(
             Ok(())
         };
         // Technical rollback details go to the log; the user gets the cause only.
-        eprintln!("réglages : annulation après « {e} » ; raccourcis : {sc:?}, démarrage : {boot:?}");
+        log::error!("réglages : annulation après « {e} » ; raccourcis : {sc:?}, démarrage : {boot:?}");
         return Err(match (sc, boot) {
             (Ok(()), Ok(())) => e,
             _ => format!("{e} Redémarrez PromptShot pour rétablir l’état précédent."),

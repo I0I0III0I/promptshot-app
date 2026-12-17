@@ -1,4 +1,5 @@
 //! PromptShot : socle de l'application (zone de notification, raccourci global, navigation).
+mod logging;
 mod qa;
 mod history_policy;
 mod history_store;
@@ -56,7 +57,9 @@ pub const WEBVIEW_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartSc
 
 /// Événement de navigation envoyé au reducer appFlow porté par la fenêtre « hub ».
 pub fn flow(app: &AppHandle, event: serde_json::Value) {
-    let _ = app.emit_to("hub", "flow", event);
+    if let Err(e) = app.emit_to("hub", "flow", event) {
+        log::warn!("navigation : événement non transmis au hub : {e}");
+    }
 }
 
 
@@ -79,6 +82,9 @@ fn quick_origin<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
     }
 }
 pub fn run() {
+    // Journal et crochet de panique avant tout le reste : rien ne se perd au démarrage.
+    logging::init();
+    log::info!("PromptShot {} : démarrage", env!("CARGO_PKG_VERSION"));
     let mut context = tauri::generate_context!();
     test_webview_profile::prepare(&mut context, crate::qa::var_os("PROMPTSHOT_TEST_OUT"))
         .expect("profil WebView de test invalide : lancement refusé");
@@ -230,6 +236,11 @@ pub fn run() {
         ])
         .setup(move |app| {
             capture::trace("setup: début");
+            // Dossier de logs de l'application (%LOCALAPPDATA%\<identifiant>\logs, ou racine des bancs de test).
+            match tauri::Manager::path(app).app_log_dir() {
+                Ok(dir) => logging::attach_dir(dir),
+                Err(e) => log::warn!("journal : dossier de logs introuvable : {e}"),
+            }
             history_adapter::initialize(app.handle(), private_history_root);
             // Réglages d'abord : le menu de notification affiche les raccourcis enregistrés.
             match settings::initialize(app.handle()) {

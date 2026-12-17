@@ -212,7 +212,7 @@ pub fn pending(app: &AppHandle, label: &str) -> Option<serde_json::Value> {
     app.state::<ProjectState>()
         .windows
         .lock()
-        .unwrap()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(label)
         .map(|p| serde_json::to_value(&p.assignment).unwrap())
 }
@@ -220,7 +220,7 @@ pub fn forget(app: &AppHandle, label: &str) {
     app.state::<ProjectState>()
         .windows
         .lock()
-        .unwrap()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .remove(label);
 }
 fn open_path(app: &AppHandle, path: &Path) -> Result<(), String> {
@@ -251,7 +251,7 @@ pub fn handle_launch(app: &AppHandle, args: &[String], cwd: &Path) -> bool {
     std::thread::spawn(move || {
         for path in paths {
             if let Err(e) = open_path(&app, &path) {
-                eprintln!("projet {} : {e}", path.display());
+                log::error!("projet {} : {e}", path.display());
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 crate::dialogs::error(
                     "Impossible d’ouvrir ce projet",
@@ -292,7 +292,7 @@ pub fn project_reject(app: AppHandle, window: tauri::WebviewWindow) {
     if let Some(p) = st.windows.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(window.label()) {
         st.rejected
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(PathBuf::from(p.assignment.path));
     };
 }
@@ -319,7 +319,7 @@ pub async fn project_save(
         let current = st
             .windows
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&label)
             .filter(|p| p.accepted)
             .map(|p| p.assignment.clone());

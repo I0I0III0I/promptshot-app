@@ -54,7 +54,7 @@ fn finish(result: Outcome) {
 pub fn cancel_owner(owner: &str) {
     let matches = SESSION
         .lock()
-        .unwrap()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()
         .is_some_and(|s| s.owner == owner);
     if matches {
@@ -74,7 +74,7 @@ pub fn cancel_screen_color(
     app.run_on_main_thread(move || {
         let matches = SESSION
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .is_some_and(|s| owns(&s.owner, &s.request, &owner, &request));
         if matches {
@@ -150,7 +150,7 @@ fn start(owner: String, request: String, sender: mpsc::Sender<Outcome>) {
         });
         let mons: Vec<_> = SESSION
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .unwrap()
             .frames
