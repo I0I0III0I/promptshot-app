@@ -85,9 +85,5 @@ jobs:
       - name: Installation de cargo-audit
         run: cargo install cargo-audit --locked
 
-      # Non bloquant tant que Cargo.lock n'est pas mis à jour : au 17/12/2026, cargo audit signale
-      # serde_json 1.0.154 (< 1.0.157), url 2.5.8 (< 2.5.9) et cookie 0.18.2 (< 0.18.3).
-      # Retirer continue-on-error une fois `cargo update -p serde_json -p url -p cookie` commité.
       - name: Audit des dépendances (RustSec)
-        continue-on-error: true
         run: cargo audit

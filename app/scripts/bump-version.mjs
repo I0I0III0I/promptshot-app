@@ -20,19 +20,19 @@ const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[
 const targets = [
   {
     file: 'package.json',
-    pattern: /^(\{\s*?\r?\n(?:[^\n]*\r?\n)*?  "version": ")([^"]+)(")/,
+    pattern: /^(\{\s*?\r?\n(?:[^\n]*\r?\n)*? {2}"version": ")([^"]+)(")/,
     read: (text) => JSON.parse(text).version,
   },
   {
     file: 'package-lock.json',
     optional: true,
-    pattern: /^(\{\s*?\r?\n(?:[^\n]*\r?\n)*?  "version": ")([^"]+)(")/,
+    pattern: /^(\{\s*?\r?\n(?:[^\n]*\r?\n)*? {2}"version": ")([^"]+)(")/,
     read: (text) => JSON.parse(text).version,
   },
   {
     file: 'package-lock.json',
     optional: true,
-    pattern: /(\r?\n    "": \{\r?\n(?:      [^\n]*\r?\n)*?      "version": ")([^"]+)(")/,
+    pattern: /(\r?\n {4}"": \{\r?\n(?: {6}[^\n]*\r?\n)*? {6}"version": ")([^"]+)(")/,
     read: (text) => JSON.parse(text).packages?.['']?.version,
   },
   {
@@ -48,7 +48,7 @@ const targets = [
   },
   {
     file: 'src-tauri/tauri.conf.json',
-    pattern: /^(\{\s*?\r?\n(?:[^\n]*\r?\n)*?  "version": ")([^"]+)(")/,
+    pattern: /^(\{\s*?\r?\n(?:[^\n]*\r?\n)*? {2}"version": ")([^"]+)(")/,
     read: (text) => JSON.parse(text).version,
   },
 ];
