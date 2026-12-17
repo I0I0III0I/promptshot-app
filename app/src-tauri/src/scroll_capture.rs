@@ -344,7 +344,9 @@ fn process_sample(
     core.sample(at, rgb)
 }
 fn status_of(s: &Live, core: &Auto) -> &'static str {
-    if s.stop_at.is_some() {
+    if core.full() {
+        "full"
+    } else if s.stop_at.is_some() {
         "finishing"
     } else if core.quarantined_now() {
         "lost"

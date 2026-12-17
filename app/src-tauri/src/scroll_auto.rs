@@ -46,6 +46,8 @@ pub struct Auto {
     failed: Option<String>,
     cancelled: bool,
     settled: bool,
+    /// Taille maximale du raster atteinte : on garde ce qui est assemblé et on publie.
+    full: bool,
     pub samples: usize,
     pub moves: usize,
     pub quarantined: usize,
@@ -69,6 +71,7 @@ impl Auto {
             failed: None,
             cancelled: false,
             settled: false,
+            full: false,
             samples: 0,
             moves: 0,
             quarantined: 0,
@@ -120,6 +123,10 @@ impl Auto {
     /// Caller supplies one fresh sample only when due. No target offsets accepted.
     pub fn sample(&mut self, now: u64, rgb: Vec<u8>) -> Result<(), String> {
         self.live()?;
+        if self.full {
+            // Résultat plein : plus rien n'est acquis, la publication est déjà admissible.
+            return Ok(());
+        }
         if self.previous.is_some_and(|t| now < t) || now < self.started {
             return self.fail("nonmonotonic clock");
         }
@@ -161,12 +168,17 @@ impl Auto {
             // Confirmation : la vue provisoire raccorde exactement à la vue courante.
             if let Ok(next) = register(axis, w, h, &pending, &view) {
                 if self.moves >= MAX_MOVES {
-                    return self.fail("move capacity");
+                    self.cap();
+                    return Ok(());
                 }
-                match self.core.as_mut().unwrap().commit(pending, d) {
-                    Ok(()) => self.moves += 1,
-                    Err(Error::Bounds) => {
-                        return self.fail("Image trop grande (8192 px par côté, 16 Mpx maximum) : terminez plus tôt.")
+                match self.core.as_mut().unwrap().commit_capped(pending, d) {
+                    Ok(full) => {
+                        self.moves += 1;
+                        if full {
+                            // Taille maximale : on garde l'image jusqu'ici au lieu de bloquer.
+                            self.cap();
+                            return Ok(());
+                        }
                     }
                     Err(_) => return self.fail("commit refused"),
                 }
@@ -201,6 +213,17 @@ impl Auto {
         }
         Ok(())
     }
+    fn cap(&mut self) {
+        self.full = true;
+        self.pending = None;
+        self.seed = None;
+        self.lost = None;
+        self.settled = true;
+    }
+    /// Taille maximale atteinte : l'image assemblée jusqu'ici est publiée telle quelle.
+    pub fn full(&self) -> bool {
+        self.full
+    }
     /// Stop means finish after a stable tail, never infer target-end from duplicates.
     pub fn request_stop(&mut self, now: u64) -> Result<(), String> {
         self.live()?;
@@ -221,6 +244,9 @@ impl Auto {
         self.core.is_some() && self.lost.is_some()
     }
     pub fn ready(&self) -> bool {
+        if self.full {
+            return self.moves > 0 && self.failed.is_none() && !self.cancelled && self.core.is_some();
+        }
         self.stop_at.is_some()
             && self.settled
             && self.pending.is_none()
@@ -500,17 +526,33 @@ mod tests {
     }
 
     #[test]
-    fn raster_bound_is_reported_clearly() {
-        let mut r = Run::new(Axis::Vertical);
-        let mut p = 0;
-        r.all(&[0, 0]);
-        let err = loop {
-            p += 144;
-            if let Err(e) = r.at(p) {
-                break e;
+    fn raster_bound_keeps_the_image_at_max_size_instead_of_failing() {
+        for axis in [Axis::Vertical, Axis::Horizontal] {
+            let (w, h) = dims(axis);
+            let mut r = Run::new(axis);
+            r.all(&[0, 0]);
+            let mut p = 0;
+            // Défile bien au-delà de la borne (8192 px) : jamais d'erreur, l'image se fige pleine.
+            while !r.a.full() {
+                p += 137;
+                r.at(p).unwrap();
+                assert!(p < 20_000, "la borne n'a jamais été atteinte");
             }
-        };
-        assert!(err.contains("trop grande"), "{err}");
+            assert!(r.a.ready(), "plein = publiable sans Terminer");
+            // Les vues suivantes sont ignorées sans erreur.
+            r.at(p + 50).unwrap();
+            let out = r.a.finish().unwrap();
+            let (ew, eh) = match axis {
+                Axis::Vertical => (w, 8192),
+                Axis::Horizontal => (8192, h),
+            };
+            assert_eq!((out.width, out.height), (ew, eh));
+            let truth = match axis {
+                Axis::Vertical => page(w, 8192, 0, 0),
+                Axis::Horizontal => page(8192, h, 0, 0),
+            };
+            assert!(out.rgb == truth, "pixels exacts jusqu'à la borne ({axis:?})");
+        }
     }
 
     /// Mesure (hors suite) : `cargo test --release --lib mesure_registration -- --ignored --nocapture`.

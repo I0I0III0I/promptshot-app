@@ -36,11 +36,12 @@ export function ScrollCapture({ sessionId, axis = 'vertical' }: { sessionId: str
       setLost(p.status === 'lost');
       switch (p.status) {
         case 'error': setFailed(true); setError(friendly(p.error, 'La capture défilante a échoué. Annulez puis recommencez.')); break;
-        case 'finishing': pending.current = true; setBusy(true); break;
+        case 'finishing': pending.current = true; setBusy(true); setStatus(''); break;
         case 'prepared': setListening(false); break;
         case 'moved': setListening(true); setMoved(true); setStatus(''); break;
         case 'quarantine': setStatus('Contenu en mouvement : vérification…'); break;
         case 'lost': setListening(true); setStatus(''); break;
+        case 'full': pending.current = true; setBusy(true); setStatus('Taille maximale atteinte (8192 px) : l’image est enregistrée jusqu’ici.'); break;
         case 'no_motion': setStatus('Aucun défilement détecté. Défilez, ou terminez.'); break;
         default: setListening(true); setStatus('');
       }
@@ -80,7 +81,7 @@ export function ScrollCapture({ sessionId, axis = 'vertical' }: { sessionId: str
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
   });
   const back = axis === 'horizontal' ? 'revenez un peu vers la gauche' : 'remontez un peu';
-  const message = busy ? 'Assemblage de l’image…'
+  const message = busy ? status || 'Assemblage de l’image…'
     : lost ? `Raccord perdu : ${back} jusqu’à la fin de l’aperçu, puis reprenez ${arrow}.`
     : status || (moved ? `Continuez ${arrow}, puis Terminer.` : listening ? `Faites défiler ${arrow} : la capture démarre au premier cran.` : 'Préparation…');
   const size = view.extent ? `${fmt(view.extent[0])} × ${fmt(view.extent[1])} px` : '';

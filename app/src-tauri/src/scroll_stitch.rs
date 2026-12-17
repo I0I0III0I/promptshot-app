@@ -246,21 +246,27 @@ impl Stitcher {
         &self.last
     }
     fn append(&mut self, rgb: &[u8], d: usize) -> Result<(), Error> {
+        self.append_part(rgb, d, d)
+    }
+    /// Ajoute les `keep` premières lignes (colonnes en horizontal) de la bande nouvelle de `d`
+    /// lignes : elles sont contiguës au résultat, donc `keep < d` tronque sans trou.
+    fn append_part(&mut self, rgb: &[u8], d: usize, keep: usize) -> Result<(), Error> {
         let (w, h) = (self.w, self.h);
+        let keep = keep.min(d);
         let (nw, nh) = match self.axis {
-            Axis::Vertical => (w, self.count + d),
-            Axis::Horizontal => (self.count + d, h),
+            Axis::Vertical => (w, self.count + keep),
+            Axis::Horizontal => (self.count + keep, h),
         };
         checked_len(nw, nh)?;
         let add = match self.axis {
-            Axis::Vertical => d * w * 3,
-            Axis::Horizontal => d * h * 3,
+            Axis::Vertical => keep * w * 3,
+            Axis::Horizontal => keep * h * 3,
         };
         self.data.try_reserve(add).map_err(|_| Error::Bounds)?;
         match self.axis {
-            Axis::Vertical => self.data.extend_from_slice(&rgb[(h - d) * w * 3..]),
+            Axis::Vertical => self.data.extend_from_slice(&rgb[(h - d) * w * 3..(h - d + keep) * w * 3]),
             Axis::Horizontal => {
-                for x in w - d..w {
+                for x in w - d..w - d + keep {
                     for y in 0..h {
                         let p = (y * w + x) * 3;
                         self.data.extend_from_slice(&rgb[p..p + 3]);
@@ -268,7 +274,7 @@ impl Stitcher {
                 }
             }
         }
-        self.count += d;
+        self.count += keep;
         Ok(())
     }
     pub fn push(&mut self, w: usize, h: usize, rgb: &[u8]) -> Result<Progress, Error> {
@@ -302,6 +308,37 @@ impl Stitcher {
         self.append(&view.rgb, d)?;
         self.last = view;
         Ok(())
+    }
+    /// Lignes (colonnes en horizontal) encore admissibles avant la borne du raster
+    /// (8192 px par côté, 16 Mpx).
+    pub fn room(&self) -> usize {
+        let across = match self.axis {
+            Axis::Vertical => self.w,
+            Axis::Horizontal => self.h,
+        };
+        8192usize.min(16 * 1024 * 1024 / across.max(1)).saturating_sub(self.count)
+    }
+    /// Comme `commit`, mais à la borne du raster n'engage que le début de la bande nouvelle
+    /// qui tient encore (pixels prouvés, contigus) au lieu de refuser. Renvoie `true` quand le
+    /// résultat a atteint la taille maximale.
+    pub fn commit_capped(&mut self, view: View, d: usize) -> Result<bool, Error> {
+        let room = self.room();
+        if d <= room {
+            self.commit(view, d)?;
+            return Ok(self.room() == 0);
+        }
+        if self.cancelled {
+            return Err(Error::Cancelled);
+        }
+        if view.rgb.len() != self.last.rgb.len() || view.lines.len() != self.last.lines.len() {
+            return Err(Error::Shape);
+        }
+        if !matches(self.axis, self.w, self.h, &self.last, &view, d) {
+            return Err(Error::NoOverlap);
+        }
+        self.append_part(&view.rgb, d, room)?;
+        self.last = view;
+        Ok(true)
     }
     /// C5 : taille cumulée actuelle (pixels physiques).
     pub fn size(&self) -> (usize, usize) {

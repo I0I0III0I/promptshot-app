@@ -107,6 +107,17 @@ it('compact bar shows the whole, short error with every instruction and no nativ
   expect(button('Annuler').disabled).toBe(false);
  }finally{Object.defineProperty(window,'innerHeight',{value:tall,configurable:true});}
 });
+// Taille maximale atteinte : l'image est gardée et publiée, sans message d'erreur.
+it('keeps the image at max size: explains it, no error, Terminer no longer needed',async()=>{
+ await send('scroll-started',{sessionId:'42',initiator:'overlay-0'});
+ await send('scroll-progress',{sessionId:'42',status:'moved'});
+ await send('scroll-progress',{sessionId:'42',status:'full'});
+ expect(host.querySelector('[role="status"]')?.textContent).toContain('Taille maximale atteinte');
+ expect(host.querySelector('[role="alert"]')).toBeNull();
+ expect(button('Terminer').disabled).toBe(true);
+ await act(async()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'})));
+ expect(native.invoke.mock.calls.some(([c])=>c==='scroll_stop')).toBe(false);
+});
 // Raccord perdu (défilement trop rapide, retour arrière) : récupérable, Terminer bloqué tant qu'il manque.
 it('explains a lost overlap, blocks Terminer until the native core recovers, then re-enables it',async()=>{
  await send('scroll-started',{sessionId:'42',initiator:'overlay-0'});
