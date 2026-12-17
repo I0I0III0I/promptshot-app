@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>PromptShot — Scrollbar liquide</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./promptshot.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#050506}
+.gs-bar{position:relative;flex:none;cursor:pointer;outline:none;border-radius:8px;touch-action:none}
+.gs-bar.is-held{cursor:grabbing}
+.gs-bar:focus{outline:none}
+.gs-bar:focus-visible{box-shadow:0 0 0 2px var(--focus)}
+.gs-line{position:absolute;background:var(--line-2);border-radius:1px;transition:background-color 140ms cubic-bezier(.2,.8,.2,1)}
+.gs-bar:hover .gs-line,.gs-bar.is-held .gs-line{background:var(--s4)}
+.gs-goo{position:absolute;inset:0;filter:url(#ps-goo-m);pointer-events:none}
+.gs-thumb,.gs-drop{position:absolute;background:var(--sel);border-radius:999px}
+.gs-row{display:flex;align-items:center;gap:12px;height:44px;padding:0 12px;border-bottom:1px solid var(--line)}
+.gs-tile{flex:none;width:200px;height:132px;margin-right:12px;border-radius:8px;position:relative;overflow:hidden;box-shadow:0 0 0 1px rgba(255,255,255,.06)}
+.gs-mini{position:relative;width:100%;height:48px}
+@media (prefers-reduced-motion:reduce){.gs-thumb{transition:none !important}}
+</style>
+</helmet>
+<div class="{{ rootCls }}" style="width: 1440px; min-height: 1200px; background: var(--grad-app); color: var(--tx); font-family: 'Geist', system-ui, sans-serif">
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+  <filter id="ps-goo-m" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur in="SourceGraphic" stdDeviation="4.2" result="b"></feGaussianBlur><feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -8" result="g"></feColorMatrix><feComposite in="SourceGraphic" in2="g" operator="atop"></feComposite></filter>
+</svg>
+<div style="padding: 64px; display: flex; flex-direction: column; gap: 40px">
+
+  <header class="doc-head">
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      <p class="t-cap">06 · Scrollbar liquide</p>
+      <h1 class="t-h1">Un fluide aimanté sous le curseur.</h1>
+      <p class="t-sm t-3" style="max-width: 600px">Maintenez le clic sur une barre : la partie saisie devient une bulle, le reste éclate. Restez immobile, les fragments reviennent lentement se fondre dans la bulle. Glissez, ils suivent avec du retard sans jamais trop s’éloigner. Relâchez, la barre se reforme.</p>
+    </div>
+    <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 10px">
+      <div class="ps-seg" role="group" aria-label="Thème">
+        <sc-for list="{{ themes }}" as="t" hint-placeholder-count="2"><button class="{{ t.cls }}" onClick="{{ t.pick }}"><i class="i i-14 {{ t.icon }}" aria-hidden="true"></i>{{ t.label }}</button></sc-for>
+      </div>
+      <span class="spec">accent : {{ accentName }}</span>
+    </div>
+  </header>
+
+  <div style="display: grid; grid-template-columns: 520px minmax(0, 1fr); gap: 32px; align-items: start">
+
+    <!-- Vertical -->
+    <section class="ps-card" style="background: var(--s1); overflow: hidden">
+      <div style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--line)">
+        <i class="i i-history" aria-hidden="true"></i><span class="t-body" style="font-weight: 500">Historique</span>
+        <span class="t-mono t-3" style="margin-left: auto; font-size: 11px">{{ v.pct }} %</span>
+      </div>
+      <div style="display: flex; gap: 2px; padding: 8px 4px 8px 0">
+        <div id="gs-list" style="flex: 1; min-width: 0; height: 480px; overflow: hidden; position: relative" onWheel="{{ onWheelV }}">
+          <div style="transform: translateY({{ v.scroll }}px); will-change: transform">
+            <sc-for list="{{ rows }}" as="r" hint-placeholder-count="12">
+              <div class="gs-row"><span style="width: 28px; height: 20px; border-radius: 4px; flex: none; background: {{ r.bg }}"></span><i class="i i-14 t-3 {{ r.icon }}" aria-hidden="true"></i><span class="t-sm t-trunc" style="flex: 1">{{ r.name }}</span><span class="t-mono t-3" style="font-size: 11px">{{ r.meta }}</span></div>
+            </sc-for>
+          </div>
+        </div>
+        <div class="{{ v.barCls }}" style="width: 32px; height: 480px" role="scrollbar" aria-orientation="vertical" aria-controls="gs-list" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ v.pct }}" aria-label="Défilement vertical" tabIndex="0"
+             onMouseDown="{{ onDownV }}" onWheel="{{ onWheelV }}" onKeyDown="{{ onKeyV }}" onMouseEnter="{{ onEnterV }}" onMouseLeave="{{ onLeaveV }}">
+          <div class="gs-line" style="left: 15px; top: 0; width: 2px; height: 480px"></div>
+          <div class="gs-goo">
+            <sc-if value="{{ v.showThumb }}" hint-placeholder-val="{{ true }}"><span class="gs-thumb" style="top: {{ v.tA }}px; height: {{ v.tLen }}px; width: {{ v.tW }}px; left: {{ v.tC }}px; transition: {{ v.trans }}"></span></sc-if>
+            <sc-if value="{{ v.held }}" hint-placeholder-val="{{ false }}"><span class="gs-drop" style="left: {{ v.bx }}px; top: {{ v.by }}px; width: {{ v.bd }}px; height: {{ v.bd }}px; transform: scale({{ v.sx }}, {{ v.sy }})"></span></sc-if>
+            <sc-for list="{{ v.frags }}" as="d" hint-placeholder-count="0"><span class="gs-drop" style="left: {{ d.x }}px; top: {{ d.y }}px; width: {{ d.w }}px; height: {{ d.h }}px; border-radius: {{ d.br }}; transform: rotate({{ d.rot }}deg) scale({{ d.sx }}, {{ d.sy }})"></span></sc-for>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div style="display: flex; flex-direction: column; gap: 32px; min-width: 0">
+      <!-- Horizontal -->
+      <section class="ps-card" style="background: var(--s1); overflow: hidden">
+        <div style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--line)">
+          <i class="i i-image" aria-hidden="true"></i><span class="t-body" style="font-weight: 500">Combiner · images récentes</span>
+          <span class="t-mono t-3" style="margin-left: auto; font-size: 11px">{{ h.pct }} %</span>
+        </div>
+        <div id="gs-strip" style="height: 160px; overflow: hidden; position: relative; padding-top: 16px" onWheel="{{ onWheelH }}">
+          <div style="display: flex; transform: translateX({{ h.scroll }}px); will-change: transform">
+            <sc-for list="{{ tiles }}" as="t" hint-placeholder-count="4">
+              <div class="gs-tile" style="background: {{ t.bg }}"><div style="position: absolute; left: 12px; top: 12px; width: 50%; height: 8px; border-radius: 2px; background: rgba(255,255,255,.22)"></div><div style="position: absolute; left: 12px; right: 12px; bottom: 12px; height: 46%; border-radius: 4px; background: rgba(5,5,6,.18)"></div><span class="t-mono" style="position: absolute; right: 8px; top: 8px; font-size: 11px; color: rgba(255,255,255,.85)">{{ t.n }}</span></div>
+            </sc-for>
+          </div>
+        </div>
+        <div style="padding: 0 0 8px">
+          <div class="{{ h.barCls }}" style="width: 760px; height: 32px" role="scrollbar" aria-orientation="horizontal" aria-controls="gs-strip" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ h.pct }}" aria-label="Défilement horizontal" tabIndex="0"
+               onMouseDown="{{ onDownH }}" onWheel="{{ onWheelH }}" onKeyDown="{{ onKeyH }}" onMouseEnter="{{ onEnterH }}" onMouseLeave="{{ onLeaveH }}">
+            <div class="gs-line" style="top: 15px; left: 0; height: 2px; width: 760px"></div>
+            <div class="gs-goo">
+              <sc-if value="{{ h.showThumb }}" hint-placeholder-val="{{ true }}"><span class="gs-thumb" style="left: {{ h.tA }}px; width: {{ h.tLen }}px; height: {{ h.tW }}px; top: {{ h.tC }}px; transition: {{ h.trans }}"></span></sc-if>
+              <sc-if value="{{ h.held }}" hint-placeholder-val="{{ false }}"><span class="gs-drop" style="left: {{ h.bx }}px; top: {{ h.by }}px; width: {{ h.bd }}px; height: {{ h.bd }}px; transform: scale({{ h.sx }}, {{ h.sy }})"></span></sc-if>
+              <sc-for list="{{ h.frags }}" as="d" hint-placeholder-count="0"><span class="gs-drop" style="left: {{ d.x }}px; top: {{ d.y }}px; width: {{ d.w }}px; height: {{ d.h }}px; border-radius: {{ d.br }}; transform: rotate({{ d.rot }}deg) scale({{ d.sx }}, {{ d.sy }})"></span></sc-for>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Spéc -->
+      <section style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px">
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <p class="t-cap">Anatomie</p>
+          <div class="ps-row" style="min-height: 26px"><span class="ps-row__label">Zone cliquable</span><span class="t-mono">32 px</span></div>
+          <div class="ps-row" style="min-height: 26px"><span class="ps-row__label">Pouce repos / survol</span><span class="t-mono">10 / 12 px</span></div>
+          <div class="ps-row" style="min-height: 26px"><span class="ps-row__label">Bulle saisie</span><span class="t-mono">Ø 18 → 28 px</span></div>
+          <div class="ps-row" style="min-height: 26px"><span class="ps-row__label">Fragments</span><span class="t-mono">5 – 10 · Ø 5 – 17 px · 5 formes</span></div>
+          <div class="ps-row" style="min-height: 26px"><span class="ps-row__label">Étirement de la bulle</span><span class="t-mono">jusqu’à ×1,45</span></div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <p class="t-cap">Aimantation</p>
+          <div class="ps-row" style="min-height: 26px"><span class="ps-row__label">Rappel vers la bulle</span><span class="t-mono">k 16 · c 4,5</span></div>
+          <div class="ps-row" style="min-height: 26px"><span class="ps-row__label">Écart max</span><span class="t-mono">40 px + 19 px par rang</span></div>
+          <div class="ps-row" style="min-height: 26px"><span class="ps-row__label">Dispersion immobile</span><span class="t-mono">−45 px/s</span></div>
+          <div class="ps-row" style="min-height: 26px"><span class="ps-row__label">Dispersion en mouvement</span><span class="t-mono">−4 px/s</span></div>
+          <div class="ps-row" style="min-height: 26px"><span class="ps-row__label">Reformation au relâché</span><span class="t-mono">320 ms</span></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- États statiques -->
+  <section style="display: flex; flex-direction: column; gap: 16px">
+    <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px"><p class="t-cap">États · équivalents statiques</p><span class="spec">prefers-reduced-motion : barre classique, sans bulle ni fragment</span></div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px">
+      <div class="ps-card" style="background: var(--s1); padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <div class="gs-mini"><div class="gs-line" style="top: 23px; left: 0; height: 2px; width: 100%"></div><div class="gs-goo"><span class="gs-thumb" style="left: 28%; width: 40%; height: 10px; top: 19px"></span></div></div>
+        <div><p class="t-sm" style="font-weight: 500">Repos</p><p class="spec">pouce 10 px</p></div>
+      </div>
+      <div class="ps-card" style="background: var(--s1); padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <div class="gs-mini"><div class="gs-line" style="top: 23px; left: 0; height: 2px; width: 100%; background: var(--s4)"></div><div class="gs-goo"><span class="gs-drop" style="left: calc(48% - 9px); top: 15px; width: 18px; height: 18px"></span><span class="gs-drop" style="left: 22%; top: 8px; width: 11px; height: 11px"></span><span class="gs-drop" style="left: 32%; top: 28px; width: 10px; height: 10px"></span><span class="gs-drop" style="left: 62%; top: 6px; width: 12px; height: 12px"></span><span class="gs-drop" style="left: 74%; top: 27px; width: 10px; height: 10px"></span></div></div>
+        <div><p class="t-sm" style="font-weight: 500">Saisie · éclatement</p><p class="spec">bulle Ø 18 + fragments dispersés</p></div>
+      </div>
+      <div class="ps-card" style="background: var(--s1); padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <div class="gs-mini"><div class="gs-line" style="top: 23px; left: 0; height: 2px; width: 100%; background: var(--s4)"></div><div class="gs-goo"><span class="gs-drop" style="left: 76%; top: 13px; width: 22px; height: 22px; transform: scale(1.3, .88)"></span><span class="gs-drop" style="left: 64%; top: 16px; width: 15px; height: 11px; border-radius: 42% 58% 63% 37% / 55% 43% 57% 45%"></span><span class="gs-drop" style="left: 55%; top: 21px; width: 6px; height: 6px"></span><span class="gs-drop" style="left: 45%; top: 17px; width: 12px; height: 14px; border-radius: 50% 50% 50% 50% / 64% 64% 36% 36%; transform: rotate(-20deg)"></span><span class="gs-drop" style="left: 34%; top: 22px; width: 5px; height: 5px"></span><span class="gs-drop" style="left: 22%; top: 19px; width: 11px; height: 8px; border-radius: 62% 38% 46% 54% / 48% 62% 38% 52%"></span><span class="gs-drop" style="left: 10%; top: 22px; width: 4px; height: 4px"></span></div></div>
+        <div><p class="t-sm" style="font-weight: 500">Glisser · traînée aimantée</p><p class="spec">retard + écart max, ponts liquides</p></div>
+      </div>
+      <div class="ps-card" style="background: var(--s1); padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <div class="gs-mini"><div class="gs-line" style="top: 23px; left: 0; height: 2px; width: 100%"></div><div class="gs-goo"><span class="gs-thumb" style="left: 34%; width: 28%; height: 14px; top: 17px"></span><span class="gs-drop" style="left: 64%; top: 18px; width: 11px; height: 11px"></span></div></div>
+        <div><p class="t-sm" style="font-weight: 500">Relâché · reformation</p><p class="spec">la bulle s’allonge en pouce</p></div>
+      </div>
+    </div>
+  </section>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1200}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { theme: 'dark', frame: 0 };
+    this.reduced = typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.T = 32;
+    this.ax = { v: this.mk(), h: this.mk() };
+    this.raf = null; this.last = 0; this.uid = 0; this.drag = null; this.lastShed = { v: 0, h: 0 };
+    this.tick = this.tick.bind(this);
+  }
+  mk() { return { s: 0, held: false, b: 0, bl: 0, vb: 0, rb: 9, spread: 0, frags: [], hover: false, reform: 1, rfB: 0, rfD: 18, grab: 0, q: 0, ql: 0, pulse: 0, trail: 0, dir: 0 }; }
+
+  /* Fragments : tailles très variées et formes organiques (ellipses, gouttes, blobs). */
+  fragSize(i) { const R = [7.5, 3, 5.5, 2.5, 6.8, 4, 3.4, 6.2, 2.8, 5]; return R[i % R.length] * (0.85 + Math.random() * 0.3); }
+  fragShape(r) {
+    const aspect = 0.6 + Math.random() * 1;
+    const SH = ['50%', '42% 58% 63% 37% / 55% 43% 57% 45%', '50% 50% 50% 50% / 64% 64% 36% 36%', '62% 38% 46% 54% / 48% 62% 38% 52%', '35% 65% 50% 50% / 50% 50% 50% 50%'];
+    return { r: r, rx: r * Math.sqrt(aspect), ry: r / Math.sqrt(aspect), br: SH[Math.floor(Math.random() * SH.length)], rot: Math.round(Math.random() * 70 - 35) };
+  }
+  componentWillUnmount() { if (this.raf) cancelAnimationFrame(this.raf); this.raf = null; this.endDrag(true); }
+
+  geo(k) {
+    const G = k === 'v' ? { L: 480, view: 480, content: 1760 } : { L: 760, view: 760, content: 3816 };
+    const max = Math.max(0, G.content - G.view);
+    const len = G.content > 0 ? Math.min(G.L, Math.max(40, G.L * G.view / G.content)) : G.L;
+    return { L: G.L, max: max, len: len, view: G.view };
+  }
+  pos(k, s) { const g = this.geo(k); return g.max > 0 ? (s / g.max) * (g.L - g.len) : 0; }
+  redraw() { this.setState({ frame: (this.state.frame + 1) % 1000000 }); }
+  loop() { if (!this.raf) { this.last = 0; this.raf = requestAnimationFrame(this.tick); } }
+  clamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
+
+  /* Le défilement suit le curseur (en conservant le point de saisie dans le pouce). */
+  scrollFromCursor(k) {
+    const a = this.ax[k], g = this.geo(k);
+    const c = this.clamp(a.q - a.grab, g.len / 2, g.L - g.len / 2);
+    a.s = g.L > g.len ? ((c - g.len / 2) / (g.L - g.len)) * g.max : 0;
+  }
+  readCursor(k, ev, rect, scale) {
+    const a = this.ax[k];
+    const along = k === 'v' ? (ev.clientY - rect.top) / scale : (ev.clientX - rect.left) / scale;
+    const across = (k === 'v' ? (ev.clientX - rect.left) / scale : (ev.clientY - rect.top) / scale) - this.T / 2;
+    a.q = along;
+    a.ql = this.clamp(across, -9, 9);
+  }
+
+  /* Saisie : la partie sous le curseur devient une bulle, le reste du pouce éclate. */
+  down(k, e) {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    const rect = el.getBoundingClientRect();
+    const g = this.geo(k), a = this.ax[k];
+    const scale = ((k === 'v' ? rect.height : rect.width) / g.L) || 1;
+    this.readCursor(k, e, rect, scale);
+    const pos = this.pos(k, a.s);
+    const onThumb = a.q >= pos && a.q <= pos + g.len;
+    a.grab = onThumb ? a.q - (pos + g.len / 2) : 0;
+    this.scrollFromCursor(k);
+
+    if (!this.reduced) {
+      const n = this.clamp(Math.round(g.len / 16), 5, 10);
+      const frags = [];
+      for (let i = 0; i < n; i++) {
+        const t = (i + 0.5) / n;
+        const p0 = pos + t * g.len;
+        const away = Math.sign(p0 - a.q) || (i % 2 ? 1 : -1);
+        const side = i % 2 ? 1 : -1;
+        frags.push(Object.assign({ id: ++this.uid, p: p0, v: away * (160 + Math.random() * 260), lat: 0, vl: side * (110 + Math.random() * 170), slot: t * 2 - 1, side: side, rank: i }, this.fragShape(this.fragSize(i))));
+      }
+      a.frags = a.frags.concat(frags).slice(-12);
+      a.held = true; a.b = this.clamp(a.q, 9, g.L - 9); a.bl = a.ql; a.vb = 0; a.rb = 9; a.trail = 0; a.dir = 0;
+      a.spread = Math.min(110, g.len * 0.55 + 30); a.reform = 1;
+    }
+    this.endDrag(true);
+    const onMove = (ev) => { this.readCursor(k, ev, rect, scale); this.scrollFromCursor(k); if (this.reduced) this.redraw(); else this.loop(); };
+    const onUp = () => this.endDrag(false);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    this.drag = { k: k, onMove: onMove, onUp: onUp };
+    this.redraw();
+    this.loop();
+  }
+  /* Relâché : la bulle redevient pouce, les fragments restants rejoignent leur place. */
+  endDrag(silent) {
+    if (!this.drag) return;
+    window.removeEventListener('mousemove', this.drag.onMove);
+    window.removeEventListener('mouseup', this.drag.onUp);
+    const a = this.ax[this.drag.k];
+    this.drag = null;
+    if (a.held) { a.held = false; a.reform = 0; a.rfB = a.b; a.rfD = a.rb * 2; }
+    if (!silent) { this.redraw(); this.loop(); }
+  }
+
+  tick(t) {
+    const dt = this.last ? Math.min(0.033, (t - this.last) / 1000) : 0.016;
+    this.last = t;
+    let alive = false;
+    ['v', 'h'].forEach((k) => {
+      const a = this.ax[k], g = this.geo(k);
+      const pos = this.pos(k, a.s), len = g.len;
+      const out = [];
+      if (a.held) {
+        const target = this.clamp(a.q, a.rb, g.L - a.rb);
+        const nb = a.b + (target - a.b) * Math.min(1, dt * 28);
+        a.vb = ((nb - a.b) / dt) * 0.5 + a.vb * 0.5;
+        a.b = nb;
+        a.bl += (a.ql - a.bl) * Math.min(1, dt * 20);
+        const still = Math.abs(a.vb) < 40;
+        a.spread = Math.max(0, a.spread - dt * (still ? 45 : 4));
+        // Traînée : s'allonge avec la vitesse, persiste un moment après l'arrêt.
+        a.trail += (Math.min(1, Math.abs(a.vb) / 350) - a.trail) * Math.min(1, dt * (still ? 1.6 : 6));
+        if (Math.abs(a.vb) > 20) a.dir = Math.sign(a.vb);
+        a.frags.slice().sort((x, y) => Math.abs(x.p - a.b) - Math.abs(y.p - a.b)).forEach((d, i) => { d.rank = i; });
+        a.frags.forEach((d) => {
+          const tp = a.b + d.slot * a.spread - a.dir * (d.rank + 1) * 17 * a.trail;
+          const tl = a.bl + d.side * a.spread * 0.22;
+          let f = 16 * (tp - d.p) - 4.5 * d.v;
+          const gap = d.p - a.b, maxGap = 40 + a.spread + (d.rank + 1) * 19 * a.trail;
+          if (Math.abs(gap) > maxGap) f -= 160 * (Math.abs(gap) - maxGap) * Math.sign(gap);   // aimant : écart borné
+          d.v += f * dt;
+          d.vl += (30 * (tl - d.lat) - 6 * d.vl) * dt;
+          d.p += d.v * dt;
+          d.lat += d.vl * dt;
+          if (a.spread < 4 && a.trail < 0.15 && Math.abs(d.p - a.b) < a.rb && Math.abs(d.lat - a.bl) < a.rb * 0.7 && Math.abs(d.v) < 160) {
+            a.rb = Math.min(14, a.rb + 0.7);   // la bulle grossit en absorbant
+            return;
+          }
+          out.push(d);
+        });
+        if (out.length || a.trail > 0.01 || Math.abs(target - a.b) > 0.3 || Math.abs(a.ql - a.bl) > 0.3 || Math.abs(a.vb) > 1) alive = true;
+      } else {
+        if (a.reform < 1) { a.reform = Math.min(1, a.reform + dt / 0.32); alive = true; }
+        let absorbed = 0;
+        a.frags.forEach((d) => {
+          const tp = pos + d.r + ((d.slot + 1) / 2) * Math.max(0, len - 2 * d.r);
+          d.v += (26 * (tp - d.p) - 5 * d.v) * dt;
+          d.vl += (-30 * d.lat - 5.5 * d.vl) * dt;
+          d.p += d.v * dt;
+          d.lat += d.vl * dt;
+          if (Math.abs(d.p - tp) < 3 && Math.abs(d.lat) < 1.5 && Math.abs(d.v) < 80) { absorbed++; return; }
+          out.push(d);
+        });
+        a.pulse = Math.max(0, Math.min(1, a.pulse + absorbed * 0.35) - dt * 2.2);
+        if (out.length || a.pulse > 0.01) alive = true;
+      }
+      out.sort((x, y) => x.p - y.p);
+      for (let i = 0; i + 1 < out.length; i++) {        // chocs entre fragments
+        const A = out[i], B = out[i + 1];
+        if (B.p - A.p < A.r + B.r && Math.abs(A.lat - B.lat) < A.r + B.r && A.v > B.v) { const va = A.v; A.v = B.v * 0.7; B.v = va * 0.7; }
+      }
+      a.frags = out;
+    });
+    this.redraw();
+    this.raf = alive ? requestAnimationFrame(this.tick) : null;
+  }
+
+  /* Molette et clavier : une goutte se détache à l'arrière si le geste est rapide. */
+  scrollBy(k, delta) {
+    const a = this.ax[k], g = this.geo(k);
+    if (a.held) return;
+    const s = this.clamp(a.s + delta, 0, g.max);
+    if (s === a.s) return;
+    const oldPos = this.pos(k, a.s), newPos = this.pos(k, s);
+    const now = Date.now();
+    if (!this.reduced && Math.abs(newPos - oldPos) > 5 && a.frags.length < 4 && now - this.lastShed[k] > 110) {
+      const fwd = newPos > oldPos;
+      const r = 4.5 + Math.random() * 2;
+      a.frags.push(Object.assign({ id: ++this.uid, p: fwd ? oldPos + r : oldPos + g.len - r, v: 0, lat: 0, vl: (Math.random() < 0.5 ? -1 : 1) * 60, slot: fwd ? -1 : 1, side: 1, rank: 0 }, this.fragShape(r)));
+      this.lastShed[k] = now;
+    }
+    a.s = s;
+    this.redraw();
+    this.loop();
+  }
+  wheel(k, e) {
+    const raw = k === 'v' ? e.deltaY : (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY);
+    this.scrollBy(k, e.deltaMode === 1 ? raw * 32 : raw);
+  }
+  key(k, e) {
+    const g = this.geo(k), a = this.ax[k];
+    const step = 44, page = g.view * 0.9;
+    const map = { ArrowDown: step, ArrowRight: step, ArrowUp: -step, ArrowLeft: -step, PageDown: page, PageUp: -page };
+    let target;
+    if (e.key === 'Home') target = 0;
+    else if (e.key === 'End') target = g.max;
+    else if (map[e.key] !== undefined) target = a.s + map[e.key];
+    else return;
+    e.preventDefault();
+    this.scrollBy(k, this.clamp(target, 0, g.max) - a.s);
+  }
+  hover(k, on) { this.ax[k].hover = on; this.redraw(); }
+
+  view(k) {
+    const a = this.ax[k], g = this.geo(k), T = this.T;
+    const pos = this.pos(k, a.s);
+    const baseW = (a.hover || a.held ? 12 : 10) + a.pulse * 5;
+    let tA = pos, tLen = g.len, tW = baseW;
+    if (!a.held && a.reform < 1) {
+      const e = 1 - Math.pow(1 - a.reform, 3);
+      const c = pos + g.len / 2;
+      const center = a.rfB + (c - a.rfB) * e;
+      tLen = a.rfD + (g.len - a.rfD) * e;
+      tW = a.rfD + (baseW - a.rfD) * e;
+      tA = center - tLen / 2;
+    }
+    const ease = 'cubic-bezier(.2,.8,.2,1)';
+    const idle = !a.held && a.reform >= 1;
+    const st = 1 + Math.min(0.45, Math.abs(a.vb) / 1200), cr = 1 / Math.sqrt(st);
+    const bLeft = k === 'v' ? T / 2 + a.bl - a.rb : a.b - a.rb;
+    const bTop = k === 'v' ? a.b - a.rb : T / 2 + a.bl - a.rb;
+    return {
+      barCls: 'gs-bar' + (a.held ? ' is-held' : ''),
+      showThumb: !a.held, held: a.held,
+      tA: tA.toFixed(1), tLen: tLen.toFixed(1), tW: tW.toFixed(1), tC: ((T - tW) / 2).toFixed(1),
+      trans: idle ? (k === 'v' ? 'top' : 'left') + ' 160ms ' + ease + ', ' + (k === 'v' ? 'width' : 'height') + ' 140ms ' + ease + ', ' + (k === 'v' ? 'left' : 'top') + ' 140ms ' + ease : 'none',
+      bx: bLeft.toFixed(1), by: bTop.toFixed(1), bd: (a.rb * 2).toFixed(1),
+      sx: (k === 'v' ? cr : st).toFixed(3), sy: (k === 'v' ? st : cr).toFixed(3),
+      frags: a.frags.map((d) => {
+        const st = 1 + Math.min(0.8, Math.abs(d.v) / 500), cr = 1 / Math.sqrt(st);   // étirement selon la vitesse
+        const w = d.rx * 2, h = d.ry * 2;
+        const cx = k === 'v' ? T / 2 + d.lat : d.p, cy = k === 'v' ? d.p : T / 2 + d.lat;
+        return { x: (cx - d.rx).toFixed(1), y: (cy - d.ry).toFixed(1), w: w.toFixed(1), h: h.toFixed(1), br: d.br, rot: d.rot,
+                 sx: (k === 'v' ? cr : st).toFixed(3), sy: (k === 'v' ? st : cr).toFixed(3) };
+      }),
+      scroll: (-a.s).toFixed(1),
+      pct: g.max ? Math.round((a.s / g.max) * 100) : 0
+    };
+  }
+
+  renderVals() {
+    const s = this.state;
+    const ICONS = ['i-area', 'i-window', 'i-screen', 'i-ocr', 'i-scroll'];
+    const BGS = ['linear-gradient(135deg,#3D7BFF,#8B6CFF)', 'linear-gradient(135deg,#FF8A3D,#FF5EA8)', 'linear-gradient(135deg,#C8FF4D,#3DDCFF)', 'linear-gradient(135deg,#26262C,#08080A)', 'linear-gradient(135deg,#FFD43B,#FF8A3D)', 'linear-gradient(135deg,#3DDCFF,#3D7BFF)'];
+    const rows = [];
+    for (let i = 0; i < 40; i++) {
+      const h = 18 - Math.floor(i / 3), m = (i * 17) % 60;
+      rows.push({ icon: ICONS[i % 5], bg: BGS[i % BGS.length], name: 'capture_' + String(h < 10 ? '0' + h : h) + '-' + String(m < 10 ? '0' + m : m) + '.png', meta: i < 12 ? 'aujourd’hui' : i < 26 ? 'hier' : (28 - Math.floor(i / 6)) + ' oct.' });
+    }
+    const tiles = [];
+    for (let i = 0; i < 18; i++) tiles.push({ bg: BGS[i % BGS.length], n: String(i + 1).padStart(2, '0') });
+    return {
+      rootCls: 'ps' + (s.theme === 'light' ? ' ps-light' : ''),
+      accentName: s.theme === 'light' ? 'Bleu Signal #2F5BFF' : 'Lime Signal #C8FF4D',
+      themes: [['dark', 'Sombre', 'i-moon'], ['light', 'Clair', 'i-sun']].map((x) => ({ label: x[1], icon: x[2], cls: s.theme === x[0] ? 'is-on' : '', pick: () => this.setState({ theme: x[0] }) })),
+      rows: rows, tiles: tiles,
+      v: this.view('v'), h: this.view('h'),
+      onDownV: (e) => this.down('v', e), onDownH: (e) => this.down('h', e),
+      onWheelV: (e) => this.wheel('v', e), onWheelH: (e) => this.wheel('h', e),
+      onKeyV: (e) => this.key('v', e), onKeyH: (e) => this.key('h', e),
+      onEnterV: () => this.hover('v', true), onLeaveV: () => this.hover('v', false),
+      onEnterH: () => this.hover('h', true), onLeaveH: () => this.hover('h', false)
+    };
+  }
+}
+</script>
+</body>
+</html>
