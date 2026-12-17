@@ -294,7 +294,10 @@ fn begin(app: &AppHandle, mode: Mode, t0: Instant, all_in_one: bool, start: AioS
             timings.insert("gel_ms".into(), ms(t0));
             let m = f.mon.clone();
             let rect = Rect { x: m.x, y: m.y, w: m.w, h: m.h };
-            let px = f.read(0, 0, m.w, m.h);
+            let px = match f.read(0, 0, m.w, m.h) {
+                Ok(px) => px,
+                Err(e) => { eprintln!("capture plein écran : {e}"); return; }
+            };
             flow(app, json!({ "type": "START", "mode": "screen" }));
             deliver(app, Mode::Screen, rect, px, timings);
         }
@@ -486,7 +489,7 @@ pub fn magnifier(app: AppHandle, index: usize, x: i32, y: i32, st: State<'_, Cap
     let (x1, y1) = ((x + r + 1).min(m.w), (y + r + 1).min(m.h));
     let mut out = vec![-1i32; (LOUPE * LOUPE) as usize];
     if x1 > x0 && y1 > y0 {
-        let px = f.read(x0, y0, x1 - x0, y1 - y0);
+        let Ok(px) = f.read(x0, y0, x1 - x0, y1 - y0) else { return out };
         for yy in y0..y1 {
             for xx in x0..x1 {
                 let i = (((yy - y0) * (x1 - x0) + (xx - x0)) * 4) as usize;
@@ -511,7 +514,10 @@ fn compose(frames: &[Frame], r: Rect) -> Vec<u8> {
         let (x1, y1) = ((r.x + r.w).min(m.x + m.w), (r.y + r.h).min(m.y + m.h));
         if x1 <= x0 || y1 <= y0 { continue; }
         let (w, h) = (x1 - x0, y1 - y0);
-        let px = f.read(x0 - m.x, y0 - m.y, w, h);
+        let px = match f.read(x0 - m.x, y0 - m.y, w, h) {
+            Ok(px) => px,
+            Err(e) => { eprintln!("capture composée : {e}"); continue; }
+        };
         for row in 0..h {
             let src = (row * w * 4) as usize;
             let dst = (((y0 - r.y + row) * r.w + (x0 - r.x)) * 4) as usize;
@@ -606,11 +612,10 @@ pub fn finish_area(app: AppHandle, index: usize, rect: Rect, st: State<'_, Captu
         let s = g.as_ref().ok_or("aucune capture en cours")?;
         let f = s.frames.get(index).ok_or("écran inconnu")?;
         let m = &f.mon;
-        let (lx, ly) = (rect.x - m.x, rect.y - m.y);
-        if lx < 0 || ly < 0 || rect.w <= 0 || rect.h <= 0 || lx + rect.w > m.w || ly + rect.h > m.h {
-            return Err(format!("zone hors écran : {rect:?}"));
-        }
-        (f.read(lx, ly, rect.w, rect.h), s.timings.clone())
+        // Arithmétique vérifiée : un rectangle IPC extrême (ex. w = i32::MAX) ne peut plus déborder la borne.
+        let (lx, ly) = screen::local_origin(m, rect.x, rect.y, rect.w, rect.h)
+            .ok_or_else(|| format!("zone hors écran : {rect:?}"))?;
+        (f.read(lx, ly, rect.w, rect.h)?, s.timings.clone())
     };
     end_session(&app);
     deliver(&app, Mode::Area, rect, pixels, timings);
@@ -638,7 +643,7 @@ pub async fn all_in_one_ocr(window: tauri::WebviewWindow, session_id: String, in
         }
         let f=s.frames.get(index).ok_or_else(|| json!({"code":"invalid_pixels"}))?;
         let m=&f.mon;
-        crate::aio_ocr::final_crop([m.x,m.y,m.w,m.h],[rect.x,rect.y,rect.w,rect.h],|x,y,w,h| f.read(x,y,w,h))
+        crate::aio_ocr::final_crop([m.x,m.y,m.w,m.h],[rect.x,rect.y,rect.w,rect.h],|x,y,w,h| f.read(x,y,w,h).unwrap_or_default())
             .map_err(|_| json!({"code":"invalid_pixels"}))?
     };
     let result=crate::ocr_adapter::recognize_frozen(rect.w as u32,rect.h as u32,pixels,language).await
@@ -677,7 +682,7 @@ pub async fn all_in_one_copy_text(app: AppHandle, window: tauri::WebviewWindow, 
         }
         let f = s.frames.get(index).ok_or_else(|| json!({"code":"invalid_pixels"}))?;
         let m = &f.mon;
-        crate::aio_ocr::final_crop([m.x, m.y, m.w, m.h], [rect.x, rect.y, rect.w, rect.h], |x, y, w, h| f.read(x, y, w, h))
+        crate::aio_ocr::final_crop([m.x, m.y, m.w, m.h], [rect.x, rect.y, rect.w, rect.h], |x, y, w, h| f.read(x, y, w, h).unwrap_or_default())
             .map_err(|_| json!({"code":"invalid_pixels"}))?
     };
     let as_json = |e: crate::ocr_adapter::CommandError| serde_json::to_value(e).unwrap_or(json!({"code":"ocr_failed"}));
@@ -816,7 +821,7 @@ pub fn all_in_one_choose(app: AppHandle, mode: String, index: usize, rect: Optio
     let timer_window = timer_target(mode, timer_rect, target.as_deref())?;
     match mode {
         Mode::Screen => {
-            let pixels = session.frames[index].read(0, 0, monitor.w, monitor.h);
+            let pixels = session.frames[index].read(0, 0, monitor.w, monitor.h)?;
             let timings = session.timings.clone();
             session.all_in_one = false;
             drop(guard);
@@ -1038,12 +1043,16 @@ fn timer_complete(app: &AppHandle, generation: u64) {
     let zone = s.timer_rect;
     let (mode, rect, px) = match zone {
         // C6 : zone tracée puis minuteur → seuls ces pixels, lus en direct à la fin du compte.
-        Some(r) => (Mode::Area, r, f.read(r.x - m.x, r.y - m.y, r.w, r.h)),
+        Some(r) => (Mode::Area, r, screen::local_origin(&m, r.x, r.y, r.w, r.h).ok_or_else(|| format!("zone hors écran : {r:?}")).and_then(|(lx, ly)| f.read(lx, ly, r.w, r.h))),
         None => (Mode::Timer, Rect { x: m.x, y: m.y, w: m.w, h: m.h }, f.read(0, 0, m.w, m.h)),
     };
     let session = guard.take().unwrap();
     hide_window_overlays(&session_overlays(app, &session), None);
     drop(guard);
+    let px = match px {
+        Ok(px) => px,
+        Err(e) => { eprintln!("capture minuteur : {e}"); return; }
+    };
     deliver(app, mode, rect, px, session.timings);
 }
 

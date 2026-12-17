@@ -80,7 +80,11 @@ impl Frame {
     pub fn dc(&self) -> HDC { self.dc as HDC }
 
     /// Pixels BGRA (ligne 0 en haut) d'un rectangle local à l'écran.
-    pub fn read(&self, x: i32, y: i32, w: i32, h: i32) -> Vec<u8> {
+    /// Le rectangle est validé contre l'image figée avant toute allocation GDI, et chaque objet GDI
+    /// est vérifié : aucun appelant (IPC compris) ne peut provoquer une lecture hors du bitmap.
+    pub fn read(&self, x: i32, y: i32, w: i32, h: i32) -> Result<Vec<u8>, String> {
+        let len = frame_len(self.mon.w, self.mon.h, x, y, w, h)
+            .ok_or_else(|| format!("zone hors de l'image figée : {x},{y} {w}×{h}"))?;
         unsafe {
             let mut bi: BITMAPINFO = zeroed();
             bi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
@@ -91,16 +95,68 @@ impl Frame {
             bi.bmiHeader.biCompression = BI_RGB;
             let mut bits: *mut c_void = null_mut();
             let dib = CreateDIBSection(self.dc(), &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+            if dib.is_null() || bits.is_null() {
+                if !dib.is_null() { DeleteObject(dib); }
+                return Err(format!("allocation GDI impossible ({w}×{h})"));
+            }
             let tmp = CreateCompatibleDC(self.dc());
+            if tmp.is_null() {
+                DeleteObject(dib);
+                return Err("contexte GDI indisponible".into());
+            }
             let prev = SelectObject(tmp, dib);
-            BitBlt(tmp, 0, 0, w, h, self.dc(), x, y, SRCCOPY);
+            let copied = BitBlt(tmp, 0, 0, w, h, self.dc(), x, y, SRCCOPY) != 0;
             GdiFlush();
-            let out = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize).to_vec();
+            // `len` = w × h × 4, exactement la taille de la section DIB 32 bits demandée ci-dessus.
+            let out = copied.then(|| std::slice::from_raw_parts(bits as *const u8, len).to_vec());
             SelectObject(tmp, prev);
             DeleteDC(tmp);
             DeleteObject(dib);
-            out
+            out.ok_or_else(|| "copie GDI de l'image figée échouée".into())
         }
+    }
+}
+
+/// Taille en octets (BGRA) d'un rectangle local entièrement contenu dans une image `mw × mh`,
+/// calculée en i64 : les valeurs extrêmes venues de l'IPC sont refusées au lieu de déborder.
+fn frame_len(mw: i32, mh: i32, x: i32, y: i32, w: i32, h: i32) -> Option<usize> {
+    let [mw, mh, x, y, w, h] = [mw, mh, x, y, w, h].map(i64::from);
+    let inside = w > 0 && h > 0 && x >= 0 && y >= 0 && x + w <= mw && y + h <= mh;
+    inside.then(|| usize::try_from(w * h * 4).ok()).flatten()
+}
+
+/// Coin local (à l'écran `m`) d'un rectangle absolu entièrement contenu dans cet écran, sans débordement.
+pub fn local_origin(m: &Monitor, x: i32, y: i32, w: i32, h: i32) -> Option<(i32, i32)> {
+    let (lx, ly) = (x.checked_sub(m.x)?, y.checked_sub(m.y)?);
+    frame_len(m.w, m.h, lx, ly, w, h).map(|_| (lx, ly))
+}
+
+#[cfg(test)]
+mod read_bounds_tests {
+    use super::*;
+
+    #[test]
+    fn frame_len_accepts_exact_bounds_and_rejects_hostile_extremes() {
+        assert_eq!(frame_len(2560, 1440, 0, 0, 2560, 1440), Some(2560 * 1440 * 4));
+        assert_eq!(frame_len(2560, 1440, 2559, 1439, 1, 1), Some(4));
+        for (x, y, w, h) in [
+            (0, 0, 0, 1), (0, 0, 1, -1), (-1, 0, 1, 1), (0, -1, 1, 1),
+            (2560, 0, 1, 1), (0, 1440, 1, 1), (1, 0, 2560, 1440),
+            (100, 0, i32::MAX, 10), (0, 100, 10, i32::MAX), (i32::MAX, i32::MAX, i32::MAX, i32::MAX),
+        ] {
+            assert_eq!(frame_len(2560, 1440, x, y, w, h), None, "{x},{y} {w}×{h}");
+        }
+    }
+
+    #[test]
+    fn local_origin_handles_negative_monitors_without_overflow() {
+        let m = Monitor { index: 1, name: "SYNTH".into(), primary: false, x: -2560, y: -1440, w: 2560, h: 1440, scale: 1.0 };
+        assert_eq!(local_origin(&m, -2400, -1300, 640, 360), Some((160, 140)));
+        assert_eq!(local_origin(&m, -2560, -1440, 2560, 1440), Some((0, 0)));
+        // L'ancien test `lx + rect.w > m.w` en i32 débordait ici et laissait passer la zone.
+        assert_eq!(local_origin(&m, -2400, -1300, i32::MAX, 10), None);
+        assert_eq!(local_origin(&m, i32::MAX, i32::MIN, 1, 1), None);
+        assert_eq!(local_origin(&m, 0, 0, 1, 1), None);
     }
 }
 

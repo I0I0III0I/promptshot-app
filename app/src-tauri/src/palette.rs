@@ -237,7 +237,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                     }
                     s.frames.iter().find_map(|f| {
                         local_point(&f.mon, x, y)
-                            .map(|(lx, ly)| Ok(Some(bgra_hex(&f.read(lx, ly, 1, 1)))))
+                            .map(|(lx, ly)| f.read(lx, ly, 1, 1).map(|px| Some(bgra_hex(&px))))
                     })
                 })
             };
