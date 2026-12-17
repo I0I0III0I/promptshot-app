@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const ipc = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: ipc.invoke }));
 import { History } from './History';
+// jsdom n'implémente pas les URL blob: ; les vignettes passent par URL.createObjectURL.
+Object.assign(URL, { createObjectURL: () => 'blob:http://tauri.localhost/SYNTH', revokeObjectURL: () => {} });
 const record = (id: string, mode = 'area', at = 1000) => ({ version: 1, store_id: 's', entry_id: id, captured_at: at, mode, width: 200, height: 100, thumbnail_width: 20, thumbnail_height: 10, original_bytes: 100, thumbnail_bytes: 20 });
 const a = record('a'.repeat(32));
 const status = { ready: true, initialization_error: null, last_capture: null, purge: { scanned: 0, erased: 0, deferred: 0, refused: 0, error: null } };
@@ -231,7 +233,7 @@ it('loads only real IPC records and thumbnails; keeps fixed retention and projec
   await render(); expect(host.textContent).toContain('Chargement'); expect(host.querySelector('.ps-skel')).not.toBeNull();
   await act(async () => page.resolve({ records: [a], next: null }));
   expect(host.querySelectorAll('[data-history-card]')).toHaveLength(1);
-  expect(host.querySelector('img')?.src).toMatch(/^data:image\/png;base64,/);
+  expect(host.querySelector('img')?.src).toMatch(/^blob:/);
   expect(host.textContent).toContain('30 jours'); expect(host.textContent).toContain('Les projets .pshot ne sont jamais supprimés.');
   // Ancien comportement (S6) : la taille occupée et les actions de la maquette étaient interdites ; elles sont désormais câblées.
   expect(host.textContent).toContain('120 octets');

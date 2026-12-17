@@ -228,7 +228,7 @@ function Thumbnail({ api, record }: { api: HistoryApi; record: HistoryRecord }) 
   const element = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const cancel = new AbortController();
-    let started = false;
+    let started = false, url = '';
     setSrc(''); setError(false);
     function load() {
       if (started || cancel.signal.aborted) return;
@@ -237,8 +237,10 @@ function Thumbnail({ api, record }: { api: HistoryApi; record: HistoryRecord }) 
         try {
           const view = await api.read(record.entry_id, cancel.signal);
           if (cancel.signal.aborted) return;
-          let binary = ''; for (const byte of view.thumbnail) binary += String.fromCharCode(byte);
-          setSrc(`data:image/png;base64,${btoa(binary)}`);
+          // Octets PNG → URL blob: (libérée au démontage), comme la flottante : plus de concaténation
+          // octet par octet ni de data-URL base64 (+33 %) gardée dans le DOM pour chaque carte.
+          url = URL.createObjectURL(new Blob([Uint8Array.from(view.thumbnail)], { type: 'image/png' }));
+          setSrc(url);
         } catch { if (!cancel.signal.aborted) setError(true); }
       });
     }
@@ -246,7 +248,7 @@ function Thumbnail({ api, record }: { api: HistoryApi; record: HistoryRecord }) 
       if (entries.some(entry => entry.isIntersecting)) { observer?.disconnect(); load(); }
     }, { root: element.current?.closest('.ps-lscroll__vp') ?? null, rootMargin: '200px 0px' });
     if (observer && element.current) observer.observe(element.current); else load();
-    return () => { observer?.disconnect(); cancel.abort(); };
+    return () => { observer?.disconnect(); cancel.abort(); if (url) URL.revokeObjectURL(url); };
   }, [api, record]);
   return <span ref={element} className="history-thumb-img">{src ? <img src={src} alt="" draggable={false} /> : error ? <span className="history-thumb-missing t-sm t-3"><Icon name="image" />Aperçu indisponible</span> : <Skeleton height="100%" radius={0} />}</span>;
 }

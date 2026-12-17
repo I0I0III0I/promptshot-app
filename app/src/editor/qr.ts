@@ -1,6 +1,7 @@
-import {QR_LIMITS,validateDimensions,validatePixels,type QrResult} from './qr.worker';
-export {QR_LIMITS,decodeQrPixels} from './qr.worker';
-export type {QrResult} from './qr.worker';
+// Jamais d'import de './qr.worker' ici : il embarque jsQR, qui doit rester hors du paquet principal.
+import {QR_LIMITS,validateDimensions,validatePixels,type QrResult} from './qrLimits';
+export {QR_LIMITS} from './qrLimits';
+export type {QrResult} from './qrLimits';
 import {exportRaster,type ExportRaster} from './exportRaster';
 import type {EditorDocument} from './model/types';
 

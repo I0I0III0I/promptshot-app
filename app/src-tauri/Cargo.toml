@@ -54,5 +54,10 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 
 [profile.release]
 opt-level = 3
+# Fluidité : une seule unité de génération et LTO « thin » entre crates, pour que les boucles chaudes
+# (encodage PNG, vignette, conversion BGRA, assemblage des captures défilantes) soient optimisées
+# d'un bloc avec `png`/`image`. Coût : build release plus long, aucun effet sur les builds de test.
+codegen-units = 1
+lto = "thin"
 # Un débordement arithmétique panique au lieu de boucler silencieusement (filet sous les validations).
 overflow-checks = true

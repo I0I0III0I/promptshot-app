@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const ipc = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: ipc.invoke }));
 import { History } from './History';
+// jsdom n'implémente pas les URL blob: ; les vignettes passent par URL.createObjectURL.
+Object.assign(URL, { createObjectURL: () => 'blob:http://tauri.localhost/SYNTH', revokeObjectURL: () => {} });
 
 const H = 3_600_000;
 const record = (id: string, mode: string, at: number, width = 1920, height = 1080) => ({ version: 1, store_id: 's', entry_id: id.padEnd(32, '0'), captured_at: at, mode, width, height, thumbnail_width: 20, thumbnail_height: 10, original_bytes: 100, thumbnail_bytes: 20 });

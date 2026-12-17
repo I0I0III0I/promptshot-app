@@ -9,7 +9,7 @@ import {RecognitionPanel,type FrozenRecognitionSnapshot,type RecognitionSnapshot
 import {createDocument} from './model/ops';
 import {exportRaster} from './exportRaster';
 import {IDENTITY,type Annotation} from './model/types';
-import {decodeQrPixels} from './qr';
+import {decodeQrPixels} from './qr.worker';
 import type {OcrLanguage} from './ocr';
 const {createRequire}=await vi.importActual<{createRequire(url:string):(name:string)=>any}>('node:module');
 const QRCode=createRequire(import.meta.url)('qrcode');

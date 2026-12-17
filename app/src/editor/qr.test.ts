@@ -6,7 +6,8 @@ import {IDENTITY,type Annotation} from './model/types';
 afterEach(()=>vi.unstubAllGlobals());
 import {createCanvas,type Canvas} from '@napi-rs/canvas';
 const {createRequire}=await vi.importActual<{createRequire(url:string):(name:string)=>any}>('node:module');
-import {readQrFinalDocument,decodeQrPixels,decodeQrInWorker} from './qr';
+import {readQrFinalDocument,decodeQrInWorker} from './qr';
+import {decodeQrPixels} from './qr.worker';
 import {createDocument} from './model/ops';
 const require=createRequire(import.meta.url);
 const QRCode=require('qrcode'); // Independent MIT encoder, never the decoder under test.
@@ -69,7 +70,7 @@ it('returns absent on blank/corrupted QR without fallback',async()=>{
 it('decoder executes with network/URL/IPC APIs forbidden and sources contain no network calls',async()=>{
  const forbidden=vi.fn(()=>{throw new Error('Network forbidden');});for(const name of ['fetch','XMLHttpRequest','WebSocket','EventSource','open'])vi.stubGlobal(name,forbidden);
  expect(await read(fixture('https://example.invalid/SYNTH'))).toMatchObject({kind:'text',text:'https://example.invalid/SYNTH'});expect(forbidden).not.toHaveBeenCalled();
- for(const file of ['qr.ts','qr.worker.ts'])expect(readFileSync(new URL(file,import.meta.url),'utf8')).not.toMatch(/\b(fetch|XMLHttpRequest|WebSocket|EventSource|nativeInvoke|invoke|eval)\s*\(|window\.open\s*\(/);
+ for(const file of ['qr.ts','qr.worker.ts','qrLimits.ts'])expect(readFileSync(new URL(file,import.meta.url),'utf8')).not.toMatch(/\b(fetch|XMLHttpRequest|WebSocket|EventSource|nativeInvoke|invoke|eval)\s*\(|window\.open\s*\(/);
 });
 
 it.each([0,0.5,NaN,Infinity,4097,-1,Number.MAX_SAFE_INTEGER])('rejects bad dimensions %s BEFORE any compositor allocation',async w=>{
