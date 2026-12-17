@@ -93,6 +93,14 @@ impl Clock {
 mod tests {
     use super::*;
     #[test]
+    fn encode_requires_a_stopped_tail_so_a_full_result_must_stop_first() {
+        // Résultat plein publié sans Terminer : l'arrêt implicite doit précéder l'encodage.
+        let c = Clock::new();
+        assert!(!c.begin_encode(1_000), "jamais d'encodage sans arrêt");
+        c.stop(1_000);
+        assert!(c.begin_encode(1_010));
+    }
+    #[test]
     fn no_backlog_and_delay_is_one_fresh_tick() {
         let c = Clock::new();
         assert!(c.admit(0));

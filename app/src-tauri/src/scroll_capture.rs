@@ -455,6 +455,14 @@ fn tick(app: &AppHandle, id: &str, owner: &str, clock: Arc<Clock>) {
                                             let _ = core.request_stop(t.max(at.saturating_add(1)));
                                         }
                                     }
+                                    // Taille maximale atteinte : arrêt implicite. Sans lui, la
+                                    // publication serait refusée (« Queue expirée ») faute de
+                                    // queue arrêtée, d'où « La capture a expiré ».
+                                    if core.full() && s.stop_at.is_none() {
+                                        let now = elapsed(s);
+                                        s.stop_at = Some(now);
+                                        s.clock.stop(now);
+                                    }
                                     publish = core.ready();
                                     let status = status_of(s, &core);
                                     c.set_next(core.next_due());
